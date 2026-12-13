@@ -1,0 +1,161 @@
+首页|Home|ホーム|홈
+计划|Plans|予定|계획
+足迹|Places|訪れた場所|발자취
+回忆|Memories|思い出|추억
+我们|Us|ふたり|우리
+伴侣|Partner|パートナー|연인
+约会|Dates|デート|데이트
+日期|Date|日付|날짜
+时间|Time|時刻|시간
+地点|Place|場所|장소
+标题|Title|タイトル|제목
+设置|Settings|設定|설정
+界面语言|App Language|アプリの言語|앱 언어
+个性化|Personalization|カスタマイズ|개인 설정
+主屏幕图标|Home Screen Icon|ホーム画面のアイコン|홈 화면 아이콘
+主题颜色|Theme Colors|テーマカラー|테마 색상
+深色预览|Dark Preview|ダークモードのプレビュー|다크 모드 미리보기
+外观预览|Appearance Preview|外観のプレビュー|모양 미리보기
+仅供预览|Preview Only|プレビュー専用|미리보기 전용
+纪念日预览|Anniversary Preview|記念日のプレビュー|기념일 미리보기
+应用外观|Apply Appearance|外観を適用|모양 적용
+预览示例不会写入手帐。主屏幕图标只有点应用才会更换。|Preview data isn't saved. The Home Screen icon changes only when you apply.|プレビューの内容は保存されません。適用するとホーム画面のアイコンが変わります。|미리보기 내용은 저장되지 않습니다. 적용을 눌러야 홈 화면 아이콘이 변경됩니다.
+珍珠白|Pearl White|パールホワイト|펄 화이트
+杏桃|Apricot|アプリコット|살구
+玫瑰粉|Rose Pink|ローズピンク|로즈 핑크
+薰衣草紫|Lavender|ラベンダー|라벤더
+蜜桃橙|Peach|ピーチ|피치
+海盐蓝|Ocean Blue|オーシャンブルー|오션 블루
+薄荷绿|Mint Green|ミントグリーン|민트 그린
+莓果红|Berry Red|ベリーレッド|베리 레드
+夜空蓝|Night Blue|ナイトブルー|나이트 블루
+奶茶棕|Milk Tea|ミルクティー|밀크티 브라운
+湖水青|Lake Teal|レイクティール|레이크 틸
+石墨灰|Graphite|グラファイト|그래파이트
+保存|Save|保存|저장
+关闭|Close|閉じる|닫기
+取消|Cancel|キャンセル|취소
+确定|Confirm|確認|확인
+完成|Done|完了|완료
+编辑|Edit|編集|편집
+添加|Add|追加|추가
+删除|Delete|削除|삭제
+好|OK|OK|확인
+请选择|Select…|選択してください|선택하세요
+重试|Try Again|再試行|다시 시도
+无法完成操作|Couldn't complete the operation|操作を完了できませんでした|작업을 완료하지 못했습니다
+正在打开本地手帐…|Opening your private journal…|ローカルの手帳を開いています…|로컬 다이어리를 여는 중…
+我们的日子|Our Days|ふたりの日々|우리의 나날
+我们在一起|We've been together|ふたりで過ごした日々|함께한 시간
+{0} 天|{0} days|{0} 日|{0}일
+{0} 次|{0} times|{0} 回|{0}회
+约会次数|Dates|デート回数|데이트 횟수
+去过的地点|Places Visited|訪れた場所|방문한 장소
+达成的愿望|Wishes Completed|叶えた願い|이룬 소원
+记录一次约会|Log a Date|デートを記録|데이트 기록
+记录约会|Log a Date|デートを記録|데이트 기록
+编辑约会|Edit Date|デートを編集|데이트 편집
+快速记录|Quick Entry|クイック記録|빠른 기록
+约会标题|Date Title|デートのタイトル|데이트 제목
+日期与时间|Date & Time|日時|날짜 및 시간
+活动安排|Activity|アクティビティ|활동 내용
+活动安排，例如 19:00 看电影|Activity, e.g. Movie at 7 PM|予定の内容（例：19時に映画）|활동 내용(예: 오후 7시 영화)
+私人备注|Private Notes|非公開メモ|비공개 메모
+恋爱统计卡|Relationship Card|ふたりの記念カード|커플 통계 카드
+查看地图|View Map|地図を表示|지도 보기
+在 Apple 地图搜索|Search Apple Maps|Appleマップで検索|Apple 지도에서 검색
+从地图选地点|Choose a Place on the Map|地図で場所を選ぶ|지도에서 장소 선택
+使用此地点|Use This Place|この場所を使う|이 장소 사용
+已有地点|Saved Places|保存済みの場所|저장된 장소
+地址|Address|住所|주소
+添加地点|Add Place|場所を追加|장소 추가
+地点名称|Place Name|場所の名前|장소 이름
+城市|City|都市|도시
+到访次数|Visits|訪問回数|방문 횟수
+时间线|Timeline|タイムライン|타임라인
+日历|Calendar|カレンダー|캘린더
+相册|Photos|写真|사진
+统计|Stats|統計|통계
+日记|Journal|日記|일기
+我的昵称|My Nickname|自分のニックネーム|내 별명
+另一半的昵称|Partner's Nickname|パートナーのニックネーム|상대방 별명
+账本|Ledger|家計簿|지출 장부
+约会与礼物支出|Date & Gift Expenses|デートと贈り物の支出|데이트 및 선물 지출
+支出记录|Expenses|支出|지출 기록
+约会支出|Date Expenses|デートの支出|데이트 지출
+礼物|Gift|贈り物|선물
+送礼|Gifts|贈り物|선물
+记一笔礼物|Log a Gift|贈り物を記録|선물 기록
+添加一笔约会支出|Add a Date Expense|デートの支出を追加|데이트 지출 추가
+支出日期|Expense Date|支出日|지출 날짜
+金额|Amount|金額|금액
+币种|Currency|通貨|통화
+主币与汇率|Base Currency & Rates|基準通貨と為替レート|기준 통화 및 환율
+自动获取历史汇率|Get Historical Rates Automatically|過去の為替レートを自動取得|과거 환율 자동 조회
+补查历史汇率|Look Up Missing Rates|未取得の為替レートを取得|누락된 환율 조회
+正在查询汇率…|Looking up exchange rates…|為替レートを取得中…|환율 조회 중…
+主币统计|Base Currency Summary|基準通貨の集計|기준 통화 합계
+主币估算|Estimated in Base Currency|基準通貨での概算|기준 통화 환산액
+{0} 笔未换算，不计入主币合计。|{0} unconverted entries aren't included in the total.|未換算の {0} 件は合計に含まれません。|환산하지 못한 {0}건은 합계에 포함되지 않습니다.
+约 {0} · 汇率日期 {1}|About {0} · Rate dated {1}|約 {0} · レート日付 {1}|약 {0} · 환율 기준일 {1}
+批量添加约会|Create Recurring Dates|デート予定をまとめて作成|반복 데이트 일정 만들기
+计划内容|Plan Details|予定の内容|계획 내용
+计划标题|Plan Title|予定のタイトル|계획 제목
+重复规则|Repeat Schedule|繰り返しの設定|반복 일정
+从哪天开始|Start Date & Time|開始日時|시작 날짜 및 시간
+固定星期|Day of the Week|曜日|요일
+每隔 {0} 周|Every {0} weeks|{0} 週間ごと|{0}주마다
+生成 {0} 次|Create {0} dates|{0} 回分を作成|{0}회 만들기
+每次 {0} 分钟|{0} minutes each|各 {0} 分|회당 {0}분
+生成前预览|Schedule Preview|予定のプレビュー|일정 미리보기
+生成|Create|作成|만들기
+另有 {0} 次|{0} more|ほか {0} 回|외 {0}회
+已保存 {0} 条新计划|Saved {0} new plans|新しい予定を {0} 件保存しました|새 계획 {0}개를 저장했습니다
+目标日历|Destination Calendar|保存先のカレンダー|대상 캘린더
+同时同步到 Apple 日历|Also Sync to Apple Calendar|Appleカレンダーにも同期|Apple 캘린더에도 동기화
+授权并选择日历|Allow Access & Choose a Calendar|アクセスを許可してカレンダーを選ぶ|권한 허용 후 캘린더 선택
+添加到 Apple 日历|Add to Apple Calendar|Appleカレンダーに追加|Apple 캘린더에 추가
+同步到 Apple 日历|Sync to Apple Calendar|Appleカレンダーに同期|Apple 캘린더에 동기화
+确认同步|Confirm Sync|同期を確認|동기화 확인
+确认生成并同步|Create & Sync|作成して同期|만들고 동기화하기
+已同步 {0} 条到 Apple 日历。|Synced {0} plans to Apple Calendar.|Appleカレンダーに {0} 件同期しました。|Apple 캘린더에 계획 {0}개를 동기화했습니다.
+此计划已关联|Linked to a calendar event|カレンダーの予定と連携済み|캘린더 일정에 연결됨
+更新已关联事件|Update Linked Event|連携した予定を更新|연결된 일정 업데이트
+解除同步，不删除日历事件|Unlink, Keep Calendar Event|連携を解除して予定を残す|연결 해제하고 캘린더 일정 유지
+待办|To-Dos|やること|할 일
+待办提醒|To-Do Reminders|やることリマインダー|할 일 알림
+新增待办|Add To-Do|やることを追加|할 일 추가
+愿望|Wishes|願いごと|소원
+共同愿望|Shared Wishes|ふたりの願いごと|함께 이루고 싶은 일
+想去|Want to Visit|行きたい場所|가고 싶은 곳
+已完成|Completed|完了|완료
+未完成|Not Started|未完了|미완료
+进行中|In Progress|進行中|진행 중
+待完成|To Do|未完了|미완료
+已取消|Cancelled|キャンセル済み|취소됨
+已推迟|Postponed|延期済み|연기됨
+待安排|Planned|予定あり|예정됨
+完整约会统计|Date Statistics|デートの統計|데이트 통계
+本地存储与备份|Local Storage & Backups|ローカルストレージとバックアップ|로컬 저장소 및 백업
+导出完整备份|Export Full Backup|完全バックアップを書き出す|전체 백업 내보내기
+从备份恢复|Restore from Backup|バックアップから復元|백업에서 복원
+清除本地数据…|Clear Local Data…|ローカルデータを消去…|로컬 데이터 지우기…
+添加到 Apple 提醒事项|Add to Apple Reminders|Appleリマインダーに追加|Apple 미리 알림에 추가
+查看约会回忆|View Date Memory|デートの思い出を表示|데이트 추억 보기
+恋爱日记|Relationship Journal|ふたりの日記|커플 일기
+时光胶囊|Time Capsule|タイムカプセル|타임캡슐
+年度恋爱报告|Year in Review|ふたりの年次振り返り|우리의 한 해 돌아보기
+纪念日、生日与提醒|Anniversaries & Birthdays|記念日・誕生日・通知|기념일, 생일 및 알림
+未设置|Not Set|未設定|미설정
+最新回忆|Recent Memories|最近の思い出|최근 추억
+最近的时光|Recent Memories|最近の思い出|최근 추억
+最常去的地点|Most Visited Place|最もよく訪れた場所|가장 자주 간 장소
+想去的地方|Places to Visit|行きたい場所|가고 싶은 장소
+每次约会是独立日历事件。手帐改期或取消会尝试更新已关联事件，不会读取或改动无关事件，也不会从日历反向同步。共享日历可能让其他人看到约会内容。|Each date is a separate calendar event. Rescheduling or cancelling here updates the linked event when possible. Changes in Calendar don't sync back. People with access to shared calendars may see the details.|デートごとに個別の予定を作成します。このアプリで日程を変更・取消すると、連携済みの予定を可能な限り更新します。カレンダーからは逆同期しません。共有カレンダーでは予定が他の人に表示される場合があります。|데이트마다 별도 일정을 생성합니다. 앱에서 날짜를 바꾸거나 취소하면 가능한 경우 연결된 일정이 업데이트됩니다. 캘린더에서 변경한 내용은 앱에 반영되지 않습니다. 공유 캘린더에서는 다른 사람이 내용을 볼 수 있습니다.
+语言与颜色|Language & Colors|言語とカラー|언어 및 색상
+昵称与头像|Names & Photos|ニックネームと写真|닉네임 및 사진
+恋爱开始日期|Relationship Start Date|交際を始めた日|연애 시작 날짜
+经典红心|Classic Heart|クラシックハート|클래식 하트
+雾靛蓝|Mist Indigo|ミストインディゴ|미스트 인디고
+午夜|Midnight|ミッドナイト|미드나이트
+薄荷青|Mint|ミント|민트

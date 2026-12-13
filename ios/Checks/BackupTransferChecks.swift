@@ -1,0 +1,104 @@
+import Foundation
+
+extension DomainSmoke {
+    static func testPortableBackups() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("Partner-transfer-tests-" + UUID().uuidString)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        let fixtures = URL(fileURLWithPath: "Checks/Fixtures", isDirectory: true)
+        let jpeg: (Data) -> Bool = { $0.prefix(2).elementsEqual([255, 216]) && $0.suffix(2).elementsEqual([255, 217]) }
+        for version in 1...3 {
+            let source = fixtures.appendingPathComponent("ios-original-v\(version).json")
+            let historical = try BackupTransfer.read(file: source, parent: folder, checkImage: jpeg)
+            try check(historical.photoCount == 1 && historical.snapshot.dates.count == 1, "read actual iOS v\(version) format")
+        }
+
+        let source = fixtures.appendingPathComponent("android-1.7-v3.json")
+        let old = try BackupTransfer.read(file: source, parent: folder, checkImage: jpeg)
+        let model = old.snapshot
+        let at = Date(timeIntervalSince1970: 1_768_123_456.789)
+        let end = at.addingTimeInterval(3600)
+        try check(model.profile.start == at.addingTimeInterval(-31_536_000), "Android profile date interpreted in Unix milliseconds")
+        try check(model.dates.first?.when == at && model.dates.first?.endsAt == end, "Android start/end convert exactly once")
+        try check(model.dates.first?.expenseReminder == true, "Android date-expense reminder survives")
+        try check(model.archivedAt == end.addingTimeInterval(1), "Android archivedAt flows into iOS profile")
+        try check(model.expenses.first?.photos?.count == 1 && model.expenses.first?.amount == Decimal(string: "12.3401"), "Android gift photos and decimal value survive")
+        try check(model.dates.first?.cost == Decimal(string: "18.50") && model.dates.first?.story == "", "Android legacy amount and iOS defaults")
+        try check(model.todos.first?.created == at && model.todos.first?.due == end, "Android todo dates and missing fields")
+        try check(old.photoCount == 1 && model.profile.firstPhoto == model.dates.first?.photos.first, "one photo shared across a profile, date and gift")
+
+        for flavor in [BackupFlavor.ios, .android] {
+            let output = try BackupTransfer.write(snapshot: model, flavor: flavor, mediaFolder: old.folder.url,
+                                                  parent: folder, filename: flavor.rawValue, checkImage: jpeg)
+            let wire = try unwrap(JSONSerialization.jsonObject(with: Data(contentsOf: output.file)) as? [String: Any])
+            try check(wire["format"] as? String == flavor.rawValue && wire["version"] as? Int == flavor.version,
+                      "outgoing \(flavor) format and version")
+            let again = try BackupTransfer.read(file: output.file, parent: folder, checkImage: jpeg)
+            try check(again.snapshot.archivedAt == model.archivedAt && again.snapshot.dates == model.dates &&
+                      again.snapshot.expenses == model.expenses && again.snapshot.todos == model.todos,
+                      "streaming \(flavor) round trip keeps relations, money, attachments and timestamps")
+            if flavor == .android {
+                let snapshot = try unwrap(wire["snapshot"] as? [String: Any])
+                let entries = try unwrap(snapshot["dates"] as? [[String: Any]])
+                try check(entries.first?["when"] as? Int64 == 1_768_123_456_789 &&
+                          entries.first?["dateEnd"] as? Int64 == 1_768_127_056_789 &&
+                          entries.first?["endsAt"] == nil && entries.first?["cost"] as? String == "18.5",
+                          "Android writer emits exact legacy keys, epoch and ASCII decimal strings")
+            }
+        }
+
+        let restored = folder.appendingPathComponent("Media", isDirectory: true)
+        try fm.createDirectory(at: restored, withIntermediateDirectories: true)
+        let installed = try BackupTransfer.installMedia(old, into: restored)
+        try check(installed.count == 1, "staged media can install without an in-memory media dictionary")
+        try check(BackupTransfer.installMedia(old, into: restored).isEmpty, "identical existing media is preserved")
+        let conflicting = try unwrap(installed.first)
+        let hostile = Data([255, 216, 1, 3, 255, 217])
+        try hostile.write(to: conflicting)
+        try expectFailure("staged restore rejects an existing UUID with different bytes") {
+            _ = try BackupTransfer.installMedia(old, into: restored)
+        }
+        try check(Data(contentsOf: conflicting) == hostile, "failed restore does not replace conflicting local bytes")
+
+        var corrupted = try unwrap(JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any])
+        let corruptFile = folder.appendingPathComponent("corrupt.json")
+        func reject(_ name: String) throws {
+            try JSONSerialization.data(withJSONObject: corrupted, options: [.sortedKeys]).write(to: corruptFile)
+            try expectFailure(name) { _ = try BackupTransfer.read(file: corruptFile, parent: folder, checkImage: jpeg) }
+        }
+        let media = corrupted["media"]
+        corrupted["media"] = [:]
+        try reject("backup with missing referenced photo cannot restore")
+        corrupted["media"] = media
+        corrupted["version"] = 4
+        try reject("unknown Android version rejected by normalized codec")
+        corrupted["version"] = 3
+        var snapshot = try unwrap(corrupted["snapshot"] as? [String: Any])
+        var dates = try unwrap(snapshot["dates"] as? [[String: Any]])
+        dates[0]["dateEnd"] = dates[0]["when"]
+        snapshot["dates"] = dates
+        corrupted["snapshot"] = snapshot
+        try reject("backups with invalid time ranges fail before restore")
+
+        var text = try String(contentsOf: source, encoding: .utf8)
+        try "\(text) []".write(to: corruptFile, atomically: true, encoding: .utf8)
+        try expectFailure("trailing bytes rejected") { _ = try BackupTransfer.read(file: corruptFile, parent: folder, checkImage: jpeg) }
+        text = text.replacingOccurrences(of: "\"version\": 3", with: "\"version\": 3, \"version\": 3")
+        try text.write(to: corruptFile, atomically: true, encoding: .utf8)
+        try expectFailure("duplicate backup root fields rejected") { _ = try BackupTransfer.read(file: corruptFile, parent: folder, checkImage: jpeg) }
+
+        // Construct a v4 Apple-epoch backup (before gift images and archival state were shipped).
+        var v4 = model
+        v4.profile.archivedAt = nil
+        v4.dates[0].endsAt = nil
+        v4.dates[0].expenseReminder = nil
+        v4.expenses[0].photos = nil
+        let originalPhoto = try unwrap(v4.profile.firstPhoto)
+        let mediaData = try Data(contentsOf: BackupTransfer.photoURL(in: old.folder.url, id: originalPhoto))
+        let bytes = try JSONEncoder().encode(Backup(version: 4, snapshot: v4, media: [originalPhoto.uuidString: mediaData]))
+        try bytes.write(to: corruptFile)
+        let apple4 = try BackupTransfer.read(file: corruptFile, parent: folder, checkImage: jpeg)
+        try check(apple4.snapshot.dates.first?.when == at, "read native v4 without changing Apple seconds")
+    }
+}

@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+compiler="${SWIFTC:-swiftc}"
+"$compiler" -frontend -parse -module-cache-path "$scratch/cache" BetweenUs/*.swift Checks/DomainSmoke.swift
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift Checks/DomainSmoke.swift Checks/BackupTransferChecks.swift Checks/FrameworkDomainChecks.swift -o "$scratch/domain"
+"$scratch/domain"
+
+
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift Checks/ProjectCheck.swift -o "$scratch/project"
+"$scratch/project"
+
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/SyncPilotWire.swift Checks/SyncPilotChecks.swift -o "$scratch/sync"
+"$scratch/sync"
+
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift Checks/WholeDiaryProjectionChecks.swift -o "$scratch/whole"
+"$scratch/whole"
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/WholeDiaryOutbox.swift Checks/WholeDiaryOutboxChecks.swift -o "$scratch/outbox"
+"$scratch/outbox"
+if [ "$(uname -s)" = Linux ] || [ "$(uname -s)" = Darwin ]; then
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift BetweenUs/WholeDiaryCheckpoint.swift BetweenUs/SyncPilotWire.swift Checks/WholeDiaryPullFixtureCipher.swift Checks/WholeDiaryCheckpointChecks.swift -o "$scratch/checkpoint"
+  "$scratch/checkpoint"
+fi
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/WholeDiaryDelta.swift Checks/WholeDiaryDeltaChecks.swift -o "$scratch/delta"
+"$scratch/delta"
+if [ "$(uname -s)" = Darwin ]; then
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/ContactChat.swift Checks/ChatReceiptChecks.swift -o "$scratch/chat"
+  "$scratch/chat"
+fi

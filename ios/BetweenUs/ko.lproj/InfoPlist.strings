@@ -1,0 +1,5 @@
+/* Localized label displayed on the iPhone Home Screen. */
+"CFBundleDisplayName" = "연인";
+"NSCameraUsageDescription" = "선물 사진을 찍을 때만 카메라를 사용합니다. 사진은 이 기기에 저장됩니다.";
+
+"NSLocationWhenInUseUsageDescription" = "만남 위치 공유 또는 비공개 발자취를 직접 시작한 경우에만 앱을 사용하는 동안 위치를 확인합니다。";

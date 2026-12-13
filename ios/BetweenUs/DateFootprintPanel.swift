@@ -1,0 +1,273 @@
+import SwiftUI
+import CoreLocation
+import Combine
+
+/// Raw point files are separate from DiaryStore, media, journal projection and backup import/export.
+private enum PrivateDateFootprints {
+    static func url(date: UUID, account: String) throws -> URL {
+        guard account == "offline" || account.range(of: #"\A[a-z][a-z0-9_]{3,23}\z"#, options: .regularExpression) != nil
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        let fm = FileManager.default
+        let parent = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        var root = parent.appendingPathComponent("BetweenUsPrivateFootprints-v1", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        var excluded = URLResourceValues()
+        excluded.isExcludedFromBackup = true
+        // Fail closed rather than write to an unprotected backup folder.
+        try root.setResourceValues(excluded)
+        let owner = root.appendingPathComponent(account, isDirectory: true)
+        try fm.createDirectory(at: owner, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        return owner.appendingPathComponent(date.uuidString.lowercased()).appendingPathExtension("json")
+    }
+    static func read(_ file: URL) throws -> [DateFootprintSampler.Point] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        let stat = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard stat.isRegularFile == true, let size = stat.fileSize, (1...24_000).contains(size) else { throw CocoaError(.fileReadCorruptFile) }
+        let points = try JSONDecoder().decode([DateFootprintSampler.Point].self, from: Data(contentsOf: file))
+        guard points.count <= DateFootprintSampler.maxPoints,
+              points.allSatisfy({ (-90...90).contains($0.lat) && (-180...180).contains($0.lon)
+                   && (1...4_102_444_800_000).contains($0.measured) && (0..<100_000).contains($0.accuracy) }),
+              zip(points, points.dropFirst()).allSatisfy({ $0.0.measured < $0.1.measured })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        return points
+    }
+    static func write(_ points: [DateFootprintSampler.Point], to file: URL) throws {
+        try JSONEncoder().encode(points).write(to: file, options: [.atomic, .completeFileProtection])
+    }
+    static func clear(_ file: URL) throws {
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+    }
+}
+
+/// GPS is requested once each due tick, not continuously. No collection when left, locked or backgrounded.
+@MainActor private final class PrivateFootprintSession: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
+    @Published private(set) var points: [DateFootprintSampler.Point] = []
+    @Published private(set) var running = false
+    @Published private(set) var issue = ""
+    private var file: URL?
+    private var sensor: CLLocationManager?
+    private var timer: Task<Void,Never>?
+    private var observer: NSObjectProtocol?
+    private var pending = false
+    private var window: ContinuousClock.Instant?
+    private var dateID: UUID?
+    private var previousAccuracy: CLAccuracyAuthorization?
+    private var sampler = DateFootprintSampler()
+
+    func load(date: UUID, owner: String) {
+        stop()
+        file = nil
+        dateID = date
+        points = []
+        issue = ""
+        do {
+            let target = try PrivateDateFootprints.url(date: date, account: owner)
+            points = try PrivateDateFootprints.read(target)
+            file = target
+        } catch { issue = "无法读取此约会的本机采样资料。没有覆盖原数据。" }
+    }
+    func start() {
+        guard file != nil, let dateID, UIApplication.shared.applicationState == .active, !running,
+              points.count < DateFootprintSampler.maxPoints else { return }
+        sampler = DateFootprintSampler()
+        guard sampler.start(dateID: dateID, monotonicMs: tick) else { return }
+        let manager = CLLocationManager()
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        sensor = manager
+        manager.delegate = self
+        running = true
+        issue = ""
+        observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+            object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.stop() } }
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        else { evaluate(manager) }
+    }
+    func stop() {
+        running = false
+        pending = false
+        window = nil
+        sampler.stop()
+        timer?.cancel()
+        timer = nil
+        sensor?.stopUpdatingLocation()
+        sensor?.delegate = nil
+        sensor = nil
+        if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
+        previousAccuracy = nil
+    }
+    func clear() {
+        stop()
+        guard let file else { return }
+        do { try PrivateDateFootprints.clear(file); points = []; issue = "" }
+        catch { issue = "无法删除本机采样，请稍后重试。" }
+    }
+    private var tick: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1_000) }
+    private var wall: Int64 { Int64(Date().timeIntervalSince1970 * 1_000) }
+    private func evaluate(_ manager: CLLocationManager) {
+        guard running, sensor === manager else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            if let previousAccuracy, previousAccuracy != manager.accuracyAuthorization {
+                stop()
+                issue = "定位精度已变化，采样已停止。"
+            } else if timer == nil {
+                previousAccuracy = manager.accuracyAuthorization
+                timer = Task { [weak self, weak manager] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                        guard let manager, let self, self.running, self.sensor === manager else { return }
+                        if let due = self.sampler.nextMonotonicMs, due > self.tick {
+                            do { try await Task.sleep(for: .milliseconds(due - self.tick)) } catch { return }
+                        }
+                        guard self.running, self.sensor === manager, UIApplication.shared.applicationState == .active else { continue }
+                        self.evaluate(manager)
+                        if !self.running { return }
+                        self.pending = true
+                        self.window = ContinuousClock.now.advanced(by: .seconds(30))
+                        manager.requestLocation()
+                    }
+                }
+            }
+        case .notDetermined: break
+        default:
+            stop()
+            issue = "未获得使用 App 时的位置权限。"
+        }
+    }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { evaluate(manager) }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard sensor === manager else { return }
+        pending = false
+        window = nil
+        if (error as? CLError)?.code == .denied { stop(); issue = "定位权限已关闭。" }
+        else { issue = "暂时没有有效位置，会等下一个采样时间。"}
+    }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard running, manager === sensor, pending, let window, ContinuousClock.now <= window,
+              UIApplication.shared.applicationState == .active, let file, let dateID else { return }
+        evaluate(manager)
+        guard running else { return }
+        pending = false
+        self.window = nil
+        let now = Date()
+        for value in locations.sorted(by: { $0.timestamp > $1.timestamp }) {
+            guard let fix = MeetLocationFix.validate(latitude:value.coordinate.latitude,longitude:value.coordinate.longitude,
+                horizontalAccuracy:value.horizontalAccuracy,capturedAt:value.timestamp,
+                startedAt:now.addingTimeInterval(-30),now:now,approximate:manager.accuracyAuthorization != .fullAccuracy) else { continue }
+            let point = DateFootprintSampler.Point(lat:fix.latitude,lon:fix.longitude,accuracy:fix.horizontalAccuracy,measured:fix.capturedAtEpochMillis)
+            guard point.measured > (points.last?.measured ?? 0),
+                  sampler.offer(point, dateID:dateID, monotonicMs:tick,wallMs:wall) else { continue }
+            do {
+                let updated = points + [point]
+                try PrivateDateFootprints.write(updated, to: file)
+                points = updated
+                issue = ""
+                if points.count >= DateFootprintSampler.maxPoints { stop(); issue = "已达到这次约会的采样上限。" }
+            } catch { stop(); issue = "无法保存到本机，已停止采样。" }
+            return
+        }
+        issue = "本次没有有效位置，会等下一个采样时间。"
+    }
+}
+
+struct DateFootprintPanel: View {
+    let dateID: UUID
+    @Environment(DiaryStore.self) private var store
+    @EnvironmentObject private var account: PartnerAccount
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var session = PrivateFootprintSession()
+    @State private var confirmStart = false
+    @State private var confirmClear = false
+    @State private var confirmSave = false
+    @State private var picked: DateFootprintSampler.Point?
+    @State private var label = ""
+    @State private var info = ""
+    private var belongsTo: String { account.session?.username ?? "offline" }
+
+    var body: some View {
+        Form {
+            Section {
+                if session.running {
+                    Label("正在前台采样", systemImage:"record.circle").foregroundStyle(.red)
+                    Button("停止采样", role:.destructive) { session.stop() }
+                } else {
+                    Button("开始采样") { confirmStart = true }
+                        .disabled(session.points.count >= DateFootprintSampler.maxPoints)
+                }
+                if !session.issue.isEmpty { Text(session.issue).foregroundStyle(.secondary) }
+                if !info.isEmpty { Text(info).foregroundStyle(.secondary) }
+            } footer: {
+                Text("约每 5 分钟记录一个位置。锁屏、离开本页或进入后台都会停止。采样点只保存在本机，不会备份或分享。")
+            }
+            Section("本机采样点") {
+                if session.points.isEmpty { Text("还没有采样点").foregroundStyle(.secondary) }
+                ForEach(session.points.reversed(), id: \.measured) { point in
+                    Button {
+                        session.stop()
+                        picked=point
+                        label=""
+                    } label: {
+                        VStack(alignment:.leading, spacing:4) {
+                            Text(Date(timeIntervalSince1970:Double(point.measured) / 1_000).formatted(date:.abbreviated,time:.shortened))
+                            Text(String(format:"%.5f, %.5f · 约 %.0f 米",point.lat,point.lon,point.accuracy))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if !session.points.isEmpty { Button("删除全部采样点",role:.destructive) { confirmClear=true } }
+            }
+        }
+        .opacity(phase == .active ? 1 : 0)
+        .accessibilityHidden(phase != .active)
+        .navigationTitle("私密约会足迹")
+        .task(id:belongsTo) { session.load(date:dateID,owner:belongsTo) }
+        .onChange(of: phase) { _, value in if value == .background { session.stop(); picked=nil } }
+        .onChange(of: belongsTo) { _, _ in session.stop(); picked=nil }
+        .onDisappear { session.stop(); picked=nil }
+        .confirmationDialog("开始记录位置？",isPresented:$confirmStart,titleVisibility:.visible) {
+            Button("仅此次开始") { session.start() }
+            Button("取消",role:.cancel){}
+        } message: { Text("仅在这页开启后采样，约每 5 分钟一次。原始位置仅你本机可见。") }
+        .confirmationDialog("删除此次约会的本机采样点？",isPresented:$confirmClear,titleVisibility:.visible) {
+            Button("删除",role:.destructive) { session.clear() }
+            Button("取消",role:.cancel){}
+        }
+        .sheet(isPresented: Binding(get: {picked != nil}, set: {if !$0 {picked=nil}})) {
+            NavigationStack {
+                Form {
+                    TextField("地点名称", text:$label)
+                    Text("确认后只会保存所选地点，替换此次约会的主地点。已绑定时，这个地点会按手帐规则同步给对方。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("确认设为约会地点") { confirmSave=true }.disabled(label.clean.isEmpty || label.clean.count>80)
+                }
+                .opacity(phase == .active ? 1 : 0)
+                .accessibilityHidden(phase != .active)
+                .navigationTitle("使用这个位置")
+                .toolbar { ToolbarItem(placement:.cancellationAction) {Button("取消"){picked=nil}} }
+                .confirmationDialog("保存此地点到约会手帐？", isPresented:$confirmSave, titleVisibility:.visible) {
+                    Button("保存地点") { save() }
+                    Button("取消",role:.cancel) {}
+                }
+            }
+        }
+    }
+
+    private func save() {
+        guard let point=picked, session.points.contains(point), phase == .active,
+              !label.clean.isEmpty, label.clean.count<=80 else {return}
+        do {
+            let place = Place(name:label.clean,latitude:point.lat,longitude:point.lon)
+            try store.edit { book in
+                guard let index=book.dates.firstIndex(where:{$0.id==dateID}) else {throw CocoaError(.fileNoSuchFile)}
+                book.places.append(place)
+                book.dates[index].place=place.id
+                // Previously fulfilled wishlist links depend on the old date place.
+                for i in book.wishes.indices where book.wishes[i].dateLink==dateID && book.wishes[i].place != place.id {
+                    book.wishes[i].dateLink=nil
+                }
+            }
+            info="已保存所选地点。其余采样点仍只在本机。"
+            picked=nil
+        } catch { info="无法保存地点，原记录未更改。"; picked=nil }
+    }
+}

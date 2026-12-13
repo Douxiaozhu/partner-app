@@ -1,0 +1,461 @@
+import Foundation
+import CoreFoundation
+
+enum BackupFlavor: String, Sendable {
+    case ios = "between-us-local-backup"
+    case android = "between-us-android-backup"
+
+    var version: Int { self == .ios ? Backup.version : 3 }
+}
+
+/// Only scalar metadata and snapshot records go through JSONDecoder. Photo bodies stay in files.
+enum BackupInterop {
+    private static let sections = ["places", "dates", "plans", "wishes", "goals", "special", "journals", "expensesV2", "todosV2"]
+
+    static func metadata(snapshot: Snapshot, flavor: BackupFlavor, now: Date = .now) throws -> Data {
+        var portable = snapshot
+        portable.profile.locked = false
+        for i in portable.plans.indices { portable.plans[i].calendarLink = nil }
+        try portable.validate()
+        let encoder = JSONEncoder()
+        let created: String
+        if flavor == .android {
+            encoder.dateEncodingStrategy = .custom { date, out in
+                var c = out.singleValueContainer()
+                let ms = date.timeIntervalSince1970 * 1000
+                guard ms.isFinite, abs(ms) <= 11_000_000_000_000 else {
+                    throw DiaryError.invalid("备份日期无效。")
+                }
+                try c.encode(Int64(ms.rounded()))
+            }
+            let ms = now.timeIntervalSince1970 * 1000
+            guard ms.isFinite, abs(ms) <= 11_000_000_000_000 else { throw DiaryError.invalid("备份日期无效。") }
+            created = String(Int64(ms.rounded()))
+        } else { created = String(now.timeIntervalSinceReferenceDate) }
+        var content = try encoder.encode(portable)
+        if flavor == .android {
+            var object = try dictionary(content)
+            var profile = object["profile"] as? [String: Any] ?? [:]
+            profile.removeValue(forKey: "locked")
+            if let archived = profile.removeValue(forKey: "archivedAt") { object["archivedAt"] = archived }
+            object["profile"] = profile
+            var rows = object["dates"] as? [[String: Any]] ?? []
+            for i in rows.indices {
+                if let end = rows[i].removeValue(forKey: "endsAt") {
+                    guard let finish = end as? NSNumber, let start = rows[i]["when"] as? NSNumber,
+                          finish.int64Value > start.int64Value else { throw DiaryError.invalid("备份日期无效。") }
+                    rows[i]["dateEnd"] = end
+                }
+                if let cost = portable.dates[i].cost { rows[i]["cost"] = try androidAmount(cost) }
+            }
+            object["dates"] = rows
+            var expenses = object["expensesV2"] as? [[String: Any]] ?? []
+            for i in expenses.indices { expenses[i]["amount"] = try androidAmount(portable.expenses[i].amount) }
+            if object["expensesV2"] != nil { object["expensesV2"] = expenses }
+            var days = object["special"] as? [[String: Any]] ?? []
+            for i in days.indices {
+                if let reminder = days[i]["remind"] { days[i]["notify"] = reminder }
+            }
+            object["special"] = days
+            content = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        }
+        guard content.count <= BackupTransfer.maximumSnapshot else { throw DiaryError.invalid("备份记录过大。") }
+        var metadata = Data("{\"format\":\"\(flavor.rawValue)\",\"version\":\(flavor.version),\"created\":\(created),\"snapshot\":".utf8)
+        metadata.append(content)
+        return metadata
+    }
+
+    static func snapshot(from raw: Data, flavor format: String, version: Int) throws -> Snapshot {
+        guard let flavor = BackupFlavor(rawValue: format), (1...flavor.version).contains(version) else {
+            throw DiaryError.invalid("不支持这个备份版本。原有数据未更改。")
+        }
+        let decoder = JSONDecoder()
+        let data: Data
+        if flavor == .android {
+            decoder.dateDecodingStrategy = .custom { input in
+                let value = try input.singleValueContainer().decode(Double.self)
+                guard value.isFinite, abs(value) <= 11_000_000_000_000, value.rounded() == value else {
+                    throw DiaryError.invalid("备份日期无效。")
+                }
+                return Date(timeIntervalSince1970: value / 1000)
+            }
+            data = try normalizeAndroid(raw)
+        } else { data = raw }
+        let decoded: Snapshot
+        do { decoded = try decoder.decode(Snapshot.self, from: data) }
+        catch let issue as DiaryError { throw issue }
+        catch { throw DiaryError.invalid("无法读取备份。请选择本 App 导出的完整 JSON 文件。") }
+        try decoded.validate()
+        return decoded
+    }
+
+    private static func androidAmount(_ value: Decimal) throws -> String {
+        let locale = Locale(identifier: "en_US_POSIX")
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.maximumIntegerDigits = 12
+        formatter.maximumFractionDigits = 6
+        guard let text = formatter.string(from: NSDecimalNumber(decimal: value)),
+              text.range(of: #"^[0-9]{1,12}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil,
+              Decimal(string: text, locale: locale) == value else { throw DiaryError.invalid("备份金额无效。") }
+        return text
+    }
+
+    private static func dictionary(_ data: Data) throws -> [String: Any] {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DiaryError.invalid("无法读取备份。请选择本 App 导出的完整 JSON 文件。")
+        }
+        return object
+    }
+
+    private static func normalizeAndroid(_ raw: Data) throws -> Data {
+        var object = try dictionary(raw)
+        guard var profile = object["profile"] as? [String: Any] else {
+            throw DiaryError.invalid("无法读取备份。请选择本 App 导出的完整 JSON 文件。")
+        }
+        func valid(_ value: Any?) -> Any? { value is NSNull ? nil : value }
+        func fallback(_ row: inout [String: Any], _ defaults: [String: Any]) {
+            for (key, value) in defaults where valid(row[key]) == nil { row[key] = value }
+        }
+        func convertAmount(_ row: inout [String: Any], key: String) throws {
+            guard let value = valid(row[key]) else { return }
+            if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return }
+            guard let s = value as? String, !s.isEmpty,
+                  s.utf8.allSatisfy({ (48...57).contains($0) || $0 == 46 }),
+                  s.filter({ $0 == "." }).count <= 1,
+                  let amount = Decimal(string: s, locale: Locale(identifier: "en_US_POSIX")), !amount.isNaN else {
+                throw DiaryError.invalid("备份金额无效。")
+            }
+            row[key] = NSDecimalNumber(decimal: amount)
+        }
+        fallback(&profile, ["first": "", "second": "", "theme": Profile().theme])
+        profile["locked"] = false
+        if let archive = valid(object.removeValue(forKey: "archivedAt")) { profile["archivedAt"] = archive }
+        if let date = profile["start"] as? NSNumber, date.doubleValue == 0 { profile.removeValue(forKey: "start") }
+        object["profile"] = profile
+
+        for section in sections {
+            let value = valid(object[section])
+            guard value == nil || value is [[String: Any]] else {
+                throw DiaryError.invalid("无法读取备份。请选择本 App 导出的完整 JSON 文件。")
+            }
+            var rows = value as? [[String: Any]] ?? []
+            guard rows.count <= 30_000 else { throw DiaryError.invalid("备份记录过大。") }
+            for i in rows.indices {
+                var row = rows[i]
+                switch section {
+                case "places":
+                    fallback(&row, ["city": "", "category": "其他", "note": ""])
+                case "dates":
+                    fallback(&row, ["kind": "其他", "currency": "CNY", "story": "", "rating": 0, "highlight": "", "photos": []])
+                    if let end = valid(row.removeValue(forKey: "dateEnd")) { row["endsAt"] = end }
+                    try convertAmount(&row, key: "cost")
+                case "plans":
+                    fallback(&row, ["details": "", "state": "待安排"])
+                    row.removeValue(forKey: "calendarLink")
+                case "wishes":
+                    fallback(&row, ["note": "", "priority": "普通", "photos": [], "done": false])
+                case "goals":
+                    fallback(&row, ["category": "生活", "state": "未完成", "notes": "", "photos": [], "tasks": []])
+                    if var tasks = row["tasks"] as? [[String: Any]] {
+                        for j in tasks.indices { fallback(&tasks[j], ["done": false]) }
+                        row["tasks"] = tasks
+                    }
+                case "special":
+                    if let note = valid(row.removeValue(forKey: "notify")), valid(row["remind"]) == nil { row["remind"] = note }
+                    fallback(&row, ["yearly": true, "remind": false])
+                case "journals":
+                    fallback(&row, ["body": "", "photos": []])
+                case "expensesV2":
+                    fallback(&row, ["category": (row["kind"] as? String) == "送礼" ? "礼物" : "其他", "note": ""])
+                    try convertAmount(&row, key: "amount")
+                case "todosV2":
+                    fallback(&row, ["note": "", "notify": false, "done": false])
+                default: break
+                }
+                rows[i] = row
+            }
+            object[section] = rows
+        }
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+}
+
+final class BackupTemporaryFolder: Sendable {
+    let url: URL
+
+    init(parent: URL) throws {
+        url = parent.appendingPathComponent("PartnerBackup-" + UUID().uuidString, isDirectory: true)
+        #if canImport(UIKit)
+        let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        #else
+        let protection: [FileAttributeKey: Any] = [:]
+        #endif
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false, attributes: protection)
+    }
+
+    deinit {
+        let target = url
+        DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: target) }
+    }
+}
+
+struct BackupExport: Identifiable, Sendable {
+    let folder: BackupTemporaryFolder
+    let file: URL
+    var id: URL { file }
+}
+
+struct PreparedBackup: Sendable {
+    let snapshot: Snapshot
+    let folder: BackupTemporaryFolder
+    var photoCount: Int { snapshot.photoIDs.count }
+}
+
+enum BackupTransfer {
+    static let maximumSnapshot = 24 * 1024 * 1024
+    static let maximumBackup = 256 * 1024 * 1024
+    static let androidLegacyLimit = 72 * 1024 * 1024
+    static let androidImageLimit = 9 * 1024 * 1024
+
+    static func photoURL(in folder: URL, id: UUID) -> URL {
+        folder.appendingPathComponent(id.uuidString).appendingPathExtension("jpg")
+    }
+
+    static func write(snapshot: Snapshot, flavor: BackupFlavor, mediaFolder: URL, parent: URL,
+                      filename: String, checkImage: (Data) -> Bool, progress: (Int, Int) -> Void = { _, _ in }) throws -> BackupExport {
+        let temporary = try BackupTemporaryFolder(parent: parent)
+        let file = temporary.url.appendingPathComponent(filename).appendingPathExtension("json")
+        let options: Data.WritingOptions = protectedWriting
+        try Data().write(to: file, options: options)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        let limit = flavor == .android ? androidLegacyLimit : maximumBackup
+        var written = 0
+        func write(_ data: Data) throws {
+            guard data.count <= limit - written else {
+                throw DiaryError.invalid(flavor == .android ? "安卓兼容备份超过 72 MiB 上限。请改用完整备份。" : "备份超过 256 MB。")
+            }
+            try handle.write(contentsOf: data)
+            written += data.count
+        }
+        try write(BackupInterop.metadata(snapshot: snapshot, flavor: flavor))
+        try write(Data(",\"media\":{".utf8))
+        let ids = snapshot.photoIDs.sorted { $0.uuidString < $1.uuidString }
+        progress(0, ids.count)
+        for (index, id) in ids.enumerated() {
+            try Task.checkCancellation()
+            try withPhotoPool {
+                let source = photoURL(in: mediaFolder, id: id)
+                guard let photo = try? Data(contentsOf: source, options: .mappedIfSafe), checkImage(photo) else {
+                    throw DiaryError.invalid("有一张本地照片缺失或损坏。未导出不完整的备份。")
+                }
+                if flavor == .android, photo.count > androidImageLimit {
+                    throw DiaryError.invalid("一张照片超过安卓兼容上限。请改用完整备份。")
+                }
+                try write(Data(((index == 0 ? "" : ",") + "\"\(id.uuidString)\":\"").utf8))
+                try write(photo.base64EncodedData())
+                try write(Data([34]))
+            }
+            progress(index + 1, ids.count)
+        }
+        try write(Data([125, 125]))
+        try handle.synchronize()
+        return BackupExport(folder: temporary, file: file)
+    }
+
+    static func read(file: URL, parent: URL, checkImage: (Data) -> Bool,
+                     progress: (Int, Int) -> Void = { _, _ in }) throws -> PreparedBackup {
+        let resource = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard resource.isRegularFile == true, let size = resource.fileSize, size <= maximumBackup else {
+            throw DiaryError.invalid("无法读取备份大小，或文件超过 256 MB。")
+        }
+        let temporary = try BackupTemporaryFolder(parent: parent)
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let stream = BackupJSONInput(handle)
+        let decoder = JSONDecoder()
+        try stream.require(123)
+        var keys = Set<String>(), photoIDs = Set<UUID>()
+        var format: String?, version: Int?, core: Data?
+        var first = true
+        progress(0, max(1, size))
+        while try stream.peekNonspace() != 125 {
+            if !first { try stream.require(44) }
+            first = false
+            let key = try decoder.decode(String.self, from: stream.string(limit: 128))
+            guard keys.insert(key).inserted, keys.count <= 24 else { throw stream.invalid }
+            try stream.require(58)
+            switch key {
+            case "format": format = try decoder.decode(String.self, from: stream.string(limit: 128))
+            case "version": version = try decoder.decode(Int.self, from: stream.value(limit: 32))
+            case "snapshot": core = try stream.value(limit: maximumSnapshot)
+            case "media":
+                try stream.require(123)
+                var firstPhoto = true
+                while try stream.peekNonspace() != 125 {
+                    try Task.checkCancellation()
+                    if !firstPhoto { try stream.require(44) }
+                    firstPhoto = false
+                    let key = try decoder.decode(String.self, from: stream.string(limit: 100))
+                    guard let id = UUID(uuidString: key), photoIDs.insert(id).inserted, photoIDs.count <= 150_000 else { throw stream.invalid }
+                    try stream.require(58)
+                    try withPhotoPool {
+                        // Escaped '/' from older JSONEncoder files can expand the raw token.
+                        let encoded = try decoder.decode(String.self, from: stream.string(limit: 34 * 1024 * 1024))
+                        guard encoded.utf8.count <= 16 * 1024 * 1024,
+                              let bytes = Data(base64Encoded: encoded), checkImage(bytes) else {
+                            throw DiaryError.invalid("备份有损坏的照片。原有数据未更改。")
+                        }
+                        try bytes.write(to: photoURL(in: temporary.url, id: id), options: protectedWriting)
+                    }
+                    progress(min(stream.position, size), max(1, size))
+                }
+                try stream.require(125)
+            default: _ = try stream.value(limit: 256 * 1024)
+            }
+        }
+        try stream.require(125)
+        guard try stream.peekNonspace() == nil, let format, let version, let core, keys.contains("media") else { throw stream.invalid }
+        let snapshot = try BackupInterop.snapshot(from: core, flavor: format, version: version)
+        guard photoIDs == snapshot.photoIDs else {
+            throw DiaryError.invalid("备份的照片文件不完整。原有数据未更改。")
+        }
+        progress(size, max(1, size))
+        return PreparedBackup(snapshot: snapshot, folder: temporary)
+    }
+
+    static func installMedia(_ backup: PreparedBackup, into folder: URL) throws -> [URL] {
+        let manager = FileManager.default
+        var installed: [URL] = []
+        do {
+            for id in backup.snapshot.photoIDs {
+                try Task.checkCancellation()
+                let dst = photoURL(in: folder, id: id)
+                let src = photoURL(in: backup.folder.url, id: id)
+                if manager.fileExists(atPath: dst.path) {
+                    guard manager.contentsEqual(atPath: src.path, andPath: dst.path) else {
+                        throw DiaryError.invalid("照片标识与现有照片冲突；现有数据未被覆盖。")
+                    }
+                } else {
+                    let pending = folder.appendingPathComponent(".backup-\(UUID().uuidString)")
+                    defer { try? manager.removeItem(at: pending) }
+                    try manager.copyItem(at: src, to: pending)
+                    try manager.moveItem(at: pending, to: dst)
+                    installed.append(dst)
+                }
+            }
+            return installed
+        } catch {
+            remove(installed)
+            throw error
+        }
+    }
+
+    static func remove(_ urls: [URL]) {
+        for url in urls { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private static var protectedWriting: Data.WritingOptions {
+        #if canImport(UIKit)
+        return [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        return [.atomic]
+        #endif
+    }
+
+    private static func withPhotoPool<T>(_ task: () throws -> T) rethrows -> T {
+        #if canImport(ObjectiveC)
+        try autoreleasepool(invoking: task)
+        #else
+        try task()
+        #endif
+    }
+}
+
+private final class BackupJSONInput {
+    let file: FileHandle
+    private var data = Data()
+    private var offset = 0
+    private(set) var position = 0
+    var invalid: DiaryError { .invalid("无法读取备份。请选择本 App 导出的完整 JSON 文件。") }
+
+    init(_ file: FileHandle) { self.file = file }
+
+    private func peek() throws -> UInt8? {
+        if offset >= data.count {
+            data = try file.read(upToCount: 65_536) ?? Data()
+            offset = 0
+        }
+        return offset < data.count ? data[offset] : nil
+    }
+
+    private func take() throws -> UInt8? {
+        guard let byte = try peek() else { return nil }
+        position += 1
+        guard position <= BackupTransfer.maximumBackup else { throw DiaryError.invalid("备份超过 256 MB。") }
+        offset += 1
+        return byte
+    }
+
+    func peekNonspace() throws -> UInt8? {
+        while let b = try peek(), b == 32 || b == 9 || b == 10 || b == 13 { _ = try take() }
+        return try peek()
+    }
+
+    func require(_ byte: UInt8) throws {
+        guard try peekNonspace() == byte else { throw invalid }
+        _ = try take()
+    }
+
+    func string(limit: Int) throws -> Data {
+        try require(34)
+        var output = Data([34])
+        try consumeString(into: &output, limit: limit)
+        return output
+    }
+
+    private func consumeString(into output: inout Data, limit: Int) throws {
+        var escaped = false
+        while let next = try take() {
+            guard output.count < limit, next >= 32 else { throw invalid }
+            output.append(next)
+            if escaped { escaped = false }
+            else if next == 34 { return }
+            else if next == 92 { escaped = true }
+        }
+        throw invalid
+    }
+
+    func value(limit: Int) throws -> Data {
+        guard let first = try peekNonspace() else { throw invalid }
+        if first == 34 { return try string(limit: limit) }
+        _ = try take()
+        var output = Data([first])
+        if first == 123 || first == 91 {
+            var levels = [first == 123 ? UInt8(125) : UInt8(93)]
+            while !levels.isEmpty {
+                guard let next = try take(), output.count < limit else { throw invalid }
+                output.append(next)
+                switch next {
+                case 34: try consumeString(into: &output, limit: limit)
+                case 123, 91:
+                    guard levels.count < 64 else { throw invalid }
+                    levels.append(next == 123 ? 125 : 93)
+                case 125, 93:
+                    guard levels.removeLast() == next else { throw invalid }
+                default: break
+                }
+            }
+        } else {
+            while let next = try peek(), ![9, 10, 13, 32, 44, 93, 125].contains(next) {
+                guard output.count < limit else { throw invalid }
+                _ = try take()
+                output.append(next)
+            }
+        }
+        return output
+    }
+}

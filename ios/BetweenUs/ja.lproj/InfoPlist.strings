@@ -1,0 +1,5 @@
+/* Localized label displayed on the iPhone Home Screen. */
+"CFBundleDisplayName" = "パートナー";
+"NSCameraUsageDescription" = "プレゼントの写真を撮るときだけカメラを使用します。写真はこの端末に保存されます。";
+
+"NSLocationWhenInUseUsageDescription" = "合流または非公開の行動記録を自分で開始した場合のみ、アプリ使用中の位置情報を使用します。";

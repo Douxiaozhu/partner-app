@@ -1,0 +1,549 @@
+import Foundation
+#if canImport(CommonCrypto)
+import CommonCrypto
+#endif
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+enum SyncPilotWire {
+    static let titles = ["测试：湖边散步", "测试：周末电影", "测试：下午茶", "测试：时间已调整"]
+    static let kinds = ["date", "plan"]
+    static let dedicated = "https://partner-sync.shidoudou.ccwu.cc"
+    private static let host = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    struct Problem: LocalizedError {
+        let status: Int
+        let code: String
+        let diagnostic: String?
+        init(status: Int, code: String, diagnostic: String? = nil) {
+            self.status = status; self.code = code; self.diagnostic = diagnostic
+        }
+        var errorDescription: String? {
+            switch code {
+            case "endpoint": "请输入此版支持的同步专用 HTTPS 地址（不带路径）。"
+            case "key": "请输入完整的 64 位口令或密钥。"
+            case "date": "请输入有效的日期（yyyy-MM-dd）。"
+            case "invalid_credentials": "登录信息不正确，请重新核对。"
+            case "invalid_password": "密码至少需要 6 个字符，且不能超过 256 字节。"
+            case "password_mismatch": "两次输入的密码不一致。"
+            case "password_not_configured": "账号尚未设置密码。请用备用密钥登录后设置。"
+            case "password_changed": "密码已在其他设备更新，请重试。"
+            case "password_auth_failed", "invalid_proof", "bad_password": "伴侣 ID 或密码不正确。"
+            case "already_bound": "这个账号已绑定，返回共同空间刷新状态即可。"
+            case "not_pending": "没有待使用的绑定码。"
+            case "invalid_pairing_text": "请复制以 partner3. 开头的完整绑定码，不要填写账号恢复密钥。"
+            case "pair_required": "请先和另一半绑定。"
+            case "edit_conflict": "对方刚修改过同一条记录，没有覆盖对方的内容。"
+            case "invalid_invite_or_already_bound": "绑定码已使用、已过期，或账号已经加入空间。"
+            case "space_limit": "共同空间已达当前记录上限。"
+            case "slow_down": "操作太频繁，请稍后再试。"
+            case "bad_login": "账号或登录密钥不正确。"
+            case "invalid_registration": "注册口令与账号不匹配。"
+            case "already_registered": "该账号已注册，请用原来的登录密钥。"
+            case "login_required": "登录已失效，请重新登录。"
+            case "account_number_taken": "这个伴侣 ID 已被使用，请换一个。"
+            case "account_number_locked": "伴侣 ID 创建后不能更改。"
+            case "invalid_account_number": "伴侣 ID 需为 6–12 位数字，且不以 0 开头。"
+            case "invalid_display_name": "请填写 1–32 个字符的用户名，不含控制字符。"
+            case "invalid_avatar": "头像格式不正确或图片过大，请重新选择。"
+            case "invalid_profile": "请检查用户名、账号 ID 和头像。"
+            case "account_setup_required": "账号服务暂不可用，你的本地记录没有更改。"
+            case "invalid_invite": "邀请码不正确、已过期或已使用。"
+            case "already_paired": "已绑定，请刷新。"
+            case "not_paired": "请先完成绑定。"
+            case "record_conflict": "对方已改过这条记录。本次没有覆盖对方；可以放弃待发送改动后刷新。"
+            case "pilot_full": "试点已达记录上限。"
+            case "unexpected_response": diagnostic.map { "服务器没有返回预期的试点响应。\n" + $0 }
+                ?? "服务器没有返回预期的试点响应（HTTP \(status)）。"
+            case "setup_required": "同步服务尚未完成配置。"
+            default: "同步服务未接受操作（HTTP \(status)）。"
+            }
+        }
+    }
+    enum Route: String {
+        case health, register, login, logout, me, records
+        case invite = "pair/invite", join = "pair/join"
+    }
+    static func endpoint(_ input: String) throws -> String {
+        var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasSuffix("/") { value.removeLast() }
+        guard value == dedicated || value.range(of: #"\Ahttps://"# + host + #"\."# + host + #"\.workers\.dev\z"#, options: .regularExpression) != nil
+        else { throw Problem(status: 0, code: "endpoint") }
+        return value
+    }
+    static func key(_ input: String) throws -> String {
+        let v = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard v.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil
+        else { throw Problem(status: 0, code: "key") }
+        return v
+    }
+    static func day(_ input: String) throws -> String {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.range(of: #"\A20[0-9]{2}-[0-9]{2}-[0-9]{2}\z"#, options: .regularExpression) != nil
+        else { throw Problem(status: 0, code: "date") }
+        let fields = value.split(separator: "-").compactMap { Int($0) }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parts = DateComponents(year: fields[0], month: fields[1], day: fields[2])
+        guard parts.isValidDate(in: cal) else { throw Problem(status: 0, code: "date") }
+        return value
+    }
+    static func today() -> String {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        return String(format: "%04d-%02d-%02d", c.year ?? 2026, c.month ?? 1, c.day ?? 1)
+    }
+    struct Record: Codable, Identifiable, Sendable {
+        let id: String
+        let kind: String
+        let title: String
+        let day: String
+        let version: Int
+        let deleted: Int
+    }
+    struct Draft: Codable, Sendable {
+        let id: String
+        let base: Int
+        let deleted: Bool
+        let kind: String?
+        let title: String?
+        let day: String?
+        init(previous: Record?, kind: String, title: String, day: String, delete: Bool) throws {
+            guard kinds.contains(kind), titles.contains(title), !delete || previous != nil else {
+                throw Problem(status: 400, code: "bad_record")
+            }
+            self.id = previous?.id ?? UUID().uuidString.lowercased()
+            self.base = previous?.version ?? 0
+            self.deleted = delete
+            self.kind = delete ? nil : kind
+            self.title = delete ? nil : title
+            self.day = delete ? nil : try SyncPilotWire.day(day)
+        }
+    }
+    struct Reply: Decodable, Sendable {
+        var ok: Bool?
+        var mode: String?
+        var version: Int?
+        var ready: Bool?
+        var slot: String?
+        var loginKey: String?
+        var token: String?
+        var invite: String?
+        var bound: Bool?
+        var records: [Record]?
+        var id: String?
+        var error: String?
+    }
+    static func checkHealth(_ reply: Reply) throws {
+        guard reply.ok == true, reply.mode == "synthetic-only", reply.version == 2 else {
+            throw Problem(status: 200, code: "unexpected_response")
+        }
+        guard reply.ready == true else { throw Problem(status: 503, code: "setup_required") }
+    }
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 12
+        configuration.timeoutIntervalForResource = 20
+        return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+    }()
+    static func diagnostic(_ status: Int, ray: String?, type: String?, origin: String?, mitigated: String?,
+                           contentType: String?, body: String?) -> String {
+        let validRay = ray.flatMap { $0.range(of: #"\A[a-fA-F0-9]{8,40}-[A-Z]{3}\z"#, options: .regularExpression) == nil ? nil : $0 }
+        var cfType = type.flatMap { $0.range(of: #"\A[0-9]{3,4}\z"#, options: .regularExpression) == nil ? nil : $0 }
+        if cfType == nil, let body, body.utf8.count <= 8_192,
+           body.range(of: #"(?i)\berror(?:\s+code)?\s*[:#]?\s*1010\b"#, options: .regularExpression) != nil { cfType = "1010" }
+        let source: String
+        if mitigated?.lowercased() == "challenge" { source = "Cloudflare 验证页" }
+        else if let cfType { source = "Cloudflare 错误 " + cfType }
+        else { source = validRay != nil ? "经过 Cloudflare，拦截来源未确认" : "未识别拦截来源" }
+        let mime = contentType?.lowercased()
+        let format = mime == nil ? "未知" : mime?.contains("json") == true ? "JSON" : mime?.contains("html") == true ? "HTML" : "其他"
+        var result = ["HTTP \(status)", source, format]
+        if cfType != nil, let origin, origin.range(of: #"\A[A-Za-z0-9_.-]{1,36}\z"#, options: .regularExpression) != nil { result.append(origin) }
+        if let validRay { result.append("Ray " + validRay) }
+        return result.joined(separator: " · ")
+    }
+    static func inviteCode(_ raw: String) throws -> String {
+        let pattern = #"\Apartner3\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[0-9a-f]{64}\.[0-9a-f]{64}\z"#
+        guard raw.utf8.count <= 4096 else { throw Problem(status: 0, code: "invalid_pairing_text") }
+        let candidates = raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("partner3.") }
+        guard candidates.count == 1, let code = candidates.first, code.range(of: pattern, options: .regularExpression) != nil else {
+            throw Problem(status: 0, code: "invalid_pairing_text")
+        }
+        return code
+    }
+    struct SharedReply: Decodable, Sendable {
+        var ok: Bool?
+        var version: Int?
+        var mode: String?
+        var ready: Bool?
+        var session: String?
+        var username: String?
+        var bound: Bool?
+        var space: String?
+        var invite: String?
+        var expires: Int64?
+        var id: String?
+        var entries: [EncryptedEntry]?
+        var deleted: Bool?
+        var error: String?
+    }
+    struct EncryptedEntry: Decodable, Sendable {
+        let id: String
+        let version: Int
+        let cipher: String?
+        let deleted: Int
+    }
+    enum SharedRoute: String {
+        case health, register, login, logout, me, invite, join, entries, leave
+        case cancelInvite = "cancel_invite"
+        case deleteAccount = "delete_account"
+        case blockReport = "block_report"
+    }
+    static func shared(_ route: SharedRoute, body: Data? = nil, token: String? = nil) async throws -> SharedReply {
+        let result = try await transport(dedicated,"/v3/" + route.rawValue,body:body,token:token)
+        return try JSONDecoder().decode(SharedReply.self, from: result)
+    }
+    /// Narrow, additive paired contact API. Never takes a caller-selected host or path.
+    static func contact(_ path: String, body: Data, token: String) async throws -> Data {
+        guard ["/v6/contact/status", "/v6/contact/chat/send", "/v6/contact/chat/poll", "/v6/contact/chat/receipts",
+               "/v6/contact/location/start", "/v6/contact/location/update",
+               "/v6/contact/location/stop", "/v6/contact/location/peer"].contains(path),
+              body.count <= 6_700 else { throw Problem(status: 0, code: "unexpected_response") }
+        let data = try await transport(dedicated, path, body: body, token: token)
+        guard data.count <= 192 * 1024 else { throw Problem(status: 0, code: "unexpected_response") }
+        return data
+    }
+    static func call(_ host: String, _ route: Route, body: Data? = nil, token: String? = nil) async throws -> Reply {
+        let result = try await transport(host,"/api/" + route.rawValue,body:body,token:token)
+        return try JSONDecoder().decode(Reply.self, from: result)
+    }
+    private static func transport(_ host: String, _ path: String, body: Data?, token: String?, method: String? = nil) async throws -> Data {
+        guard let url = URL(string: try endpoint(host) + path) else {
+            throw Problem(status: 0, code: "endpoint")
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("PartnerSync-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        if let token { request.setValue("Bearer " + (try key(token)), forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.httpMethod = method ?? "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        #if os(Linux)
+        let (data, response) = try await session.data(for: request)
+        #else
+        let (bytes, response) = try await session.bytes(for: request)
+        var data = Data()
+        let cap = 1_048_576
+        for try await byte in bytes {
+            guard data.count < cap else { throw Problem(status: 0, code: "unexpected_response") }
+            data.append(byte)
+        }
+        #endif
+        let http = response as? HTTPURLResponse
+        let code = http?.statusCode ?? 0
+        let mime = response.mimeType?.lowercased()
+        func unexpected() -> Problem {
+            var providerCode = http?.value(forHTTPHeaderField: "CF-Error-Type")
+            if providerCode == nil, data.count <= 8192, mime?.contains("json") == true,
+               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               object["ray_id"] != nil {
+                let candidate = object["code"] as? String ?? (object["code"] as? Int).map { String($0) }
+                if candidate?.range(of: #"\A1[0-9]{3}\z"#, options: .regularExpression) != nil { providerCode = candidate }
+            }
+            let details = diagnostic(code, ray: http?.value(forHTTPHeaderField: "CF-Ray"), type: providerCode,
+                origin: http?.value(forHTTPHeaderField: "CF-Error-Origin"), mitigated: http?.value(forHTTPHeaderField: "CF-Mitigated"),
+                contentType: mime, body: data.count <= 8192 ? String(data: data, encoding: .utf8) : nil)
+            return Problem(status: code, code: "unexpected_response", diagnostic: details)
+        }
+        guard data.count <= 1_048_576, !(300..<400).contains(code), mime == "application/json",
+              let reply = try? JSONDecoder().decode(Reply.self, from: data) else { throw unexpected() }
+        guard (200..<300).contains(code) else {
+            if let error = reply.error, error.range(of: #"\A[a-z][a-z_]{1,35}\z"#, options: .regularExpression) != nil {
+                throw Problem(status: code, code: error)
+            }
+            throw unexpected()
+        }
+        return data
+    }
+}
+
+extension SyncPilotWire {
+    // Additive transport kept separate from the currently shipping v3 screens.
+    struct DiaryReply: Decodable, Sendable {
+        struct Row: Decodable, Sendable {
+            let id: String
+            let version: Int
+            let seq: Int
+            let cipher: String
+            let deleted: Int
+        }
+        let space: String?
+        let consented: Bool?
+        let ready: Bool?
+        let imported: Bool?
+        let live: Bool?
+        let rows: [Row]?
+        let cursor: Int?
+        let more: Bool?
+        let id: String?
+        let version: Int?
+        let seq: Int?
+    }
+    private static func journalScope(_ space: String) throws -> String {
+        guard space.range(of: #"\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z"#, options: .regularExpression) != nil else {
+            throw Problem(status: 0, code: "space_changed")
+        }; return space
+    }
+    static func diaryStatus(token: String) async throws -> DiaryReply {
+        try await diary("status", token: token)
+    }
+    static func diaryConsent(space: String, token: String) async throws -> DiaryReply {
+        try await diary("consent", body: JSONEncoder().encode(["space":journalScope(space)]), token: token)
+    }
+    static func diaryFinishImport(space: String, token: String) async throws -> DiaryReply {
+        try await diary("finish_import", body: JSONEncoder().encode(["space":journalScope(space)]), token: token)
+    }
+    static func diaryPull(space: String, after: Int, token: String) async throws -> DiaryReply {
+        guard (0...999_999_999_999_999).contains(after) else { throw Problem(status: 0, code: "invalid_cursor") }
+        return try await diary("pull?space=\(journalScope(space))&after=\(after)", token: token)
+    }
+    static func diaryPush(space: String, id: String, base: Int, cipher: String, deleted: Bool, token: String) async throws -> DiaryReply {
+        struct Mutation: Encodable { let space: String; let id: String; let base: Int; let cipher: String; let deleted: Bool }
+        guard try key(id) == id, (0..<1_000_000_000).contains(base), !deleted || base>0,
+              cipher.range(of: #"\A[A-Za-z0-9_-]{39,250000}\z"#, options: .regularExpression) != nil else {
+            throw Problem(status: 0, code: "bad_entry")
+        }
+        let mutation = Mutation(space:try journalScope(space), id:id, base:base, cipher:cipher, deleted:deleted)
+        return try await diary("push", body:JSONEncoder().encode(mutation), token:token)
+    }
+    private static func diary(_ route: String, body: Data? = nil, token: String) async throws -> DiaryReply {
+        let result = try await transport(dedicated, "/v4/journal/" + route, body: body, token: token)
+        return try JSONDecoder().decode(DiaryReply.self, from: result)
+    }
+}
+
+
+extension SyncPilotWire {
+    struct AccountProfile: Codable, Equatable, Sendable {
+        let displayName: String?
+        let accountNumber: String?
+        let avatar: String?
+
+        enum CodingKeys: String, CodingKey { case displayName, accountNumber, avatar }
+
+        func encode(to encoder: Encoder) throws {
+            var box = encoder.container(keyedBy: CodingKeys.self)
+            if let displayName { try box.encode(displayName, forKey: .displayName) } else { try box.encodeNil(forKey: .displayName) }
+            if let accountNumber { try box.encode(accountNumber, forKey: .accountNumber) } else { try box.encodeNil(forKey: .accountNumber) }
+            if let avatar { try box.encode(avatar, forKey: .avatar) } else { try box.encodeNil(forKey: .avatar) }
+        }
+    }
+
+    struct AccountRegistration: Codable, Equatable, Sendable {
+        let displayName: String
+        let accountNumber: String
+        let key: String
+    }
+
+    static func accountNumber(_ input: String) throws -> String {
+        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.range(of: #"\A[1-9][0-9]{5,11}\z"#, options: .regularExpression) != nil else {
+            throw Problem(status: 0, code: "invalid_account_number")
+        }
+        return raw
+    }
+
+    static func displayName(_ input: String) throws -> String {
+        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        guard (1...32).contains(raw.unicodeScalars.count),
+              !raw.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) })
+        else { throw Problem(status: 0, code: "invalid_display_name") }
+        return raw
+    }
+
+    static func createAccount(displayName: String, accountNumber: String, key raw: String) async throws -> SharedReply {
+        let body = try JSONEncoder().encode(AccountRegistration(displayName: self.displayName(displayName),
+            accountNumber: self.accountNumber(accountNumber), key: key(raw)))
+        return try JSONDecoder().decode(SharedReply.self,
+            from: await transport(dedicated, "/v4/register", body: body, token: nil))
+    }
+
+    static func accountProfile(token: String) async throws -> AccountProfile {
+        let data = try await transport(dedicated, "/v4/profile", body: nil, token: token)
+        return try decodedAccountProfile(data)
+    }
+
+    static func saveAccountProfile(displayName: String, accountNumber: String, avatar: String?, token: String) async throws -> AccountProfile {
+        if let avatar, !isAccountAvatar(avatar) { throw Problem(status: 0, code: "invalid_avatar") }
+        let profile = AccountProfile(displayName: try self.displayName(displayName),
+                                     accountNumber: try self.accountNumber(accountNumber), avatar: avatar)
+        let body = try JSONEncoder().encode(profile)
+        let data = try await transport(dedicated, "/v4/profile", body: body, token: token, method: "PUT")
+        let result = try decodedAccountProfile(data)
+        guard result == profile else {
+            throw Problem(status: 200, code: "unexpected_response")
+        }
+        return result
+    }
+
+    static func decodedAccountProfile(_ json: Data) throws -> AccountProfile {
+        let doc = try JSONSerialization.jsonObject(with: json) as? [String: Any]
+        guard let doc, doc.keys.contains("displayName"), doc.keys.contains("accountNumber"), doc.keys.contains("avatar")
+        else { throw Problem(status: 200, code: "unexpected_response") }
+        let profile = try JSONDecoder().decode(AccountProfile.self, from: json)
+        switch (profile.displayName, profile.accountNumber) {
+        case let (.some(name), .some(number)):
+            guard try displayName(name) == name, try accountNumber(number) == number else {
+                throw Problem(status: 200, code: "unexpected_response")
+            }
+        case (nil, nil):
+            guard profile.avatar == nil else { throw Problem(status: 200, code: "unexpected_response") }
+        default:
+            throw Problem(status: 200, code: "unexpected_response")
+        }
+        if let avatar = profile.avatar, !isAccountAvatar(avatar) { throw Problem(status: 200, code: "unexpected_response") }
+        return profile
+    }
+
+    static func isAccountAvatar(_ value: String) -> Bool {
+        guard (16...100_000).contains(value.utf8.count), let bytes = Data(base64Encoded: value),
+              bytes.count >= 8, bytes.count <= 75_000, bytes.base64EncodedString() == value
+        else { return false }
+        return bytes.prefix(3).elementsEqual([255,216,255]) && bytes.suffix(2).elementsEqual([255,217])
+    }
+}
+
+extension SyncPilotWire {
+    enum Password {
+        static let iterations = 600_000
+
+        static func normalized(_ raw: String, creating: Bool = false) throws -> String {
+            let value = raw.precomposedStringWithCanonicalMapping
+            let minimum = creating ? 6 : 1
+            guard value.unicodeScalars.count >= minimum, value.utf8.count <= 256 else {
+                throw Problem(status: 0, code: "invalid_password")
+            }
+            return value
+        }
+
+        static func validatedNew(_ raw: String, confirmation: String) throws -> String {
+            let value = try normalized(raw, creating: true)
+            guard value.utf8.elementsEqual(try normalized(confirmation, creating: true).utf8) else {
+                throw Problem(status: 0, code: "password_mismatch")
+            }
+            return value
+        }
+
+        static func saltBytes(_ value: String) throws -> [UInt8] {
+            guard value.range(of: #"\A[0-9a-f]{32}\z"#, options: .regularExpression) != nil else {
+                throw Problem(status: 0, code: "unexpected_response")
+            }
+            let hex = Array(value.utf8)
+            func digit(_ value: UInt8) -> UInt8 { value < 97 ? value - 48 : value - 87 }
+            return stride(from: 0, to: hex.count, by: 2).map { (digit(hex[$0]) << 4) | digit(hex[$0 + 1]) }
+        }
+
+        static func proof(_ raw: String, salt value: String) throws -> String {
+            let password = try normalized(raw)
+            let salt = try saltBytes(value)
+            #if canImport(CommonCrypto)
+            var output = [UInt8](repeating: 0, count: 32)
+            let result = password.withCString { chars in
+                salt.withUnsafeBufferPointer { salt in
+                    output.withUnsafeMutableBufferPointer { output in
+                        CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), chars, password.utf8.count,
+                          salt.baseAddress, salt.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                          UInt32(iterations), output.baseAddress, output.count)
+                    }
+                }
+            }
+            guard result == kCCSuccess else { throw Problem(status: 0, code: "password_derivation_failed") }
+            return output.map { String(format: "%02x", $0) }.joined()
+            #else
+            throw Problem(status: 0, code: "password_derivation_failed")
+            #endif
+        }
+
+        // Keep the KDF off the main actor; neither plaintext nor its proof is saved.
+        static func derive(_ raw: String, salt: String) async throws -> String {
+            try await Task.detached(priority: .userInitiated) { try proof(raw, salt: salt) }.value
+        }
+    }
+
+    struct PasswordStatus: Decodable, Sendable { let configured: Bool }
+    private struct PasswordSalt: Decodable { let salt: String }
+
+    static func fetchPasswordSalt(number: String) async throws -> String {
+        let number = try accountNumber(number)
+        let result = try await transport(dedicated, "/v5/password/salt?accountNumber=\(number)", body: nil, token: nil)
+        let salt = try JSONDecoder().decode(PasswordSalt.self, from: result).salt
+        _ = try Password.saltBytes(salt)
+        return salt
+    }
+
+    static func passwordStatus(token: String) async throws -> Bool {
+        try JSONDecoder().decode(PasswordStatus.self,
+            from: await transport(dedicated, "/v5/password/status", body: nil, token: token)).configured
+    }
+
+    static func registerWithPassword(displayName name: String, number: String, recoveryKey: String, salt: String, proof: String) async throws -> SharedReply {
+        _ = try Password.saltBytes(salt)
+        let body = try JSONEncoder().encode([
+            "displayName": displayName(name), "accountNumber": accountNumber(number), "key": key(recoveryKey),
+            "salt": salt, "proof": key(proof)
+        ])
+        return try JSONDecoder().decode(SharedReply.self,
+            from: await transport(dedicated, "/v5/register", body: body, token: nil))
+    }
+
+    static func passwordLogin(number: String, password: String, salt: String) async throws -> SharedReply {
+        let number = try accountNumber(number)
+        let proof = try await Password.derive(password, salt: salt)
+        let body = try JSONEncoder().encode(["accountNumber": number, "proof": proof])
+        do {
+            return try JSONDecoder().decode(SharedReply.self,
+                from: await transport(dedicated, "/v5/login", body: body, token: nil))
+        } catch let problem as Problem where problem.code == "invalid_credentials" {
+            throw Problem(status: problem.status, code: "password_auth_failed")
+        }
+    }
+
+    static func updatePassword(number: String, salt: String, proof: String, currentProof: String?, recoveryKey: String?, token: String) async throws {
+        _ = try Password.saltBytes(salt)
+        let fields: [String: Any] = [
+            "accountNumber": try accountNumber(number), "salt": salt, "proof": try key(proof),
+            "currentProof": try currentProof.map(key).map { $0 as Any } ?? NSNull(),
+            "recoveryKey": try recoveryKey.map(key).map { $0 as Any } ?? NSNull()
+        ]
+        let result = try await transport(dedicated, "/v5/password", body: JSONSerialization.data(withJSONObject: fields), token: token, method: "PUT")
+        guard try JSONDecoder().decode(PasswordStatus.self, from: result).configured else { throw Problem(status: 200, code: "unexpected_response") }
+    }
+
+    static func deleteWithPassword(number: String, password: String) async throws {
+        let number = try accountNumber(number)
+        let salt = try await fetchPasswordSalt(number: number)
+        let proof = try await Password.derive(password, salt: salt)
+        let body = try JSONSerialization.data(withJSONObject: ["accountNumber": number, "proof": proof, "confirm": true])
+        do {
+            let result = try await transport(dedicated, "/v5/delete-account", body: body, token: nil)
+            guard try JSONDecoder().decode(SharedReply.self, from: result).deleted == true else {
+                throw Problem(status: 200, code: "unexpected_response")
+            }
+        } catch let problem as Problem where problem.code == "invalid_credentials" {
+            throw Problem(status: problem.status, code: "password_auth_failed")
+        }
+    }
+}

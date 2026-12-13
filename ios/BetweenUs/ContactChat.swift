@@ -1,0 +1,202 @@
+import Foundation
+import CryptoKit
+
+/// Pair-scoped encrypted text chat, intentionally separate from the diary, location and backups.
+/// Audience fields come from the authenticated /v6/contact/status reply, never the editor.
+enum ContactChat {
+    static let maximumCursor: Int64 = 9_007_199_254_740_991
+    enum Kind: String, Sendable {
+        case chat, location
+        fileprivate var domain: String { "partner-contact-v1/" + rawValue }
+        fileprivate var maxPlain: Int { self == .chat ? 4_000 : 800 }
+        fileprivate var maxWire: Int { self == .chat ? 5_500 : 1_200 }
+    }
+
+    enum Failure: LocalizedError {
+        case badScope, empty, tooLong, badResponse, invalidCipher, rejected(Int, String)
+        var errorDescription: String? {
+            switch self {
+            case .badScope: return "聊天的绑定状态已变化，请重新打开。"
+            case .empty: return "请输入消息。"
+            case .tooLong: return "消息太长，请分成几条发送。"
+            case .badResponse, .invalidCipher: return "无法安全读取聊天数据。"
+            case let .rejected(_, code):
+                switch code {
+                case "not_found": return "聊天暂未开放。"
+                case "pair_required", "space_changed", "login_required": return "登录或绑定已失效，请重新打开。"
+                case "slow_down": return "发送太快，请稍后再试。"
+                case "chat_full": return "聊天记录已达目前的保存上限。"
+                default: return "暂时无法发送或接收消息。"
+                }
+            }
+        }
+        var invalidatesScope: Bool {
+            guard case let .rejected(status, code) = self else { return false }
+            return status == 401 || status == 403 || ["space_changed", "pair_required", "login_required"].contains(code)
+        }
+    }
+
+    struct Scope: Sendable {
+        let space: String
+        let actor: String
+        let peer: String
+        fileprivate let key: SymmetricKey
+
+        init(space: String, actor: String, peer: String, circle: String) throws {
+            guard ContactChat.validID(space), ContactChat.validID(actor), ContactChat.validID(peer),
+                  actor != peer else { throw Failure.badScope }
+            self.space = space
+            self.actor = actor
+            self.peer = peer
+            self.key = try ContactChat.key(.chat, circle: circle, space: space)
+        }
+        fileprivate func aad(_ sender: String, _ id: String) throws -> Data {
+            guard sender == actor || sender == peer else { throw Failure.badScope }
+            return try ContactChat.aad(.chat, space: space, sender: sender, id: id, tick: 0)
+        }
+    }
+    struct Pending: Codable, Sendable, Equatable {
+        let space: String
+        let sender: String
+        let id: String
+        let cipher: String
+    }
+    struct Receipt: Decodable, Sendable { let space: String; let id: String; let seq: Int64; let sent: Int64 }
+    struct Message: Sendable, Identifiable, Equatable {
+        let id: String
+        let seq: Int64
+        let sender: String
+        let text: String
+        let sent: Int64
+    }
+    struct Page: Sendable { let messages: [Message]; let cursor: Int64; let more: Bool }
+    private struct Envelope: Decodable { let seq: Int64; let sender: String; let id: String; let cipher: String; let sent: Int64 }
+    private struct WirePage: Decodable { let space: String; let rows: [Envelope]; let cursor: Int64; let more: Bool }
+    private struct Text: Codable { let text: String }
+    private struct SendWire: Encodable { let space: String; let id: String; let cipher: String }
+    private struct PollWire: Encodable { let space: String; let after: Int64 }
+    private struct ReadWire: Encodable { let space: String; let seen: [Int64]; let watch: [Int64] }
+    private struct ReadReply: Decodable { let space: String; let read: [Int64] }
+    private struct Problem: Decodable { let error: String }
+
+    struct Client: Sendable {
+        /// Checked transport is supplied by the app for reuse with its dedicated HTTPS endpoint.
+        /// Endpoint consists only of one of the literal paths below. The caller binds bearer auth.
+        typealias Request = @Sendable (_ path: String, _ postJSON: Data) async throws -> (status: Int, json: Data)
+        let scope: Scope
+        let request: Request
+
+        init(scope: Scope, request: @escaping Request) { self.scope = scope; self.request = request }
+
+        func prepare(_ text: String) throws -> Pending {
+            let id = UUID().uuidString.lowercased()
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.empty }
+            let clear = try JSONEncoder().encode(Text(text: text))
+            let cipher = try ContactChat.seal(.chat, key: scope.key, aad: scope.aad(scope.actor, id), clear: clear)
+            return Pending(space: scope.space, sender: scope.actor, id: id, cipher: cipher)
+        }
+
+        /// Retry this exact value after transient errors. Persist only the sealed Pending, not text.
+        func send(_ pending: Pending) async throws -> Receipt {
+            guard pending.space == scope.space, pending.sender == scope.actor else { throw Failure.badScope }
+            _ = try ContactChat.open(scope, sender: pending.sender, id: pending.id, cipher: pending.cipher)
+            let receipt: Receipt = try await perform("/v6/contact/chat/send",
+                SendWire(space: pending.space, id: pending.id, cipher: pending.cipher))
+            guard receipt.space == scope.space, receipt.id == pending.id,
+                  ContactChat.positive(receipt.seq), ContactChat.positive(receipt.sent) else { throw Failure.badResponse }
+            return receipt
+        }
+
+        func poll(after: Int64) async throws -> Page {
+            guard (0...maximumCursor).contains(after) else { throw Failure.badResponse }
+            let result: WirePage = try await perform("/v6/contact/chat/poll", PollWire(space: scope.space, after: after))
+            guard result.space == scope.space, result.rows.count <= 32,
+                  !result.more || result.rows.count == 32 else { throw Failure.badResponse }
+            var cursor = after
+            var rows: [Message] = []
+            for row in result.rows {
+                guard row.seq > cursor, ContactChat.positive(row.seq), ContactChat.positive(row.sent) else { throw Failure.badResponse }
+                let body = try ContactChat.open(scope, sender: row.sender, id: row.id, cipher: row.cipher)
+                rows.append(Message(id: row.id, seq: row.seq, sender: row.sender, text: body, sent: row.sent))
+                cursor = row.seq
+            }
+            guard result.cursor == cursor else { throw Failure.badResponse }
+            return Page(messages: rows, cursor: cursor, more: result.more)
+        }
+
+        func readReceipts(seen: [Int64], watch: [Int64]) async throws -> Set<Int64> {
+            func valid(_ ids:[Int64]) -> Bool {
+                ids.count<=32 && Set(ids).count==ids.count && ids.allSatisfy(ContactChat.positive)
+            }
+            guard valid(seen),valid(watch) else { throw Failure.badResponse }
+            let result:ReadReply=try await perform("/v6/contact/chat/receipts", ReadWire(space:scope.space,seen:seen,watch:watch))
+            let allowed=Set(watch)
+            guard result.space==scope.space,valid(result.read),result.read.allSatisfy(allowed.contains) else {throw Failure.badResponse}
+            return Set(result.read)
+        }
+
+        private func perform<Input: Encodable, Output: Decodable>(_ path: String, _ input: Input) async throws -> Output {
+            let (status, data) = try await request(path, JSONEncoder().encode(input))
+            guard !data.isEmpty, data.count <= 192 * 1024 else { throw Failure.badResponse }
+            if !(200...299).contains(status) {
+                // Never surface a body from an error or proxy page in UI/logs.
+                let code = (try? JSONDecoder().decode(Problem.self, from: data))?.error ?? ""
+                let safe = code.range(of: #"\A[a-z0-9_]{0,48}\z"#, options: .regularExpression) == nil ? "" : code
+                throw Failure.rejected(status, safe)
+            }
+            guard let object = try? JSONDecoder().decode(Output.self, from: data) else { throw Failure.badResponse }
+            return object
+        }
+    }
+
+    private static func positive(_ n: Int64) -> Bool { (1...maximumCursor).contains(n) }
+    private static func validID(_ value: String) -> Bool {
+        value.range(of: #"\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z"#, options: .regularExpression) != nil
+    }
+    private static func encode(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+    static func seal(kind: Kind, circle: String, space: String, sender: String, id: String, tick: Int64, clear: Data) throws -> String {
+        try seal(kind, key: key(kind, circle: circle, space: space), aad: aad(kind, space: space, sender: sender, id: id, tick: tick), clear: clear)
+    }
+    static func open(kind: Kind, circle: String, space: String, sender: String, id: String, tick: Int64, cipher: String) throws -> Data {
+        try open(kind, key: key(kind, circle: circle, space: space), aad: aad(kind, space: space, sender: sender, id: id, tick: tick), cipher: cipher)
+    }
+    private static func key(_ kind: Kind, circle: String, space: String) throws -> SymmetricKey {
+        guard validID(space), circle.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil else { throw Failure.badScope }
+        let chars = Array(circle)
+        let bytes = stride(from: 0, to: 64, by: 2).compactMap { UInt8(String(chars[$0...$0+1]), radix: 16) }
+        guard bytes.count == 32 else { throw Failure.badScope }
+        return HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: bytes), salt: Data(space.utf8),
+                                      info: Data(kind.domain.utf8), outputByteCount: 32)
+    }
+    private static func aad(_ kind: Kind, space: String, sender: String, id: String, tick: Int64) throws -> Data {
+        guard validID(space), validID(sender), validID(id), kind == .chat ? tick == 0 : (1...1_000_000).contains(tick)
+        else { throw Failure.badScope }
+        return Data([kind.domain, space, sender, id, String(tick)].joined(separator: "\n").utf8)
+    }
+    private static func seal(_ kind: Kind, key: SymmetricKey, aad: Data, clear: Data) throws -> String {
+        guard !clear.isEmpty, clear.count <= kind.maxPlain else { throw Failure.tooLong }
+        let sealed = try AES.GCM.seal(clear, using: key, authenticating: aad)
+        guard let packed = sealed.combined else { throw Failure.invalidCipher }
+        return encode(packed)
+    }
+    private static func open(_ kind: Kind, key: SymmetricKey, aad: Data, cipher: String) throws -> Data {
+        guard (39...kind.maxWire).contains(cipher.utf8.count), cipher.utf8.count % 4 != 1,
+              cipher.range(of: #"\A[A-Za-z0-9_-]+\z"#, options: .regularExpression) != nil else { throw Failure.invalidCipher }
+        let raw = cipher.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        guard let packed = Data(base64Encoded: raw + String(repeating: "=", count: (4 - raw.count % 4) % 4)),
+              (29...kind.maxPlain+28).contains(packed.count), encode(packed) == cipher,
+              let opened = try? AES.GCM.open(AES.GCM.SealedBox(combined: packed), using: key, authenticating: aad)
+        else { throw Failure.invalidCipher }
+        return opened
+    }
+    private static func open(_ scope: Scope, sender: String, id: String, cipher: String) throws -> String {
+        let opened = try open(.chat, key: scope.key, aad: scope.aad(sender, id), cipher: cipher)
+        guard let value = try? JSONSerialization.jsonObject(with: opened) as? [String: Any],
+              value.count == 1, let text = value["text"] as? String,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalidCipher }
+        return text
+    }
+}

@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'app.betweenus.diary'
+    compileSdk 36
+    buildToolsVersion "36.0.0"
+    defaultConfig {
+        applicationId 'app.betweenus.diary'
+        minSdk 26
+        targetSdk 36
+        versionCode 41
+        versionName '2.6.7'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

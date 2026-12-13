@@ -1,0 +1,5 @@
+/* Localized label displayed on the iPhone Home Screen. */
+"CFBundleDisplayName" = "Partner";
+"NSCameraUsageDescription" = "The camera is used only when you take a photo for a gift record. Photos are stored on this device.";
+
+"NSLocationWhenInUseUsageDescription" = "Partner uses your location only while you use the app, after you explicitly start a meetup or private date footprints.";

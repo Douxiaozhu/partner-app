@@ -1,0 +1,48 @@
+import Foundation
+@main struct WholeDiaryOutboxChecks {
+    static func check(_ condition:Bool) { precondition(condition) }
+    @MainActor static func main() async throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        let scope="11111111-1111-4111-8111-111111111111"
+        let id=String(repeating:"a",count:64)
+        let op=WholeDiaryOutbox.Queued(space:scope,id:id,base:0,cipher:String(repeating:"b",count:40),deleted:false)
+        let other=WholeDiaryOutbox.Queued(space:scope,id:id,base:0,cipher:String(repeating:"c",count:40),deleted:false)
+        let one=try WholeDiaryOutbox(privateRoot:directory,account:"alice",space:scope)
+        try one.hold(op);try one.hold(op)
+        let reopened=try WholeDiaryOutbox(privateRoot:directory,account:"alice",space:scope)
+        let second=try WholeDiaryOutbox(privateRoot:directory,account:"bobby",space:scope)
+        check(try reopened.pending()==[op]);check(try second.pending().isEmpty)
+        do{try reopened.hold(other);preconditionFailure("Replaced uncertain operation")}catch is DiaryError{}
+        check(try !reopened.acknowledge(other,id:id,version:1))
+        check(try !reopened.acknowledge(op,id:id,version:2))
+        check(try reopened.acknowledge(op,id:id,version:1))
+        check(try reopened.pending().isEmpty)
+        try one.hold(op)
+        var valid=true, sends=0
+        let sender=WholeDiarySender(outbox:reopened,stillAuthorized:{valid},send:{request in
+            sends += 1
+            check(request == op)
+            if sends == 1 {throw DiaryError.invalid("模拟收到确认前掉线")}
+            return .init(id:id,version:1)
+        })
+        do{_ = try await sender.flush(maximum:1);preconditionFailure("Expected response loss")}catch is DiaryError{}
+        check(try reopened.pending()==[op])
+        valid=false
+        do{_ = try await sender.flush(maximum:1);preconditionFailure("Expected stale lease to stop")}catch is DiaryError{}
+        check(sends==1)
+        valid=true
+        let sent=try await sender.flush(maximum:1)
+        check(sent==1 && sends==2)
+        try one.hold(other)
+        try reopened.quarantine(other)
+        check(try one.pending().isEmpty)
+        let parked = try FileManager.default.subpathsOfDirectory(atPath:directory.path).filter { $0.contains(".private-") }
+        check(parked.count == 1)
+        let sealed = try Data(contentsOf:directory.appendingPathComponent(parked[0]))
+        check(try JSONDecoder().decode(WholeDiaryOutbox.Queued.self,from:sealed) == other)
+        check(try await sender.flush(maximum:1) == 0)
+        print("PASS: sealed private legacy operation removed from replay but kept locally")
+        print("PASS: iOS outbox isolation, relaunch, exact retry and verified acknowledgement")
+    }
+}

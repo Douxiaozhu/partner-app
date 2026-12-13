@@ -1,0 +1,206 @@
+import Foundation
+import CoreFoundation
+
+/// Pure record projection. Callers must separately verify consent, decrypt and check IDs,
+/// stage the complete graph and all photos, then commit without overwriting newer local edits.
+enum WholeDiaryProjection {
+    static let sections = ["places", "dates", "plans", "wishes", "goals", "special", "journals", "expensesV2", "todosV2"]
+    static let profileKeys: Set<String> = ["first", "second", "start", "startLocalDate", "firstPhoto", "secondPhoto"]
+    static let maxPlain = 185_000
+    static let chunkSize = 128 * 1024
+
+    struct Packet: Hashable, Sendable {
+        let collection: String
+        let stableID: String
+        let plaintext: Data
+    }
+
+    static func fail() -> DiaryError { .invalid("共同手帐记录或照片格式不兼容，本机内容没有更改。") }
+
+    private static func dictionary(_ data: Data) throws -> [String: Any] {
+        guard let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw fail() }
+        return value
+    }
+
+    private static func uuid(_ raw: Any?) -> String? {
+        guard let raw = raw as? String, let id = UUID(uuidString: raw), id.uuidString.caseInsensitiveCompare(raw) == .orderedSame else { return nil }
+        return id.uuidString.lowercased()
+    }
+
+    private static func normalized(_ source: [String: Any], in section: String) throws -> [String: Any] {
+        var row = source.filter { !($0.value is NSNull) }
+        if section == "profile" {
+            row = row.filter { profileKeys.contains($0.key) }
+            for f in ["first", "second"] where (row[f] as? String)?.isEmpty == true { row.removeValue(forKey: f) }
+        }
+        if section == "plans" { row.removeValue(forKey: "calendarLink") }
+        if section == "special", let old = row.removeValue(forKey: "remind"), row["notify"] == nil { row["notify"] = old }
+        for key in ["id", "place", "dateID", "dateLink", "firstPhoto", "secondPhoto"] where row[key] != nil {
+            if (row[key] as? String)?.isEmpty == true && key != "id" { row.removeValue(forKey: key); continue }
+            guard let id = uuid(row[key]) else { throw fail() }
+            row[key] = id
+        }
+        if let photos = row["photos"] {
+            guard let values = photos as? [Any] else { throw fail() }
+            row["photos"] = try values.map { guard let id = uuid($0) else { throw fail() }; return id }
+        }
+        if section == "goals", let tasks = row["tasks"] as? [[String: Any]] {
+            row["tasks"] = try tasks.map { try normalized($0, in: "subtask") }
+        }
+        if section == "dates", let tags = row["photoAdded"] {
+            guard let values = tags as? [Any], values.count.isMultiple(of: 2) else { throw fail() }
+            var ordered: [String: Int64] = [:]
+            for i in stride(from: 0, to: values.count, by: 2) {
+                guard let key = uuid(values[i]), let time = values[i + 1] as? Int64,
+                      ordered.updateValue(time, forKey: key) == nil else { throw fail() }
+            }
+            row["photoAdded"] = ordered.keys.sorted().flatMap { key -> [Any] in [key, ordered[key]!] }
+        }
+        return row
+    }
+
+    static func packet(_ section: String, stableID: String, value: [String: Any]) throws -> Packet {
+        let data = try JSONSerialization.data(withJSONObject: ["collection": section, "value":value], options: [.sortedKeys, .withoutEscapingSlashes])
+        guard data.count <= maxPlain else { throw fail() }
+        return Packet(collection: section, stableID: stableID, plaintext: data)
+    }
+
+    static func privateGift(_ packet: Packet) throws -> Bool {
+        guard packet.collection == "expensesV2" else { return false }
+        let raw = try dictionary(packet.plaintext)["value"] as? [String: Any]
+        return raw?["kind"] as? String == ExpenseKind.gift.rawValue
+    }
+
+    static func records(_ input: Snapshot) throws -> (packets: [Packet], photoIDs: Set<UUID>) {
+        var source = input
+        source.journals.removeAll { $0.unlock != nil }
+        // Gift-only assets are removed before enumerating reachable photo UUIDs.
+        source.expenses.removeAll { $0.kind == .gift }
+        source.profile.archivedAt = nil
+        var json = try BackupInterop.metadata(snapshot: source, flavor: .android)
+        json.append(125)
+        guard let object = try dictionary(json)["snapshot"] as? [String: Any],
+              let profile = object["profile"] as? [String: Any] else { throw fail() }
+        var result: [Packet] = []
+        let sharedProfile = try normalized(profile, in: "profile")
+        if !sharedProfile.isEmpty {
+            result.append(try packet("profile", stableID: "main", value: sharedProfile))
+        }
+        for section in sections {
+            for raw in object[section] as? [[String: Any]] ?? [] {
+                let value = try normalized(raw, in: section)
+                guard let id = uuid(value["id"]) else { throw fail() }
+                result.append(try packet(section, stableID: id, value: value))
+            }
+        }
+        return (result, source.photoIDs)
+    }
+
+    static func scanPhoto(_ bytes: Data, id: UUID, yield: (Packet) throws -> Void) throws {
+        guard !bytes.isEmpty, bytes.count <= BackupTransfer.androidImageLimit else { throw fail() }
+        let key = id.uuidString.lowercased()
+        let count = (bytes.count + chunkSize - 1) / chunkSize
+        for index in 0..<count {
+            let offset = index * chunkSize
+            let part = bytes.subdata(in: offset..<min(offset + chunkSize, bytes.count))
+            try yield(packet("media", stableID: key + ":" + String(index), value: ["id":key, "index":index, "count":count, "data":part.base64EncodedString()]))
+        }
+    }
+
+    /// A complete merged view, NOT one pull page. Stage/verify all media before calling the platform store.
+    static func snapshot(_ packets: [Packet], keeping local: Snapshot) throws -> Snapshot {
+        var payload: [String: Any] = ["profile": ["first":"", "second":""]]
+        var bySection: [String: [[String:Any]]] = [:]
+        var ids = Set<String>()
+        for packet in packets where packet.collection != "media" {
+            guard packet.plaintext.count <= maxPlain else { throw fail() }
+            let object = try dictionary(packet.plaintext)
+            guard object.count == 2, object["collection"] as? String == packet.collection,
+                  let raw = object["value"] as? [String:Any], ids.insert(packet.collection + ":" + packet.stableID).inserted else { throw fail() }
+            var value = try normalized(raw, in: packet.collection)
+            if packet.collection == "profile" {
+                guard packet.stableID == "main" else { throw fail() }
+                if value["first"] == nil { value["first"] = "" }
+                if value["second"] == nil { value["second"] = "" }
+                payload["profile"] = value
+            } else {
+                guard sections.contains(packet.collection), uuid(value["id"]) == packet.stableID,
+                      packet.collection != "journals" || value["unlock"] == nil else { throw fail() }
+                if packet.collection == "expensesV2", value["kind"] as? String == ExpenseKind.gift.rawValue { continue }
+                bySection[packet.collection, default: []].append(value)
+            }
+        }
+        for section in sections { payload[section] = bySection[section] ?? [] }
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+        var next = try BackupInterop.snapshot(from: data, flavor: BackupFlavor.android.rawValue, version: 3)
+        next.profile.locked = local.profile.locked
+        next.profile.theme = local.profile.theme
+        next.profile.language = local.profile.language
+        next.profile.mainCurrency = local.profile.mainCurrency
+        next.profile.automaticRates = local.profile.automaticRates
+        next.profile.archivedAt = local.profile.archivedAt
+        next.journals += local.journals.filter { $0.unlock != nil }
+        let oldPlans = Dictionary(uniqueKeysWithValues: local.plans.map { ($0.id, $0) })
+        for i in next.plans.indices {
+            if var prior = oldPlans[next.plans[i].id] {
+                let link = prior.calendarLink
+                prior.calendarLink = nil
+                if prior == next.plans[i] { next.plans[i].calendarLink = link }
+            }
+        }
+        try next.validate()
+        return next
+    }
+}
+extension WholeDiaryProjection {
+    struct PhotoChunk: Sendable {
+        let id: UUID
+        let index: Int
+        let count: Int
+        let bytes: Data
+    }
+    static func incoming(_ plaintext: Data, deleted: Bool) throws -> (Packet, PhotoChunk?) {
+        guard plaintext.count <= maxPlain else { throw fail() }
+        let object = try dictionary(plaintext)
+        guard object.count == (deleted ? 3 : 2), let section = object["collection"] as? String,
+              let value = object["value"] as? [String:Any],
+              sections.contains(section) || section == "profile" || section == "media" else { throw fail() }
+        if deleted {
+            guard let flag = object["deleted"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue,
+                  value.count == 1, let id = value["id"] as? String else { throw fail() }
+            switch section {
+            case "profile": guard id == "main" else { throw fail() }
+            case "media":
+                let parts = id.split(separator:":", omittingEmptySubsequences:false)
+                guard parts.count == 2, uuid(String(parts[0])) == String(parts[0]), let index = Int(parts[1]), (0..<72).contains(index), String(index) == String(parts[1]) else { throw fail() }
+            default: guard uuid(id) == id else { throw fail() }
+            }
+            return (Packet(collection:section,stableID:id,plaintext:plaintext),nil)
+        }
+        guard object["deleted"] == nil else { throw fail() }
+        if section == "media" {
+            guard value.count == 4, let s = uuid(value["id"]), let id = UUID(uuidString:s),
+                  let index = value["index"] as? Int, let count = value["count"] as? Int,
+                  (1...72).contains(count), (0..<count).contains(index),
+                  let text = value["data"] as? String, let bytes = Data(base64Encoded:text), bytes.base64EncodedString() == text,
+                  (1...chunkSize).contains(bytes.count), index == count - 1 || bytes.count == chunkSize else { throw fail() }
+            let packet = Packet(collection: section, stableID: s + ":" + String(index), plaintext:plaintext)
+            return (packet, PhotoChunk(id:id,index:index,count:count,bytes:bytes))
+        }
+        let stableID: String
+        if section == "profile" { stableID = "main" }
+        else { guard let id = uuid(value["id"]) else { throw fail() }; stableID = id }
+        guard section != "journals" || value["unlock"] == nil else { throw fail() }
+        let canonical = try packet(section,stableID:stableID,value:normalized(value,in:section))
+        return (canonical,nil)
+    }
+    static func assemble(_ chunks: [PhotoChunk], for id: UUID) throws -> Data {
+        guard let total = chunks.first?.count, (1...72).contains(total), chunks.count == total else { throw fail() }
+        let sorted = chunks.sorted { $0.index < $1.index }
+        guard sorted.enumerated().allSatisfy({ $0.offset == $0.element.index && $0.element.count == total && $0.element.id == id }) else { throw fail() }
+        var bytes = Data()
+        for chunk in sorted { bytes.append(chunk.bytes) }
+        guard (1...BackupTransfer.androidImageLimit).contains(bytes.count) else { throw fail() }
+        return bytes
+    }
+}

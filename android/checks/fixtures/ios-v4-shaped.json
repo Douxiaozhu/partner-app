@@ -1,0 +1,149 @@
+{
+  "format": "between-us-local-backup",
+  "version": 4,
+  "created": 818172215.8519588,
+  "snapshot": {
+    "plans": [
+      {
+        "calendarActivity": "散步",
+        "details": "私人备注",
+        "when": 789823456.789,
+        "durationMinutes": 75,
+        "id": "1AE8F408-4C46-441A-A03C-681D315B7712",
+        "title": "计划",
+        "state": "待安排"
+      }
+    ],
+    "dates": [
+      {
+        "kind": "其他",
+        "photoAdded": [
+          "A1000000-0000-0000-0000-000000000005",
+          789816259.789
+        ],
+        "title": "示例约会",
+        "cost": 18.5,
+        "photos": [
+          "A1000000-0000-0000-0000-000000000005"
+        ],
+        "place": "A1000000-0000-0000-0000-000000000001",
+        "id": "A1000000-0000-0000-0000-000000000002",
+        "rating": 0,
+        "highlight": "",
+        "story": "",
+        "currency": "CNY",
+        "when": 789816256.789
+      },
+      {
+        "place": "A1000000-0000-0000-0000-000000000001",
+        "rating": 0,
+        "when": 789809056.789,
+        "kind": "其他",
+        "highlight": "",
+        "id": "A1000000-0000-0000-0000-000000000006",
+        "currency": "CNY",
+        "photos": [],
+        "story": "",
+        "title": "没有开支"
+      }
+    ],
+    "wishes": [
+      {
+        "place": "A1000000-0000-0000-0000-000000000001",
+        "photos": [
+          "A1000000-0000-0000-0000-000000000005"
+        ],
+        "done": false,
+        "id": "C014C0FA-4406-45CF-83CC-E20926882A19",
+        "priority": "高",
+        "note": "保留的想去事项"
+      }
+    ],
+    "goals": [
+      {
+        "tasks": [
+          {
+            "id": "C23C7F3D-4C5D-44F6-8E09-01A1C7ADE354",
+            "title": "待办子任务",
+            "done": false
+          }
+        ],
+        "category": "生活",
+        "photos": [
+          "A1000000-0000-0000-0000-000000000005"
+        ],
+        "id": "DA64727D-2051-42CA-A495-DA87A3275D2D",
+        "notes": "保留的愿望",
+        "title": "陪伴",
+        "state": "未完成"
+      }
+    ],
+    "profile": {
+      "first": "示例",
+      "locked": false,
+      "second": "",
+      "firstPhoto": "A1000000-0000-0000-0000-000000000005",
+      "theme": "玫瑰粉",
+      "start": 758280256.789
+    },
+    "todosV2": [
+      {
+        "done": false,
+        "due": 789819856.789,
+        "id": "A1000000-0000-0000-0000-000000000004",
+        "notify": true,
+        "note": "",
+        "created": 789816256.789,
+        "title": "示例待办"
+      }
+    ],
+    "special": [
+      {
+        "remind": true,
+        "id": "9E99DFB9-9B59-4A5B-B3E6-77D5C8C315C1",
+        "title": "测试周年",
+        "yearly": true,
+        "date": 789902656.789
+      }
+    ],
+    "places": [
+      {
+        "note": "",
+        "category": "其他",
+        "city": "",
+        "id": "A1000000-0000-0000-0000-000000000001",
+        "latitude": 31.2,
+        "name": "示例公园",
+        "longitude": 120.5
+      }
+    ],
+    "journals": [
+      {
+        "id": "8F342C7B-A7F3-4293-ABD1-E92381038D38",
+        "body": "测试正文",
+        "when": 789816256.789,
+        "title": "时光胶囊",
+        "photos": [],
+        "unlock": 789819856.789
+      }
+    ],
+    "expensesV2": [
+      {
+        "photos": [
+          "A1000000-0000-0000-0000-000000000005"
+        ],
+        "amount": 1e-06,
+        "currency": "CNY",
+        "date": 789816256.789,
+        "category": "礼物",
+        "id": "A1000000-0000-0000-0000-000000000003",
+        "note": "",
+        "kind": "送礼",
+        "title": "示例礼物"
+      }
+    ]
+  },
+  "media": {
+    "A1000000-0000-0000-0000-000000000005": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDk6KKK3P1M/9k="
+  }
+}

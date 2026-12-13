@@ -1,0 +1,546 @@
+import Foundation
+import Combine
+import CryptoKit
+import Network
+
+@MainActor final class WholeDiaryCoordinator: ObservableObject {
+    typealias Wire=SyncPilotWire
+    typealias Pull=WholeDiaryPull
+    typealias Packet=WholeDiaryProjection.Packet
+    private struct SavedSession: Codable, Equatable { let username:String; let token:String }
+    private struct Identity: Equatable {
+        let session:SavedSession
+        let scope:Pull.Scope
+        let circle:String
+        var consentSlot:String { "journal-consent:" + scope.account + ":" + scope.space }
+        var seedSlot:String { "journal-seeded:" + scope.account + ":" + scope.space }
+        func proof(_ purpose:String) throws -> String {
+            try SharedCipher.diaryID(collection:purpose,stableID:scope.account + ":" + scope.space,circle:circle)
+        }
+    }
+    @Published private(set) var generation=UUID()
+    @Published private(set) var message=""
+    @Published private(set) var mayConfirm=false
+    @Published private(set) var receivingFromStart=false
+    @Published private(set) var receiveMessage=""
+    private var receiveIdentity:Identity?
+    private var receiveCheckpoint:Pull.Checkpoint?
+    private var checkpoint:Pull.Checkpoint?
+    private var checking=false
+    private var limitedUntil=Date.distantPast
+    private var networkFailures=0
+    private var rateLimited=false
+    private var monitorRun:UUID?
+    private var lastOnline:Bool?
+    private var pollWake=0
+    private var pollDelay:Task<Void,Error>?
+
+    func wakeForBinding() {
+        pollWake &+= 1
+        pollDelay?.cancel()
+    }
+
+
+    private func session() throws -> SavedSession? {
+        guard let saved=try SharedKeychain.get("session") else { return nil }
+        let result=try JSONDecoder().decode(SavedSession.self,from:Data(saved.utf8))
+        guard try SharedCipher.username(result.username)==result.username, try Wire.key(result.token)==result.token else { throw Pull.failure() }
+        return result
+    }
+    private func localIdentity(_ saved:SavedSession, space:String) throws -> Identity? {
+        let scope=try Pull.Scope(account:saved.username,space:space)
+        guard let circle=try SharedKeychain.get("circle:" + saved.username + ":" + space) else { return nil }
+        guard try SharedCipher.normalizedKey(circle)==circle else { throw Pull.failure() }
+        return Identity(session:saved,scope:scope,circle:circle)
+    }
+    func authChanged(workspace:DiaryWorkspace) {
+        generation=UUID(); checkpoint=nil; mayConfirm=false
+        finishReceive(nil)
+        message=""
+        limitedUntil = .distantPast
+        networkFailures=0;rateLimited=false
+        wakeForBinding()
+        workspace.parkShared()
+    }
+    // The invite creator and accepter each explicitly agree in the binding action.
+    // Save before revealing or consuming the invite; retries and app restarts are safe.
+    static func rememberBindingAgreement(account: String, space: String, circle: String) throws {
+        let scope = try Pull.Scope(account: account, space: space)
+        let stored = "journal-consent:" + scope.account + ":" + scope.space
+        let proof = try SharedCipher.diaryID(collection: "local-consent-v4",
+                                            stableID: scope.account + ":" + scope.space, circle: circle)
+        try SharedKeychain.put(stored, proof)
+    }
+    func consent(account:String, space:String, token:String, workspace:DiaryWorkspace) throws {
+        guard let saved=try session(), saved.username==account, saved.token==token,
+              let current=try localIdentity(saved,space:space) else { throw Pull.failure() }
+        try Self.rememberBindingAgreement(account: account, space: space, circle: current.circle)
+        authChanged(workspace:workspace)
+        message="已启用自动同步，正在检查绑定状态。"
+    }
+    func receiveFromStart(account:String, space:String, token:String) throws {
+        guard !receivingFromStart else { return }
+        guard let saved=try session(), saved.username==account, saved.token==token,
+              let id=try localIdentity(saved,space:space),
+              try SharedKeychain.get(id.consentSlot)==id.proof("local-consent-v4") else {
+            throw DiaryError.invalid("请确认当前绑定和同步密钥后再试。")
+        }
+        receiveIdentity=id
+        receiveCheckpoint=nil
+        receivingFromStart=true
+        receiveMessage="正在准备从头接收云端记录…"
+    }
+    private func finishReceive(_ result:String?) {
+        receiveIdentity=nil
+        receiveCheckpoint=nil
+        receivingFromStart=false
+        receiveMessage=result ?? ""
+    }
+    private func ensure(_ id:Identity, activation:UUID) throws {
+        try Task.checkCancellation()
+        guard generation==activation, try session()==id.session,
+              try localIdentity(id.session,space:id.scope.space)==id,
+              try SharedKeychain.get(id.consentSlot)==id.proof("local-consent-v4") else { throw CancellationError() }
+    }
+    func foreground(workspace:DiaryWorkspace) async {
+        let activation=generation
+        let monitor=NWPathMonitor()
+        let run=UUID();monitorRun=run;lastOnline=nil
+        monitor.pathUpdateHandler={ [weak self] path in
+            let online=path.status == .satisfied
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.generation==activation,self.monitorRun==run else {return}
+                if online,self.lastOnline==false {
+                    if !self.rateLimited { self.limitedUntil = .distantPast }
+                    self.wakeForBinding()
+                }
+                self.lastOnline=online
+            }
+        }
+        monitor.start(queue:DispatchQueue(label:"partner.diary.connection"))
+        defer {
+            monitor.cancel()
+            if monitorRun==run {monitorRun=nil}
+        }
+        while !Task.isCancelled && generation==activation {
+            let wake=pollWake
+            if !checking && Date()>=limitedUntil {
+                checking=true
+                do {
+                    try await tick(workspace:workspace,activation:activation)
+                    if generation==activation && !Task.isCancelled { networkFailures=0;rateLimited=false }
+                }
+                catch is CancellationError { }
+                catch let problem as Wire.Problem {
+                    if generation==activation && !Task.isCancelled {
+                        if problem.code=="slow_down" || problem.status==429 {
+                            waitToRetry(rateLimited:true)
+                            checking=false
+                            continue
+                        }
+                        if problem.status>=500 {
+                            waitToRetry(rateLimited:false)
+                            checking=false
+                            continue
+                        }
+                        if ["login_required","pair_required","space_changed","consent_required"].contains(problem.code) {
+                            checkpoint=nil; workspace.parkShared(); mayConfirm=false
+                        }
+                        if receivingFromStart && problem.status != 429 {
+                            finishReceive("重新接收未完成。本机记录未被覆盖，请核对网络和绑定状态后重试。")
+                        }
+                        message=problem.code=="edit_conflict" ? "双方修改了同一条记录。两边的改动都保留，没有覆盖。" : problem.localizedDescription
+                    }
+                }
+                catch let error as URLError {
+                    if generation==activation && !Task.isCancelled && error.code != .cancelled {
+                        waitToRetry(rateLimited:false)
+                    }
+                }
+                catch {
+                    if generation==activation && !Task.isCancelled {
+                        if receivingFromStart {
+                            let detail=(error as? DiaryError)?.errorDescription
+                            finishReceive(detail ?? "重新接收未完成。本机记录未被覆盖，请检查网络或重试。")
+                        }
+                        message="同步未完成。原手帐和本机修改已保留，请检查网络或重试。"
+                    }
+                }
+                checking=false
+            }
+            if Task.isCancelled || generation != activation {return}
+            if pollWake != wake {continue}
+            let sleeper=Task { try await Task.sleep(for:.seconds(16)) }
+            pollDelay=sleeper
+            _ = await withTaskCancellationHandler(operation:{await sleeper.result},onCancel:{sleeper.cancel()})
+            if generation==activation && !Task.isCancelled {pollDelay=nil}
+        }
+    }
+    private func waitToRetry(rateLimited:Bool) {
+        networkFailures=min(2,networkFailures+1)
+        self.rateLimited=rateLimited
+        limitedUntil=Date().addingTimeInterval(rateLimited ? 70 : Double(16<<networkFailures))
+        message=rateLimited ? "同步请求过多，稍后自动重试。" : "网络暂不可用，稍后自动重试。本机改动已保留。"
+        if receivingFromStart { receiveMessage="连接暂不稳定，稍后自动继续接收。" }
+    }
+    private func privateFolder() throws -> URL {
+        let manager=FileManager.default
+        let root=try manager.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+        var folder=root.appendingPathComponent("BetweenUs",isDirectory:true).appendingPathComponent("JournalSync",isDirectory:true)
+        try manager.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
+        var options=URLResourceValues();options.isExcludedFromBackup=true;try folder.setResourceValues(options)
+        return folder
+    }
+    private func tick(workspace:DiaryWorkspace, activation:UUID) async throws {
+        guard let saved=try session() else {
+            checkpoint=nil;workspace.parkShared();mayConfirm=false;message="";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+        }
+        let me=try await Wire.shared(.me,token:saved.token)
+        try Task.checkCancellation()
+        guard activation==generation, try session()==saved else { throw CancellationError() }
+        guard me.bound==true,let space=me.space else {
+            checkpoint=nil;workspace.parkShared();mayConfirm=false;message="请先和另一半绑定。";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+        }
+        guard let id=try localIdentity(saved,space:space) else {
+            checkpoint=nil;workspace.parkShared();mayConfirm=false;message="先恢复这台设备上的手帐同步密钥。";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+        }
+        guard try SharedKeychain.get(id.consentSlot)==id.proof("local-consent-v4") else {
+            checkpoint=nil;workspace.parkShared();mayConfirm=true;message="确认后才会加密共享这台设备的旧记录和照片。";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+        }
+        mayConfirm=false
+        var power=try await Wire.diaryStatus(token:saved.token)
+        try ensure(id,activation:activation)
+        guard power.space==space else { throw Wire.Problem(status:409,code:"space_changed") }
+        if let requested=receiveIdentity {
+            guard requested==id, power.consented==true, power.ready==true, power.live==true else {
+                finishReceive("双方完成首次同步后，才能从头接收。")
+                return
+            }
+            try await rebuildLocalMirror(id:id,workspace:workspace,activation:activation)
+            return
+        }
+        if power.consented != true {
+            power=try await Wire.diaryConsent(space:space,token:saved.token)
+            try ensure(id,activation:activation)
+            guard power.space==space,power.consented==true else { throw Pull.failure() }
+        }
+        guard power.ready==true else { message="你已确认，等另一半确认后才会上传。";return }
+        guard let uuid=UUID(uuidString:space) else { throw Pull.failure() }
+        let lease=try workspace.prepareVerified(account:saved.username,space:uuid)
+        if checkpoint?.scope != id.scope { checkpoint=nil }
+        let inbox=try await Pull.fetch(scope:id.scope,circle:id.circle,token:id.session.token,after:checkpoint)
+        try ensure(id,activation:activation)
+        checkpoint=inbox
+        guard inbox.complete else { message="正在下载并验证共同手帐…";return }
+        try await reconcile(inbox,id:id,lease:lease,workspace:workspace,root:privateFolder(),activation:activation)
+    }
+}
+
+extension WholeDiaryCoordinator {
+    private struct Change {
+        let id:String; let base:Int; let packet:Packet; let deleted:Bool
+    }
+    private nonisolated static func digest(_ data:Data) -> String {
+        SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
+    }
+    private func fingerprint(_ packets:[String:Packet]) -> String {
+        let line=packets.keys.sorted().map { id in id + "=" + Self.digest(packets[id]!.plaintext) }.joined(separator:"\n")
+        return Self.digest(Data(line.utf8))
+    }
+    private func project(_ source:Snapshot, circle:String, imageFiles:[UUID:URL]) async throws -> [String:Packet] {
+        let work=Task.detached(priority:.utility) {
+            let native=try WholeDiaryProjection.records(source)
+            var all:[String:Packet]=[:], bytes=0
+            func append(_ packet:Packet) throws {
+                try Task.checkCancellation()
+                let key=try SharedCipher.diaryID(collection:packet.collection,stableID:packet.stableID,circle:circle)
+                bytes += packet.plaintext.count
+                guard bytes<=60*1024*1024,all.count<8192,all.updateValue(packet,forKey:key)==nil else { throw Pull.failure() }
+            }
+            for packet in native.packets {try append(packet)}
+            for id in native.photoIDs.sorted(by:{$0.uuidString<$1.uuidString}) {
+                try Task.checkCancellation()
+                guard let file=imageFiles[id],let size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize,
+                      (1...BackupTransfer.androidImageLimit).contains(size) else { throw Pull.failure() }
+                let photo=try Data(contentsOf:file,options:.mappedIfSafe)
+                guard DiaryStore.validImage(photo) else {throw Pull.failure()}
+                try WholeDiaryProjection.scanPhoto(photo,id:id,yield:append)
+            }
+            return all
+        }
+        return try await withTaskCancellationHandler(operation:{try await work.value},onCancel:{work.cancel()})
+    }
+    private func imageURLs(_ snapshot:Snapshot, at store:DiaryStore) -> [UUID:URL] {
+        Dictionary(uniqueKeysWithValues:snapshot.photoIDs.map { ($0,store.mediaURL($0)) })
+    }
+    private func rebuildLocalMirror(id:Identity,workspace:DiaryWorkspace,activation:UUID) async throws {
+        try ensure(id,activation:activation)
+        guard let space=UUID(uuidString:id.scope.space) else {throw Pull.failure()}
+        let lease=try workspace.prepareVerified(account:id.scope.account,space:space)
+        let mirror=lease.store, revision=mirror.nativeRevision
+        let original=workspace.original, originalRevision=original.nativeRevision
+        let before=mirror.snapshot
+        let base=try mirror.syncCheckpoint.map {try JSONDecoder().decode(WholeDiaryDelta.Checkpoint.self,from:$0)}
+        let root=try privateFolder()
+        let outbox=try WholeDiaryOutbox(privateRoot:root,account:id.scope.account,space:id.scope.space)
+        let stop=DiaryError.invalid("这台 iPhone 还有未同步或未核对的更改，已停止重新接收。本机记录未被覆盖。")
+        guard try outbox.pending().isEmpty else {throw stop}
+        if base==nil {
+            guard try WholeDiaryProjection.records(before).packets.isEmpty else {throw stop}
+            let old=original.snapshot
+            if try !WholeDiaryProjection.records(old).packets.isEmpty {
+                let projected=try await project(old,circle:id.circle,imageFiles:imageURLs(old,at:original))
+                let expected=try id.proof("first-seed-v4") + ":" + fingerprint(projected)
+                guard try SharedKeychain.get(id.seedSlot)==expected else {throw stop}
+            }
+        }
+        try ensure(id,activation:activation)
+        // Receivers never replay pending changes or call upload/initial import endpoints.
+        let full=try await Pull.fetch(scope:id.scope,circle:id.circle,token:id.session.token,after:receiveCheckpoint)
+        try ensure(id,activation:activation)
+        receiveCheckpoint=full
+        guard full.complete else {
+            receiveMessage="正在从头下载并核对云端记录…"
+            return
+        }
+        guard full.serverLive else {throw Pull.failure()}
+        guard mirror.nativeRevision==revision, original.nativeRevision==originalRevision else {throw stop}
+        let mine=try WholeDiaryProjection.records(before)
+        var digests:[String:String]=[:]
+        for packet in mine.packets {
+            let key=try SharedCipher.diaryID(collection:packet.collection,stableID:packet.stableID,circle:id.circle)
+            digests[key]=Self.digest(packet.plaintext)
+        }
+        let versions=Dictionary(uniqueKeysWithValues:full.IDs().compactMap { key in full.revision(for:key).map { (key,$0) } })
+        let photoChunks=Set(full.IDs().filter {full.photoPart($0) != nil})
+        let decision=WholeDiaryDelta.receiveGate(base:base?.records ?? [:],local:digests,remote:versions,photoChunks:photoChunks)
+        guard decision != .incomplete else {throw Pull.failure()}
+        guard decision == .allow else {throw stop}
+        var settings=base==nil ? original.snapshot : before
+        if base==nil {
+            settings.profile.archivedAt=nil // The original's private archive remains untouched.
+            settings.expenses=before.expenses.filter {$0.kind == .gift}
+            settings.journals.removeAll {$0.unlock != nil}
+            settings.journals += before.journals.filter {$0.unlock != nil}
+        }
+        let privateIDs=Set(settings.expenses.filter {$0.kind == .gift}.flatMap { $0.photos ?? [] })
+            .union(settings.journals.filter {$0.unlock != nil}.flatMap(\.photos))
+        let localPhotos=Dictionary(uniqueKeysWithValues:privateIDs.map {($0,mirror.mediaURL($0))})
+        receiveMessage="正在验证并恢复本机的共享记录…"
+        try await apply(full,id:id,lease:lease,workspace:workspace,root:root,activation:activation,
+                        snapshot:settings,mirrorVersion:revision,originalRevision:originalRevision,localOnlyPhotos:localPhotos)
+        try ensure(id,activation:activation)
+        checkpoint=full
+        message="本机已同步。"
+        finishReceive("已从头接收完成。可返回首页、计划或回忆查看。")
+    }
+
+    private func same(_ packet:Packet, id:String, in inbox:Pull.Checkpoint) throws -> Bool {
+        if let remote=inbox.packet(id) { return remote.plaintext==packet.plaintext }
+        guard let part=inbox.photoPart(id) else {return false}
+        let normalized=try WholeDiaryProjection.packet("media",stableID:part.id.uuidString.lowercased()+":"+String(part.index),value:[
+            "id":part.id.uuidString.lowercased(),"index":part.index,"count":part.count,"data":part.bytes.base64EncodedString()])
+        return normalized.plaintext==packet.plaintext
+    }
+    private func stale() -> Wire.Problem { .init(status:409,code:"edit_conflict") }
+    private func body(_ change:Change) throws -> Data {
+        if !change.deleted { return change.packet.plaintext }
+        return try JSONSerialization.data(withJSONObject:["collection":change.packet.collection,"value":["id":change.packet.stableID],"deleted":true],options:[.sortedKeys,.withoutEscapingSlashes])
+    }
+    private func transmit(_ changes:[Change], inbox:Pull.Checkpoint, identity:Identity, activation:UUID,
+                          outbox:WholeDiaryOutbox, permitted:[String:Packet], stillNative:() -> Bool, isSeed:Bool=false) async throws -> Bool {
+        try ensure(identity,activation:activation)
+        guard stillNative() else {throw stale()}
+        let byID=Dictionary(uniqueKeysWithValues:changes.map {($0.id,$0)})
+        var resumable:[String:WholeDiaryOutbox.Queued]=[:]
+        for queued in try outbox.pending() {
+            let decrypted=try SharedCipher.openDiary(space:queued.space,id:queued.id,version:queued.base+1,circle:identity.circle,wire:queued.cipher)
+            let (packet,_)=try WholeDiaryProjection.incoming(decrypted,deleted:queued.deleted)
+            guard try SharedCipher.diaryID(collection:packet.collection,stableID:packet.stableID,circle:identity.circle)==queued.id else {throw stale()}
+            if try WholeDiaryProjection.privateGift(packet)
+                || (packet.collection == "media" && permitted[queued.id]?.collection != "media") {
+                // Older builds may have queued a gift or an attachment only reachable through a gift.
+                // Keep its sealed local file; it is never replayed by the new client.
+                try outbox.quarantine(queued)
+                continue
+            }
+            let remote=inbox.revision(for:queued.id) ?? 0
+            if remote==queued.base+1 {
+                let seen = queued.deleted ? inbox.isTombstone(queued.id) : try same(packet,id:queued.id,in:inbox)
+                let retainedProfile = isSeed && queued.base==0 && packet.collection=="profile" && inbox.packet(queued.id) != nil
+                guard seen || retainedProfile,try outbox.acknowledge(queued,id:queued.id,version:remote) else {throw stale()}
+                continue
+            }
+            guard remote==queued.base,let planned=byID[queued.id],planned.base==queued.base,planned.deleted==queued.deleted,
+                  try body(planned)==decrypted else {throw stale()}
+            resumable[queued.id]=queued
+        }
+        func weight(_ change:Change) -> Int {
+            if change.deleted {return change.packet.collection=="places" ? 3 : 2}
+            return change.packet.collection=="media" ? 0 : change.packet.collection=="places" ? 1 : 2
+        }
+        var count=0
+        for change in changes.sorted(by:{ weight($0)==weight($1) ? $0.id<$1.id : weight($0)<weight($1) }).prefix(8) {
+            try ensure(identity,activation:activation)
+            guard stillNative() else {throw stale()}
+            guard try !WholeDiaryProjection.privateGift(change.packet) else { throw Pull.failure() }
+            let operation:WholeDiaryOutbox.Queued
+            if let saved=resumable[change.id] { operation=saved }
+            else {
+                let cipher=try SharedCipher.sealDiary(space:identity.scope.space,id:change.id,version:change.base+1,circle:identity.circle,plaintext:body(change))
+                operation = .init(space:identity.scope.space,id:change.id,base:change.base,cipher:cipher,deleted:change.deleted)
+                try outbox.hold(operation)
+            }
+            let reply=try await Wire.diaryPush(space:operation.space,id:operation.id,base:operation.base,cipher:operation.cipher,deleted:operation.deleted,token:identity.session.token)
+            try ensure(identity,activation:activation)
+            guard reply.id==operation.id,reply.version==operation.base+1,let sequence=reply.seq,sequence>inbox.cursor,
+                  try outbox.acknowledge(operation,id:operation.id,version:operation.base+1) else {throw stale()}
+            guard stillNative() else {throw stale()}
+            count += 1
+        }
+        return count>0
+    }
+}
+
+extension WholeDiaryCoordinator {
+    private func reconcile(_ inbox:Pull.Checkpoint,id:Identity,lease:DiaryWorkspace.Lease,workspace:DiaryWorkspace,
+                           root:URL,activation:UUID) async throws {
+        try ensure(id,activation:activation)
+        guard inbox.complete, inbox.scope==id.scope else {throw Pull.failure()}
+        let outbox=try WholeDiaryOutbox(privateRoot:root,account:id.scope.account,space:id.scope.space)
+        let store=lease.store
+        let mirrorVersion=store.nativeRevision
+        let prior=try store.syncCheckpoint.map { try JSONDecoder().decode(WholeDiaryDelta.Checkpoint.self,from:$0) }
+        var unchangedOriginal:UUID?
+        var winnerNotice=""
+        if prior==nil {
+            guard try WholeDiaryProjection.records(store.snapshot).packets.isEmpty else {throw stale()}
+            let original=workspace.original
+            let originalVersion=original.nativeRevision
+            let starting=original.snapshot
+            let seed=try await project(starting,circle:id.circle,imageFiles:imageURLs(starting,at:original))
+            try ensure(id,activation:activation)
+            guard original.nativeRevision==originalVersion,store.nativeRevision==mirrorVersion else {throw stale()}
+            let originalProof=try id.proof("first-seed-v4") + ":" + fingerprint(seed)
+            let previously=try SharedKeychain.get(id.seedSlot)
+            if let previously,previously != originalProof {
+                message="首次同步后，原手帐又有修改。两边都保留，未替换本机记录。"
+                return
+            }
+            unchangedOriginal=originalVersion
+            if previously==nil {
+                var offered=seed
+                let card=try SharedCipher.diaryID(collection:"profile",stableID:"main",circle:id.circle)
+                if let local=offered[card],inbox.hasLiveRecord(card),try !same(local,id:card,in:inbox) {
+                    offered.removeValue(forKey:card)
+                    var noAvatars=starting;noAvatars.profile.firstPhoto=nil;noAvatars.profile.secondPhoto=nil
+                    let remaining=try WholeDiaryProjection.records(noAvatars).photoIDs
+                    let avatars=Set([starting.profile.firstPhoto,starting.profile.secondPhoto].compactMap{$0}).subtracting(remaining)
+                    for photo in avatars {
+                        let prefix=photo.uuidString.lowercased()+":"
+                        offered=offered.filter { $0.value.collection != "media" || !$0.value.stableID.hasPrefix(prefix) }
+                    }
+                    winnerNotice="双方资料不同，保留先合并的共同资料；你的原资料仍在本机。"
+                }
+                var plan:[Change]=[]
+                for (key,packet) in offered {
+                    if inbox.revision(for:key) != nil {
+                        guard try same(packet,id:key,in:inbox) else {throw stale()}
+                    } else { plan.append(Change(id:key,base:0,packet:packet,deleted:false)) }
+                }
+                if try await transmit(plan,inbox:inbox,identity:id,activation:activation,outbox:outbox,permitted:offered,stillNative:{
+                    original.nativeRevision==originalVersion && store.nativeRevision==mirrorVersion
+                },isSeed:true) {
+                    message=winnerNotice.isEmpty ? "正在上传这台设备的历史记录和照片…" : winnerNotice
+                    return
+                }
+                try ensure(id,activation:activation)
+                guard original.nativeRevision==originalVersion else {throw stale()}
+                let finish=try await Wire.diaryFinishImport(space:id.scope.space,token:id.session.token)
+                try ensure(id,activation:activation)
+                guard finish.space==id.scope.space,finish.imported==true,original.nativeRevision==originalVersion else {throw stale()}
+                try SharedKeychain.put(id.seedSlot,originalProof)
+            }
+            guard inbox.serverLive else {message="本机旧记录已合并，等另一半完成后自动在首页显示。";return}
+        } else if let prior {
+            guard inbox.serverLive else {return}
+            let current=store.snapshot
+            let local=try await project(current,circle:id.circle,imageFiles:imageURLs(current,at:store))
+            try ensure(id,activation:activation)
+            guard store.nativeRevision==mirrorVersion else {throw stale()}
+            var plan:[Change]=[]
+            for key in Set(prior.records.keys).union(local.keys).union(inbox.IDs()) {
+                if let remote = inbox.packet(key), try WholeDiaryProjection.privateGift(remote) { continue }
+                let was=prior.records[key]
+                let packet=local[key]
+                let remote=inbox.revision(for:key) ?? 0
+                let live=inbox.hasLiveRecord(key)
+                let equal=try packet.map { try same($0,id:key,in:inbox) } ?? !live
+                let choice=WholeDiaryDelta.plan(baseVersion:was?.version ?? 0,baseLocal:was?.localDigest,remoteVersion:remote,
+                                                tombstone:inbox.isTombstone(key),local:packet.map{Self.digest($0.plaintext)},sameAsRemote:equal)
+                switch choice {
+                case .nothing,.remote:break
+                case .conflict:throw stale()
+                case .push:
+                    guard let packet else {throw stale()}
+                    let preserve=try inbox.packet(key).map { try retainingCivilDates(packet, from:$0) } ?? packet
+                    plan.append(Change(id:key,base:remote,packet:preserve,deleted:false))
+                case .delete:
+                    if inbox.photoPart(key) != nil {continue}
+                    guard let record=inbox.packet(key) else {throw stale()}
+                    if record.collection=="profile" {
+                        let blank=try WholeDiaryProjection.packet("profile",stableID:"main",value:["first":"","second":""])
+                        plan.append(Change(id:key,base:remote,packet:blank,deleted:false))
+                    } else { plan.append(Change(id:key,base:remote,packet:record,deleted:true)) }
+                }
+            }
+            if try await transmit(plan,inbox:inbox,identity:id,activation:activation,outbox:outbox,permitted:local,stillNative:{store.nativeRevision==mirrorVersion}) {
+                message="正在同步本机修改…";return
+            }
+            if workspace.active === store,
+               inbox.IDs().allSatisfy({prior.records[$0]?.version==inbox.revision(for:$0)}),
+               prior.records.count==inbox.IDs().count {
+                message="共同手帐已同步。";return
+            }
+        }
+        try ensure(id,activation:activation)
+        guard inbox.serverLive,store.nativeRevision==mirrorVersion else {throw stale()}
+        var deviceBook=prior==nil ? workspace.original.snapshot : store.snapshot
+        if prior==nil {deviceBook.profile.archivedAt=nil}
+        try await apply(inbox,id:id,lease:lease,workspace:workspace,root:root,activation:activation,
+                        snapshot:deviceBook,mirrorVersion:mirrorVersion,originalRevision:unchangedOriginal)
+        message=winnerNotice.isEmpty ? "共同手帐已同步，原手帐未被覆盖。" : winnerNotice
+    }
+
+    private func apply(_ inbox:Pull.Checkpoint,id:Identity,lease:DiaryWorkspace.Lease,workspace:DiaryWorkspace,
+                       root:URL,activation:UUID,snapshot:Snapshot,mirrorVersion:UUID,originalRevision:UUID?,
+                       localOnlyPhotos:[UUID:URL]?=nil) async throws {
+        let candidate=try await Pull.prepare(inbox,scope:id.scope,keeping:snapshot,privateParent:root,
+                                             checkImage:{ DiaryStore.validImage($0) },localOnlyPhotos:localOnlyPhotos)
+        try ensure(id,activation:activation)
+        let references=Dictionary(uniqueKeysWithValues:candidate.snapshot.photoIDs.map { ($0,BackupTransfer.photoURL(in:candidate.folder.url,id:$0)) })
+        let matched=try await project(candidate.snapshot,circle:id.circle,imageFiles:references)
+        try ensure(id,activation:activation)
+        var applied:[String:WholeDiaryDelta.Applied]=[:]
+        for key in inbox.IDs() {
+            guard let v=inbox.revision(for:key) else {throw stale()}
+            applied[key] = .init(version:v,localDigest:matched[key].map{Self.digest($0.plaintext)})
+        }
+        let durability=try JSONEncoder().encode(WholeDiaryDelta.Checkpoint(records:applied))
+        try await workspace.install(candidate,lease:lease,expecting:mirrorVersion,originalRevision:originalRevision,checkpoint:durability)
+        try ensure(id,activation:activation)
+    }
+    private func retainingCivilDates(_ packet:Packet,from remote:Packet)throws->Packet {
+        let fields:(String,String)
+        if packet.collection=="profile" { fields=("start","startLocalDate") }
+        else if packet.collection=="special" { fields=("date","localDate") }
+        else { return packet }
+        guard let native=try JSONSerialization.jsonObject(with:packet.plaintext) as? [String:Any],
+              var row=native["value"] as? [String:Any],
+              let cloud=try JSONSerialization.jsonObject(with:remote.plaintext) as? [String:Any],
+              let prior=cloud["value"] as? [String:Any] else {throw stale()}
+        if let civil=prior[fields.1] as? String, let instant=prior[fields.0] as? NSNumber,
+           let local=row[fields.0] as? NSNumber, instant==local, row[fields.1]==nil {row[fields.1]=civil}
+        return try WholeDiaryProjection.packet(packet.collection,stableID:packet.stableID,value:row)
+    }
+}

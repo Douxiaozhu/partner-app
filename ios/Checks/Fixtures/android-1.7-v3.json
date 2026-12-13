@@ -1,0 +1,53 @@
+{
+  "format": "between-us-android-backup",
+  "media": {"A1000000-0000-0000-0000-000000000005": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDk6KKK3P1M/9k="},
+  "version": 3,
+  "snapshot": {
+    "special": [],
+    "archivedAt": 1768127057789,
+    "places": [{
+      "latitude": 31.2,
+      "name": "示例公园",
+      "id": "A1000000-0000-0000-0000-000000000001",
+      "longitude": 120.5
+    }],
+    "plans": [],
+    "profile": {
+      "firstPhoto": "A1000000-0000-0000-0000-000000000005",
+      "start": 1736587456789,
+      "first": "示例",
+      "second": ""
+    },
+    "expensesV2": [{
+      "date": 1768123456789,
+      "amount": "12.3401",
+      "kind": "送礼",
+      "currency": "CNY",
+      "id": "A1000000-0000-0000-0000-000000000003",
+      "title": "示例礼物",
+      "photos": ["A1000000-0000-0000-0000-000000000005"]
+    }],
+    "dates": [{
+      "cost": "18.50",
+      "futureExtension": "ignore",
+      "currency": "CNY",
+      "id": "A1000000-0000-0000-0000-000000000002",
+      "dateEnd": 1768127056789,
+      "place": "A1000000-0000-0000-0000-000000000001",
+      "title": "示例约会",
+      "when": 1768123456789,
+      "photos": ["A1000000-0000-0000-0000-000000000005"],
+      "expenseReminder": true
+    }],
+    "wishes": [],
+    "todosV2": [{
+      "due": 1768127056789,
+      "created": 1768123456789,
+      "id": "A1000000-0000-0000-0000-000000000004",
+      "title": "示例待办",
+      "notify": true
+    }],
+    "journals": [],
+    "goals": []
+  }
+}

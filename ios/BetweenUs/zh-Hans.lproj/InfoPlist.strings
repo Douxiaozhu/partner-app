@@ -1,0 +1,5 @@
+/* Localized label displayed on the iPhone Home Screen. */
+"CFBundleDisplayName" = "伴侣";
+"NSCameraUsageDescription" = "只在你点拍照时使用相机，将礼物照片保存在本机。";
+
+"NSLocationWhenInUseUsageDescription" = "只在你主动开启约会碰面或私密足迹时，使用 App 期间读取位置。";
