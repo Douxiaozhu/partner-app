@@ -1,6 +1,6 @@
 # 《伴侣》版本史
 
-从早期「我们的时光」到「伴侣」2.7.3，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+从早期「我们的时光」到「伴侣」2.7.4，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
 
 - [项目介绍与当前用法](README.md)
 - [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
@@ -84,7 +84,7 @@
 
 2.6.0–2.6.6 依据两端历史归档内的 RELEASE；2.6.7 见 [iOS](ios/RELEASE-2.6.7.md) · [Android](android/RELEASE-2.6.7.md)。 2.6.7 的 iPhone 工程为 Build 33；Android 体验版为 code 41。历史文件若含同名包，请按下载索引、清单版本和签名区分。
 
-## 四、聊天与稳定性预览：2.6.8 到 2.7.3
+## 五、聊天与稳定性预览：2.6.8 到 2.7.4
 
 | 版本 | 变化 |
 | --- | --- |
@@ -94,6 +94,7 @@
 | **[2.7.1](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.1-preview)** | 聊天支持发送用户明确选定的地点，带地图入口；不是实时跟踪。 |
 | **[2.7.2](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.2-preview)** | 优化地点卡片、已读判断与安卓手动输入坐标，不依赖 Google Play 推送。 |
 | **[2.7.3](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.3-preview)** | 五阶段修复：同步与恢复、聊天定位、iPhone 隐私与备份、安卓表单与账本、五语文案。见 [iPhone](ios/RELEASE-2.7.3.md) · [Android](android/RELEASE-2.7.3.md)。 |
+| **2.7.4** | 改善同步关联保护、聊天历史与定位重试、本地提醒和应用锁、iPhone 后台保护、五语与自动回归。见 [iPhone](ios/RELEASE-2.7.4.md) · [Android](android/RELEASE-2.7.4.md)。 |
 
 2.7.3 的两端自动回归和备份往返通过，iPhone 模拟器构建成功，Android 体验版签名校验通过。同一对 iPhone 和 Android 真机的同步还未验证，未接入推送或开启后台定位。安装文件见 [Releases](https://github.com/Douxiaozhu/partner-app/releases)。
 
