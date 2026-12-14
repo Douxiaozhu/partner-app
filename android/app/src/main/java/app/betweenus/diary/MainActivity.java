@@ -259,14 +259,9 @@ public final class MainActivity extends Activity {
                 commit(next->{
                     JSONObject selected=next.get("dates",date);
                     if(selected==null)throw new IllegalArgumentException("约会已不存在。");
-                    String newPlace=id();
-                    for(JSONObject place:next.list("places")){
-                        if(title.equals(str(place,"name"))&&lat==place.optDouble("latitude",Double.NaN)&&lon==place.optDouble("longitude",Double.NaN)){
-                            newPlace=str(place,"id");break;
-                        }
-                    }
-                    if(next.get("places",newPlace)==null)
-                        next.save("places",object("id",newPlace,"name",title,"latitude",lat,"longitude",lon,"category","其他"));
+                    JSONObject proposed=object("name",title,"latitude",lat,"longitude",lon,"category","其他");
+                    String newPlace=DiaryJournalProjection.existingPlace(proposed,next.list("places"));
+                    if(newPlace==null){newPlace=id();put(proposed,"id",newPlace);next.save("places",proposed);}
                     // A completed wish keeps its original place, but an incompatible date link is dropped.
                     for(JSONObject wish:next.list("wishes"))
                         if(date.equals(str(wish,"dateLink"))&&!newPlace.equals(str(wish,"place")))put(wish,"dateLink",null);

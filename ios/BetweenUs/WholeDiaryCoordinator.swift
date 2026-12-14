@@ -402,7 +402,7 @@ extension WholeDiaryCoordinator {
     /// Establish the base for requests whose response was lost or whose app crashed after
     /// server commit. Never advance the pull cursor from a push receipt.
     private func recoverAcknowledgements(_ inbox:Pull.Checkpoint,identity:Identity,outbox:WholeDiaryOutbox,
-                                          permitted:[String:Packet],store:DiaryStore) throws {
+                                          permitted:[String:Packet],nativeDigests:[String:String],store:DiaryStore) throws {
         for item in try outbox.evidence() {
             let queued=item.op
             let remote=inbox.revision(for:queued.id) ?? 0
@@ -414,8 +414,8 @@ extension WholeDiaryCoordinator {
                 if try !WholeDiaryProjection.privateGift(packet),
                    packet.collection != "media" || permitted[queued.id]?.collection == "media",
                    try queued.deleted ? inbox.isTombstone(queued.id) : same(packet,id:queued.id,in:inbox) {
-                    let emptyProfile=try WholeDiaryProjection.isBlankProfile(packet)
-                    let acceptedDigest=(queued.deleted || emptyProfile) ? nil : Self.digest(packet.plaintext)
+                    let acceptedDigest=try WholeDiaryProjection.recoveredDigest(packet,deleted:queued.deleted,
+                        queuedNativeDigest:queued.nativeDigest,currentNativeDigest:nativeDigests[queued.id],hash:Self.digest)
                     try confirmedBase(store,id:queued.id,base:queued.base,version:remote,digest:acceptedDigest)
                 }
             }
@@ -434,8 +434,8 @@ extension WholeDiaryCoordinator {
             if remote == queued.base { continue }
             if remote == queued.base + 1,
                try queued.deleted ? inbox.isTombstone(queued.id) : same(packet,id:queued.id,in:inbox) {
-                let emptyProfile=try WholeDiaryProjection.isBlankProfile(packet)
-                let acceptedDigest=(queued.deleted || emptyProfile) ? nil : Self.digest(packet.plaintext)
+                let acceptedDigest=try WholeDiaryProjection.recoveredDigest(packet,deleted:queued.deleted,
+                    queuedNativeDigest:queued.nativeDigest,currentNativeDigest:nativeDigests[queued.id],hash:Self.digest)
                 try confirmedBase(store,id:queued.id,base:queued.base,version:remote,digest:acceptedDigest)
                 guard try outbox.acknowledge(queued,id:queued.id,version:remote) else {throw stale()}
             } else {
@@ -492,7 +492,7 @@ extension WholeDiaryCoordinator {
             if let saved=resumable[change.id] { operation=saved }
             else {
                 let cipher=try SharedCipher.sealDiary(space:identity.scope.space,id:change.id,version:change.base+1,circle:identity.circle,plaintext:body(change))
-                operation = .init(space:identity.scope.space,id:change.id,base:change.base,cipher:cipher,deleted:change.deleted)
+                operation = .init(space:identity.scope.space,id:change.id,base:change.base,cipher:cipher,deleted:change.deleted,nativeDigest:change.localDigest)
                 try outbox.hold(operation)
             }
             let reply:Wire.DiaryReply
@@ -588,7 +588,7 @@ extension WholeDiaryCoordinator {
                 guard store.nativeRevision==mirrorVersion else {throw stale()}
                 projectionCache=(id.scope,mirrorVersion,local,digests)
             }
-            try recoverAcknowledgements(inbox,identity:id,outbox:outbox,permitted:local,store:store)
+            try recoverAcknowledgements(inbox,identity:id,outbox:outbox,permitted:local,nativeDigests:digests,store:store)
             guard let payload=store.syncCheckpoint else {throw stale()}
             let base=try JSONDecoder().decode(WholeDiaryDelta.Checkpoint.self,from:payload)
             prior=base
@@ -610,10 +610,10 @@ extension WholeDiaryCoordinator {
                 case .nothing,.remote:break
                 case .conflict:
                     guard remote >= was?.version ?? 0 else {throw Pull.failure()}
-                    conflicts.insert(key);overlay[key]=packet
+                    conflicts.insert(key)
                 case .push:
                     guard let packet else {throw stale()}
-                    let preserve=try inbox.packet(key).map { try retainingCivilDates(packet, from:$0) } ?? packet
+                    let preserve=try inbox.packet(key).map { try WholeDiaryProjection.retainingCivilDates(packet,from:$0) } ?? packet
                     plan.append(Change(id:key,base:remote,packet:preserve,deleted:false,localDigest:digest))
                 case .delete:
                     if inbox.hasPhotoPart(key) {continue}
@@ -623,6 +623,13 @@ extension WholeDiaryCoordinator {
                         plan.append(Change(id:key,base:remote,packet:blank,deleted:false))
                     } else { plan.append(Change(id:key,base:remote,packet:record,deleted:true)) }
                 }
+            }
+            if !conflicts.isEmpty || plan.contains(where:{$0.packet.collection != "media"}) {
+                let cloud=Dictionary(uniqueKeysWithValues:inbox.IDs().compactMap {key in inbox.packet(key).map{(key,$0)}})
+                let pending=plan.map{WholeDiaryProjection.GraphChange(id:$0.id,packet:$0.packet,deleted:$0.deleted)}
+                conflicts=try WholeDiaryProjection.frozenComponent(initial:conflicts,local:local,remote:cloud,pending:pending)
+                plan.removeAll{conflicts.contains($0.id)}
+                overlay=local.filter{conflicts.contains($0.key)}
             }
             if try await transmit(plan,inbox:inbox,identity:id,activation:activation,outbox:outbox,permitted:local,stillNative:{store.nativeRevision==mirrorVersion},store:store) {
                 pendingWork=true
@@ -678,18 +685,5 @@ extension WholeDiaryCoordinator {
         let durability=try JSONEncoder().encode(WholeDiaryDelta.Checkpoint(records:applied))
         try await workspace.install(candidate,lease:lease,expecting:mirrorVersion,originalRevision:originalRevision,checkpoint:durability)
         try ensure(id,activation:activation)
-    }
-    private func retainingCivilDates(_ packet:Packet,from remote:Packet)throws->Packet {
-        let fields:(String,String)
-        if packet.collection=="profile" { fields=("start","startLocalDate") }
-        else if packet.collection=="special" { fields=("date","localDate") }
-        else { return packet }
-        guard let native=try JSONSerialization.jsonObject(with:packet.plaintext) as? [String:Any],
-              var row=native["value"] as? [String:Any],
-              let cloud=try JSONSerialization.jsonObject(with:remote.plaintext) as? [String:Any],
-              let prior=cloud["value"] as? [String:Any] else {throw stale()}
-        if let civil=prior[fields.1] as? String, let instant=prior[fields.0] as? NSNumber,
-           let local=row[fields.0] as? NSNumber, instant==local, row[fields.1]==nil {row[fields.1]=civil}
-        return try WholeDiaryProjection.packet(packet.collection,stableID:packet.stableID,value:row)
     }
 }

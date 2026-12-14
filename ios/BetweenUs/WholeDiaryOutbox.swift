@@ -8,6 +8,8 @@ struct WholeDiaryOutbox {
         let base: Int
         let cipher: String
         let deleted: Bool
+        // Only local crash-recovery metadata; request serialization still selects wire fields explicitly.
+        var nativeDigest: String? = nil
     }
     private let root: URL
     private let space: String
@@ -30,6 +32,8 @@ struct WholeDiaryOutbox {
     }
     private func validate(_ op: Queued) throws -> URL {
         guard op.space==space, (0..<1_000_000_000).contains(op.base), !op.deleted||op.base>0,
+              op.nativeDigest.map({$0.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil}) ?? true,
+              !op.deleted || op.nativeDigest == nil,
               op.cipher.utf8.count % 4 != 1,
               op.cipher.range(of: #"\A[A-Za-z0-9_-]{39,250000}\z"#,options:.regularExpression) != nil else { throw fail() }
         return try file(op.id)

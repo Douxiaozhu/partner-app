@@ -223,6 +223,14 @@ final class DiaryStore {
         }
     }
 
+    java.nio.file.attribute.BasicFileAttributes syncPhotoStamp(String storedID)throws IOException{
+        synchronized(IO){
+            // Media UUIDs are immutable: import and save write a new inode, not an in-place update.
+            return Files.readAttributes(photo(storedID).toPath(),java.nio.file.attribute.BasicFileAttributes.class,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        }
+    }
+
     byte[] syncPhoto(String storedID)throws Exception {
         synchronized(IO){
             try(FileInputStream input=new FileInputStream(photo(storedID))){return readBounded(input,MAX_IMAGE);}

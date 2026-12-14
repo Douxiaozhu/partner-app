@@ -82,7 +82,94 @@ import Foundation
             _ = try WholeDiaryProjection.snapshot(encoded.packets.filter { $0.collection != "places" }, keeping: local)
             preconditionFailure("Dangling relation accepted")
         } catch is DiaryError {}
+        try testLostCivilAcknowledgement()
+        try testFrozenGraph()
         print("PASS: cross-client civil dates, blank profile, deterministic aliases and push ordering")
         print("PASS: Swift projections, local-only settings/capsules, photo chunks, missing references")
     }
+
+    static func testLostCivilAcknowledgement() throws {
+        typealias Projection=WholeDiaryProjection
+        let instant:Int64=1_798_000_000_000
+        let anniversary="11111111-1111-4111-8111-111111111111"
+        for (type,stable,instantKey,dayKey,copy) in [
+            ("profile","main","start","startLocalDate",["first":"改后的名字"]),
+            ("special",anniversary,"date","localDate",["title":"新周年名称","id":anniversary])
+        ] {
+            var draft:[String:Any]=copy;draft[instantKey]=instant
+            var peer=draft;peer[dayKey]="2026-12-24"
+            let local=try Projection.packet(type,stableID:stable,value:draft)
+            let cloud=try Projection.packet(type,stableID:stable,value:peer)
+            let wire=try Projection.retainingCivilDates(local,from:cloud)
+            precondition(wire==cloud && wire != local)
+            // Distinguish change content without requiring CryptoKit in the pure test binary.
+            let h:(Data)->String={$0.base64EncodedString()}
+            let ongoing=try Projection.recoveredDigest(wire,deleted:false,queuedNativeDigest:h(local.plaintext),
+                                                        currentNativeDigest:"newer native edit",hash:h)
+            precondition(ongoing==h(local.plaintext))
+            let legacy=try Projection.recoveredDigest(wire,deleted:false,queuedNativeDigest:nil,
+                                                        currentNativeDigest:h(local.plaintext),hash:h)
+            precondition(legacy==h(local.plaintext))
+            let genuine=try Projection.recoveredDigest(wire,deleted:false,queuedNativeDigest:h(cloud.plaintext),
+                                                        currentNativeDigest:h(local.plaintext),hash:h)
+            precondition(genuine==h(cloud.plaintext))
+            let unknown=try Projection.recoveredDigest(wire,deleted:false,queuedNativeDigest:nil,
+                                                        currentNativeDigest:"newer native edit",hash:h)
+            precondition(unknown==h(cloud.plaintext))
+        }
+        print("PASS: lost ACK retains native digest for Profile/SpecialDay with carried Android calendar dates")
+    }
+
+    static func testFrozenGraph() throws {
+        typealias Projection=WholeDiaryProjection
+        let a="11111111-1111-4111-8111-111111111111"
+        let b="22222222-2222-4222-8222-222222222222"
+        let c="33333333-3333-4333-8333-333333333333"
+        let d="41111111-1111-4111-8111-111111111111"
+        let e="51111111-1111-4111-8111-111111111111"
+        let f="61111111-1111-4111-8111-111111111111"
+        let n="71111111-1111-4111-8111-111111111111"
+        func row(_ type:String,_ key:String,_ values:[String:Any])throws -> Projection.Packet {
+            var body=values;body["id"]=key
+            return try Projection.packet(type,stableID:key,value:body)
+        }
+        let old=try row("places",a,["name":"Blue  Bottle","city":"Su Zhou"])
+        let alt=try row("places",b,["name":"Blue　Bottle","city":"Su  Zhou"])
+        let other=try row("places",c,["name":"另一家"])
+        let peerDate=try row("dates",d,["place":a])
+        let updatedSame=try row("dates",d,["place":a,"title":"修改标题仍关联地点"])
+        let moved=try row("dates",d,["place":c])
+        let aliasDate=try row("dates",d,["place":b])
+        let plan=try row("plans",e,["dateLink":d])
+        let expense=try row("expensesV2",f,["kind":"约会","dateID":d])
+        let note=try row("journals",n,["body":"unrelated"])
+        let remove=Projection.GraphChange(id:"old",packet:old,deleted:true)
+        let live=["old":old,"other":other,"date":peerDate,"plan":plan,"expense":expense]
+        let protect=try Projection.frozenComponent(initial:[],local:["note":note],remote:live,pending:[remove,.init(id:"note",packet:note,deleted:false)])
+        precondition(protect==["old","date","plan","expense"] && !protect.contains("note"))
+        let stillLinked=try Projection.frozenComponent(initial:[],local:["date":updatedSame],remote:live,pending:[remove,.init(id:"date",packet:updatedSame,deleted:false)])
+        precondition(stillLinked==protect)
+        let safe=try Projection.frozenComponent(initial:[],local:["other":other,"date":moved],remote:live,pending:[remove,.init(id:"date",packet:moved,deleted:false)])
+        precondition(safe.isEmpty)
+        let aliases=try Projection.frozenComponent(initial:["old"],local:["old":old],
+            remote:["old":old,"alias":alt,"date":aliasDate,"plan":plan,"expense":expense,"note":note],pending:[])
+        precondition(aliases==["old","alias","date","plan","expense"])
+        let clearDate=Projection.GraphChange(id:"date",packet:peerDate,deleted:true)
+        let deleteDependents=try Projection.frozenComponent(initial:[],local:[:],remote:live,pending:[remove,clearDate,
+            .init(id:"plan",packet:plan,deleted:true),.init(id:"expense",packet:expense,deleted:true)])
+        precondition(deleteDependents.isEmpty)
+        let missing=try Projection.frozenComponent(initial:[],local:["date":moved],remote:[:],pending:[.init(id:"date",packet:moved,deleted:false)])
+        precondition(missing==["date"])
+        // Stage the safe non-conflicted remote record while retaining a complete native component.
+        let time=Date(timeIntervalSince1970:1_798_000_000)
+        var native=Snapshot()
+        native.places=[Place(id:UUID(uuidString:a)!,name:"Blue Bottle",city:"Su Zhou")]
+        native.dates=[DateEntry(id:UUID(uuidString:d)!,title:"保留本机约会",when:time,place:UUID(uuidString:a)!)]
+        let localPackets=try Projection.records(native).packets
+        let incomingNote=try row("journals",n,["title":"远端日记","when":1_798_000_000_000 as Int64,"body":"unrelated","photos":[] as [String]])
+        let staged=try Projection.snapshot(localPackets+[incomingNote],keeping:Snapshot())
+        precondition(staged.dates.first?.title=="保留本机约会" && staged.journals.first?.title=="远端日记")
+        print("PASS: freezing place/date aliases and child dependencies blocks orphan deletes without blocking unrelated records")
+    }
+
 }

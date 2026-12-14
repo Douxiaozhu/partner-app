@@ -24,6 +24,7 @@ final class DiaryJournalForeground {
     private String retainedScope="";
     private long cursor;
     private final Map<String,DiaryJournalInbox.Entry> inbox=new TreeMap<>();
+    private final DiaryJournalMediaMemo mediaMemo=new DiaryJournalMediaMemo();
     private String receivingScope;
     DiaryJournalForeground(Context app,BooleanSupplier running){this.app=app.getApplicationContext();this.running=running;vault=new SharedSecureStore(this.app);}
     private static IOException stale(){return new IOException("同步已暂停。原手帐没有改动。");}
@@ -58,7 +59,7 @@ final class DiaryJournalForeground {
         SharedCipher.key(circle);
         if(!"yes-v1".equals(vault.get(agreement(user,space))))return detached("");
         active();
-        if(!retainedScope.equals(user+":"+space+":"+circle)){retainedScope=user+":"+space+":"+circle;inbox.clear();cursor=0;}
+        if(!retainedScope.equals(user+":"+space+":"+circle)){retainedScope=user+":"+space+":"+circle;inbox.clear();mediaMemo.clear();cursor=0;}
         if(requested!=null){
             if(!requested.equals(space)||!user.equals(requestedAccount))throw new IOException("绑定已变化，没有覆盖本机记录。");
             if(!retainedScope.equals(receivingScope)){
@@ -89,7 +90,7 @@ final class DiaryJournalForeground {
         return reconcile(mirror,prior);
     }
     private Result detached(String status){
-        retainedScope="";inbox.clear();cursor=0;circle=null;token=null;
+        retainedScope="";inbox.clear();mediaMemo.clear();cursor=0;circle=null;token=null;
         return new Result(null,status,true);
     }
     private Result receiveFromStart()throws Exception {
@@ -352,26 +353,54 @@ final class DiaryJournalForeground {
                 else removals.add(remote);
             }
         }
-        if(!conflicts.isEmpty()){
-            expandConflictComponent(conflicts,localRows);
-            pendingRows.removeIf(row->conflictRow(conflicts,row));
-            removals.removeIf(row->conflicts.containsKey(row.id));
-            stageNewPhotoIDs.clear();
-            for(DiaryJournalProjection.Row row:pendingRows)referencedPhotos(row,stageNewPhotoIDs);
-        }
+        // If a parent deletion is unsafe, hold its entire mixed local/cloud component.
+        // Recheck after each expansion: an intended child deletion can itself become blocked.
+        boolean expanded;
+        do{
+            if(!conflicts.isEmpty()){
+                expandConflictComponent(conflicts,localRows);
+                pendingRows.removeIf(row->conflictRow(conflicts,row));
+                removals.removeIf(row->conflicts.containsKey(row.id));
+            }
+            removals.sort(Comparator.comparingInt((DiaryJournalInbox.Entry e)->DiaryJournalDelta.sendOrder(removal(e),true))
+                .thenComparing(e->e.collection).thenComparing(e->e.stable));
+            Set<String> deleting=new HashSet<>();
+            expanded=false;
+            for(DiaryJournalInbox.Entry row:removals){
+                if(DiaryJournalRelations.wouldOrphan(row,inbox.values(),deleting,conflicts,pendingRows)){
+                    conflicts.put(row.id,localRows.get(row.id));
+                    expanded=true;
+                }else deleting.add(row.id);
+            }
+        }while(expanded);
+        stageNewPhotoIDs.clear();
+        for(DiaryJournalProjection.Row row:pendingRows)referencedPhotos(row,stageNewPhotoIDs);
         try {
             int sent=0;
             // Upload dependent photos, then parent records, then entries using those parents.
             for(String id:stageNewPhotoIDs){
-                byte[] bytes=mirror.syncPhoto(local.photos.get(id));
+                String stored=local.photos.get(id);
+                DiaryJournalMediaMemo.Stamp stamp=photoStamp(mirror,stored);
+                DiaryJournalMediaMemo.Check cached=mediaMemo.check(id,stored,stamp,inbox::get);
+                if(cached==DiaryJournalMediaMemo.Check.COMPLETE)continue;
+                if(cached==DiaryJournalMediaMemo.Check.CONFLICT)throw mediaConflict();
+                byte[] bytes=mirror.syncPhoto(stored);
+                Map<String,String> expected=new LinkedHashMap<>();
                 List<DiaryJournalProjection.Row> pieces=new ArrayList<>();
-                DiaryJournalProjection.photoRows(id,bytes,pieces::add);
+                try{
+                    DiaryJournalProjection.photoRows(id,bytes,piece->{
+                        String key=DiaryJournalCipher.identity(circle,piece.collection,piece.stable);
+                        pieces.add(piece);expected.put(key,DiaryJournalDelta.digest(piece));
+                    });
+                }finally{Arrays.fill(bytes,(byte)0);}
+                DiaryJournalMediaMemo.Stamp after=photoStamp(mirror,stored);
+                mediaMemo.remember(id,stored,stamp,after,expected);
+                Iterator<Map.Entry<String,String>> checked=expected.entrySet().iterator();
                 for(DiaryJournalProjection.Row piece:pieces){
-                    String rowID=DiaryJournalCipher.identity(circle,piece.collection,piece.stable);
-                    DiaryJournalInbox.Entry previous=inbox.get(rowID);
+                    Map.Entry<String,String> description=checked.next();
+                    DiaryJournalInbox.Entry previous=inbox.get(description.getKey());
                     if(previous!=null){
-                        if(previous.deleted||!Objects.equals(DiaryJournalDelta.digest(piece),DiaryJournalDelta.digest(new DiaryJournalProjection.Row(previous.collection,previous.stable,previous.value))))
-                            throw new IOException("照片编号冲突，未覆盖旧照片。");
+                        if(!mediaMemo.matches(previous,description.getValue()))throw mediaConflict();
                         continue;
                     }
                     if(sent==8)return workRemaining("正在同步新的照片。");
@@ -385,10 +414,14 @@ final class DiaryJournalForeground {
             }
             removals.sort(Comparator.comparingInt((DiaryJournalInbox.Entry e)->DiaryJournalDelta.sendOrder(removal(e),true))
                 .thenComparing(e->e.collection).thenComparing(e->e.stable));
+            Set<String> deletedThisBatch=new HashSet<>();
             for(DiaryJournalInbox.Entry gone:removals){
                 if(sent==8)break;
-                if(wouldOrphan(gone,removals,conflicts,pendingRows)){conflicts.put(gone.id,null);continue;}
-                send(sender,queue,removal(gone),gone.version,true);sent++;
+                // Do not assume an unsent child deletion has already succeeded.
+                if(DiaryJournalRelations.wouldOrphan(gone,inbox.values(),deletedThisBatch,conflicts,pendingRows)){
+                    return workRemaining("云端有新改动，正在核对版本。");
+                }
+                send(sender,queue,removal(gone),gone.version,true);sent++;deletedThisBatch.add(gone.id);
             }
             if(sent>0)return workRemaining("正在发送共同手帐里的改动。");
         }catch(ChangedRemote moved){
@@ -448,20 +481,10 @@ final class DiaryJournalForeground {
         edges.computeIfAbsent(left,k->new HashSet<>()).add(right);
         edges.computeIfAbsent(right,k->new HashSet<>()).add(left);
     }
-    private boolean wouldOrphan(DiaryJournalInbox.Entry parent,List<DiaryJournalInbox.Entry> removals,
-        Map<String,DiaryJournalProjection.Row> conflicts,List<DiaryJournalProjection.Row> updates){
-        String[] refs="places".equals(parent.collection)?new String[]{"place"}:"dates".equals(parent.collection)?new String[]{"dateLink","dateID"}:new String[0];
-        if(refs.length==0)return false;
-        for(DiaryJournalInbox.Entry row:inbox.values()){
-            if(row.deleted||removals.contains(row))continue;
-            boolean replaced=false;
-            for(DiaryJournalProjection.Row change:updates)
-                if(row.stable.equals(change.stable)&&row.collection.equals(change.collection)){replaced=true;break;}
-            if(!replaced)for(String ref:refs)if(parent.stable.equals(row.value.optString(ref)))return true;
-        }
-        for(DiaryJournalProjection.Row row:conflicts.values())if(row!=null)
-            for(String ref:refs)if(parent.stable.equals(row.value.optString(ref)))return true;
-        return false;
+    private static IOException mediaConflict(){return new IOException("照片编号冲突，未覆盖旧照片。");}
+    private static DiaryJournalMediaMemo.Stamp photoStamp(DiaryStore store,String id){
+        try{return DiaryJournalMediaMemo.Stamp.from(store.syncPhotoStamp(id));}
+        catch(IOException|UnsupportedOperationException unavailable){return null;}
     }
     private void send(DiaryJournalSender sender,DiaryJournalOutbox queue,DiaryJournalProjection.Row row,int base,boolean deleted)throws Exception {
         active();

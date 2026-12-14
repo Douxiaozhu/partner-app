@@ -18,7 +18,7 @@ sources+=("$src/DiaryJournalProjection.java" "$src/DiaryJournalCipher.java")
 sources+=("$src/DiaryJournalOutbox.java")
 sources+=("$src/DiaryJournalSender.java")
 sources+=("$src/DiaryJournalInbox.java")
-sources+=("$src/DiaryJournalDelta.java")
+sources+=("$src/DiaryJournalDelta.java" "$src/DiaryJournalRelations.java" "$src/DiaryJournalMediaMemo.java")
 sources+=("$src/ChatLocation.java" "$src/ContactChat.java" "$src/ContactLocationWire.java" "$src/DateFootprintSampler.java" "$src/MeetLocationFix.java")
 for test in checks/*Test.java; do [[ "$test" == */StoreFilesystemTest.java ]] || sources+=("$test"); done
 if [[ -n "${ECJ_JAR:-}" ]]; then

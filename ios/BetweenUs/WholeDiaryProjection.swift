@@ -138,19 +138,142 @@ enum WholeDiaryProjection {
         }
     }
 
+    private static func placeKey(_ value:[String:Any]) throws -> [String] {
+        guard let id=uuid(value["id"]),let uid=UUID(uuidString:id),let name=value["name"] as? String else {throw fail()}
+        return Place(id:uid,name:name,city:value["city"] as? String ?? "",
+            latitude:value["latitude"] as? Double,longitude:value["longitude"] as? Double,
+            streetAddress:value["streetAddress"] as? String,applePlaceID:value["applePlaceID"] as? String).matchKey
+    }
+
+    private static func civilFields(_ collection:String) -> (instant:String,day:String)? {
+        switch collection {
+        case "profile": ("start","startLocalDate")
+        case "special": ("date","localDate")
+        default: nil
+        }
+    }
+
+    private static func packetValue(_ packet:Packet) throws -> [String:Any] {
+        guard let v=try dictionary(packet.plaintext)["value"] as? [String:Any] else {throw fail()}
+        return v
+    }
+
+    static func retainingCivilDates(_ native:Packet,from remote:Packet)throws -> Packet {
+        guard native.collection==remote.collection,native.stableID==remote.stableID else {throw fail()}
+        guard let fields=civilFields(native.collection) else {return native}
+        var row=try packetValue(native)
+        let older=try packetValue(remote)
+        if let civil=older[fields.day] as? String,let prior=older[fields.instant] as? NSNumber,
+           let current=row[fields.instant] as? NSNumber,prior==current,row[fields.day]==nil {
+            row[fields.day]=civil
+            return try packet(native.collection,stableID:native.stableID,value:row)
+        }
+        return native
+    }
+
+    static func recoveredDigest(_ accepted:Packet,deleted:Bool,queuedNativeDigest:String?,
+                                currentNativeDigest:String?,hash:(Data)->String) throws -> String? {
+        if try deleted || isBlankProfile(accepted) {return nil}
+        if let queuedNativeDigest {return queuedNativeDigest}
+        // Legacy outbox files lacked provenance. Only remove a carried field when
+        // doing so reconstructs the exact current native projection; real edits must remain detectable.
+        if let fields=civilFields(accepted.collection),let currentNativeDigest {
+            var row=try packetValue(accepted)
+            if row.removeValue(forKey:fields.day) != nil {
+                let original=try packet(accepted.collection,stableID:accepted.stableID,value:row)
+                if hash(original.plaintext)==currentNativeDigest {return currentNativeDigest}
+            }
+        }
+        return hash(accepted.plaintext)
+    }
+
+    struct GraphChange {
+        let id:String
+        let packet:Packet
+        let deleted:Bool
+    }
+
+    private struct Vertex:Hashable {
+        let collection:String
+        let id:String
+    }
+    private struct GraphRow {
+        let vertex:Vertex
+        let references:Set<Vertex>
+        let alias:[String]?
+    }
+    private static func graphRow(_ packet:Packet)throws -> GraphRow? {
+        guard packet.collection != "media",try !privateGift(packet) else {return nil}
+        let row=try packetValue(packet)
+        let linkage=[("place","places"),("dateLink","dates"),("dateID","dates")]
+        let refs=Set(linkage.compactMap { field,section in uuid(row[field]).map { Vertex(collection:section,id:$0) } })
+        return GraphRow(vertex:Vertex(collection:packet.collection,id:packet.stableID),references:refs,
+                        alias:packet.collection=="places" ? try placeKey(row) : nil)
+    }
+
+    /// Close conflicts over both native and cloud relations before transmitting a mutation or
+    /// rebuilding the local mirror. The final cloud graph is evaluated using newer child writes,
+    /// not just the previous version of the child. The server sees encrypted rows, so this is a
+    /// client preflight over the authenticated snapshot, not a server transaction.
+    static func frozenComponent(initial:Set<String>,local:[String:Packet],remote:[String:Packet],
+                                pending:[GraphChange]) throws -> Set<String> {
+        guard !initial.isEmpty || pending.contains(where:{$0.packet.collection != "media"}) else {return []}
+        let native=try local.compactMapValues(graphRow)
+        let cloud=try remote.compactMapValues(graphRow)
+        let changes=try pending.compactMap { change -> (GraphChange,GraphRow)? in
+            guard let row=try graphRow(change.packet) else {return nil}; return (change,row)
+        }
+        var byVertex:[Vertex:Set<String>]=[:], byAlias:[[String]:String]=[:], edges:[String:Set<String>]=[:]
+        func connect(_ a:String,_ b:String) {
+            guard a != b else {return}; edges[a,default:[]].insert(b);edges[b,default:[]].insert(a)
+        }
+        let versions=Array(native)+Array(cloud)+changes.map { (key:$0.0.id,value:$0.1) }
+        for (id,row) in versions {
+            byVertex[row.vertex,default:[]].insert(id)
+            if let alias=row.alias {
+                if let other=byAlias[alias] {connect(id,other)} else {byAlias[alias]=id}
+            }
+        }
+        for (id,row) in versions {
+            for ref in row.references {for target in byVertex[ref] ?? [] {connect(id,target)}}
+        }
+        var frozen=initial
+        var frontier=Array(initial)
+        func expand() {
+            while let id=frontier.popLast() {
+                for next in edges[id] ?? [] where frozen.insert(next).inserted {frontier.append(next)}
+            }
+        }
+        expand()
+        while true {
+            var after=cloud
+            for (change,row) in changes where !frozen.contains(change.id) {
+                if change.deleted {after.removeValue(forKey:change.id)}
+                else {after[change.id]=row}
+            }
+            let live=Set(after.values.map(\.vertex))
+            var references=Set(after.values.flatMap(\.references))
+            for (id,row) in native where frozen.contains(id) {references.formUnion(row.references)}
+            for (change,row) in changes where !frozen.contains(change.id) {
+                if change.deleted ? references.contains(row.vertex) : !row.references.isSubset(of:live) {
+                    if frozen.insert(change.id).inserted {frontier.append(change.id)}
+                }
+            }
+            if frontier.isEmpty {return frozen}
+            expand()
+        }
+    }
+
     /// Match the existing iOS place identity before strict backup validation. Only transport
     /// projection is normalized; local backups keep exactly their original records.
     private static func canonicalizePlaces(_ rows: inout [String: [[String: Any]]]) throws {
         var canonical: [[String: Any]] = [], byKey: [[String]: String] = [:], aliases: [String: String] = [:]
         let places = (rows["places"] ?? []).sorted { ($0["id"] as? String ?? "") < ($1["id"] as? String ?? "") }
         for value in places {
-            guard let id = uuid(value["id"]), let uid = UUID(uuidString: id),
-                  let name = value["name"] as? String else { throw fail() }
-            let place = Place(id: uid, name: name, city: value["city"] as? String ?? "",
-                              latitude: value["latitude"] as? Double, longitude: value["longitude"] as? Double,
-                              streetAddress: value["streetAddress"] as? String, applePlaceID: value["applePlaceID"] as? String)
-            if let preferred = byKey[place.matchKey] { aliases[id] = preferred }
-            else { byKey[place.matchKey] = id; canonical.append(value) }
+            guard let id=uuid(value["id"]) else {throw fail()}
+            let match=try placeKey(value)
+            if let preferred=byKey[match] {aliases[id]=preferred}
+            else {byKey[match]=id;canonical.append(value)}
         }
         guard !aliases.isEmpty else { return }
         rows["places"] = canonical

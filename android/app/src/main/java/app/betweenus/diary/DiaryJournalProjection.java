@@ -104,11 +104,11 @@ final class DiaryJournalProjection {
         return out;
     }
     private static String identityText(String text){
-        return java.text.Normalizer.normalize(text.trim(),java.text.Normalizer.Form.NFKD)
+        return java.text.Normalizer.normalize(text.replaceAll("[\\s\\p{Z}]+"," ").trim(),java.text.Normalizer.Form.NFKD)
             .replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT);
     }
     static List<String> placeKey(JSONObject place){
-        String apple=place.optString("applePlaceID").trim();
+        String apple=place.optString("applePlaceID").replaceAll("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$","");
         if(!apple.isEmpty())return Arrays.asList("apple",apple);
         String street=identityText(place.optString("streetAddress"));
         String detail="manual";
@@ -117,6 +117,15 @@ final class DiaryJournalProjection {
         else if(Double.isFinite(lat)&&Double.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)
             detail="point:"+roundPin(lat)+","+roundPin(lon);
         return Arrays.asList(identityText(place.optString("name")),identityText(place.optString("city")),detail);
+    }
+    static String existingPlace(JSONObject proposed,Iterable<JSONObject> places){
+        List<String> key=placeKey(proposed);
+        String chosen=null;
+        for(JSONObject place:places)if(key.equals(placeKey(place))){
+            String id=place.optString("id");
+            if(!id.isEmpty()&&(chosen==null||id.compareToIgnoreCase(chosen)<0))chosen=id;
+        }
+        return chosen;
     }
     private static long roundPin(double value){return (long)Math.copySign(Math.floor(Math.abs(value*100000)+0.5),value);}
     static List<Row> canonicalPlaces(Iterable<Row> source)throws JSONException{
