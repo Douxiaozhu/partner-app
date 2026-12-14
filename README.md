@@ -10,6 +10,30 @@
 | 看当前版本改动 | [iOS 2.6.7](ios/RELEASE-2.6.7.md) · [Android 2.6.7](android/RELEASE-2.6.7.md) |
 | 下历史源码和安卓安装包 | [历史版本归档](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件下载索引](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md) |
 
+## 支持语言 · Languages
+
+**iPhone 和 Android 均支持五种界面语言。** 在「我们 → 设置 → 语言与颜色」切换。切换只改变界面，不会翻译或改写你们的手帐。
+
+### 简体中文 · 伴侣
+
+「伴侣」是两个人的恋爱手帐。记录在一起的天数、每次约会和走过的地方，也一起安排下次见面、回看照片。双方绑定后可自动双向同步，礼物开销各自保留。
+
+### 繁體中文 · 伴侶
+
+「伴侶」是兩個人的戀愛手帳。記下在一起的天數、每次約會與去過的地方，也能安排下次見面、回顧照片。雙方配對後，手帳會自動雙向同步，送禮開銷仍各自保留。
+
+### English · Partner
+
+Partner is a journal for two. Keep track of your days together, log dates and places you’ve visited, plan your next outing, and revisit photos. Pair your accounts to sync the journal both ways while keeping gift expenses private.
+
+### 日本語 · パートナー
+
+「パートナー」は、ふたりのための記録アプリです。一緒に過ごした日数やデート、訪れた場所を記録し、次の予定を立てたり、思い出の写真を振り返ったりできます。アカウントを連携すると記録が双方向に自動同期され、贈り物の出費は相手に共有されません。
+
+### 한국어 · 연인
+
+‘연인’은 두 사람을 위한 커플 일기 앱입니다. 함께한 날과 데이트, 다녀온 장소를 기록하고, 다음 만남을 계획하거나 추억이 담긴 사진을 돌아볼 수 있어요. 두 계정을 연결하면 기록이 양쪽에 자동으로 동기화되며, 선물에 쓴 비용은 상대방에게 공유되지 않습니다.
+
 ## 五个页面
 
 - **首页**：恋爱天数、约会和足迹统计、自选摘要、近期计划、快速记约会，以及「定位 → 约会碰面」。
