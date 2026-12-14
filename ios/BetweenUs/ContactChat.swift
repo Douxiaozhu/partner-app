@@ -146,13 +146,64 @@ enum ContactChat {
         }
 
         static func excerpt(_ text: String) -> String {
-            let value = split(text).body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let body = split(text).body
+            let value = (LocationText.summary(body) ?? body).split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return value.count <= 80 ? value : String(value.prefix(79)) + "…"
         }
 
         static func compose(_ text: String, quoting quote: String?) -> String {
             guard let quote, !quote.isEmpty else { return text }
             return prefix + excerpt(quote) + "\n\n" + text
+        }
+    }
+
+    /// Typed location inside the already authenticated, encrypted text payload.
+    /// No URLs or actions are accepted from message content.
+    struct LocationText: Equatable {
+        private static func unsafeScalar(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: return true
+            default: return false
+            }
+        }
+        static let prefix = "[partner:location:v1] "
+        let latitude: Double
+        let longitude: Double
+        let label: String
+
+        static func compose(latitude: Double, longitude: Double, name: String) -> String? {
+            guard (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+            var label = ""
+            for character in name {
+                if String(character).unicodeScalars.contains(where: unsafeScalar)
+                    || character.isNewline { continue }
+                guard label.utf8.count + String(character).utf8.count <= 120 else { break }
+                label.append(character)
+            }
+            let marker = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), latitude, longitude)
+            return prefix + marker + (label.isEmpty ? "" : "\n" + label)
+        }
+
+        static func parse(_ text: String) -> Self? {
+            guard text.hasPrefix(prefix), text.utf8.count <= 170 else { return nil }
+            let pieces = text.dropFirst(prefix.count).split(separator: "\n", omittingEmptySubsequences: false)
+            guard (1...2).contains(pieces.count),
+                  pieces[0].range(of: #"\A-?[0-9]{1,3}(?:\.[0-9]{1,6})?,-?[0-9]{1,3}(?:\.[0-9]{1,6})?\z"#,
+                                  options: .regularExpression) != nil else { return nil }
+            let coords = pieces[0].split(separator: ",")
+            guard coords.count == 2, let lat = Double(coords[0]), let lon = Double(coords[1]),
+                  (-90...90).contains(lat), (-180...180).contains(lon) else { return nil }
+            let label = pieces.count > 1 ? String(pieces[1]) : ""
+            guard pieces.count == 1 || !label.isEmpty else { return nil }
+            guard label.utf8.count <= 120,
+                  !label.unicodeScalars.contains(where: unsafeScalar),
+                  !label.contains(where: \.isNewline) else { return nil }
+            return Self(latitude: lat, longitude: lon, label: label)
+        }
+
+        static func summary(_ text: String) -> String? {
+            guard let location = parse(text) else { return nil }
+            return location.label.isEmpty ? "位置" : location.label
         }
     }
 

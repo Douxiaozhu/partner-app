@@ -29,3 +29,9 @@ if [ "$(uname -s)" = Darwin ]; then
   "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/ContactChat.swift Checks/ChatReceiptChecks.swift -o "$scratch/chat"
   "$scratch/chat"
 fi
+if [ "$(uname -s)" = Darwin ]; then
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/ContactChat.swift Checks/ChatPresentationChecks.swift -o "$scratch/chat-presentation"
+  "$scratch/chat-presentation"
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/ContactChat.swift Checks/ChatHistoryChecks.swift -o "$scratch/chat-history"
+  "$scratch/chat-history"
+fi

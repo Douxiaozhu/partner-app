@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import MapKit
 
 /// Paired chat with encrypted on-device history and foreground catch-up.
 struct ContactChatPanel: View {
@@ -14,6 +15,7 @@ struct ContactChatPanel: View {
     @State private var shouldKeepBottom=true
     @State private var draft=""
     @State private var pending:ContactChat.Pending?
+    @State private var pendingLocation = false
     @State private var busy=false
     @State private var error=""
     @State private var viewID:UUID?
@@ -34,6 +36,10 @@ struct ContactChatPanel: View {
     @State private var showSearch = false
     @State private var query = ""
     @State private var jumpTo: Int64?
+    @State private var showLocationPicker = false
+    @State private var selectedLocation: MapPlaceChoice?
+    @State private var confirmLocation = false
+    @State private var locationSession: UUID?
 
     private var outgoing: Color { scheme == .dark ? Color(red: 0.13, green: 0.30, blue: 0.24) : Color(red: 0.85, green: 0.96, blue: 0.82) }
     private var incoming: Color { Color(uiColor: .secondarySystemGroupedBackground) }
@@ -65,6 +71,24 @@ struct ContactChatPanel: View {
             }
         }
         .sheet(isPresented: $showSearch) { searchSheet }
+        .sheet(isPresented: $showLocationPicker, onDismiss: confirmSelectedLocation) {
+            MapSearchPicker { choice in
+                guard viewID == locationSession, phase == .active, choice.valid else { return }
+                selectedLocation = choice
+            }
+        }
+        .alert(L("发送位置"), isPresented: $confirmLocation, presenting: selectedLocation) { choice in
+            Button(L("发送")) {
+                guard locationSession == viewID,
+                      let payload = ContactChat.LocationText.compose(latitude: choice.latitude,
+                          longitude: choice.longitude, name: choice.name) else { return }
+                selectedLocation = nil
+                sendPayload(payload, quoted: nil)
+            }
+            Button(L("取消"), role: .cancel) { selectedLocation = nil }
+        } message: { choice in
+            Text(choice.name + "\n" + L("对方将能查看这个位置，位置会保留在聊天记录中。"))
+        }
         .onChange(of: showSearch) { _, open in if !open { queueVisible() } }
         .onAppear {viewID=UUID()}
         .onDisappear {viewID=nil;clearSession()}
@@ -176,6 +200,19 @@ struct ContactChatPanel: View {
                 }.padding(8).background(.quaternary.opacity(0.45), in: .rect(cornerRadius: 12))
             }
             HStack(alignment: .bottom, spacing: 9) {
+                Menu {
+                    Button(L("位置"), systemImage: "mappin.and.ellipse") {
+                        typing = false
+                        locationSession = viewID
+                        showLocationPicker = true
+                    }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 19, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .background(.quaternary, in: Circle())
+                }
+                .disabled(!hydrated || busy || pending != nil || showSearch)
+                .accessibilityLabel(L("添加附件"))
                 TextField(L("输入消息"), text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($typing).disabled(pending != nil)
@@ -225,7 +262,27 @@ struct ContactChatPanel: View {
                         .padding(7)
                         .background(.black.opacity(scheme == .dark ? 0.18 : 0.04), in: .rect(cornerRadius: 7))
                 }
-                Text(text.body).font(.body).fixedSize(horizontal: false, vertical: true)
+                if let location = ContactChat.LocationText.parse(text.body) {
+                    Button {
+                        typing = false
+                        let point = CLLocation(latitude: location.latitude, longitude: location.longitude)
+                        let item = MKMapItem(location: point, address: nil)
+                        item.name = location.label.isEmpty ? L("位置") : location.label
+                        item.openInMaps(launchOptions: nil)
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(location.label.isEmpty ? L("位置") : location.label).fontWeight(.semibold)
+                                Text(L("打开地图")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
+                        }
+                        .padding(4)
+                    }.buttonStyle(.plain)
+                } else {
+                    Text(text.body).font(.body).fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 4) {
                     Text(date.formatted(.dateTime.hour().minute().locale(locale)))
                     if own {
@@ -249,7 +306,7 @@ struct ContactChatPanel: View {
     private var searchSheet: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let found = term.isEmpty ? [] : messages.reversed().filter {
-            ContactChat.QuoteText.split($0.text).body.localizedCaseInsensitiveContains(term)
+            searchBody($0).localizedCaseInsensitiveContains(term)
         }
         return NavigationStack {
             List {
@@ -268,7 +325,7 @@ struct ContactChatPanel: View {
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(ContactChat.QuoteText.split(item.text).body).lineLimit(2)
+                                Text(searchBody(item)).lineLimit(2)
                                 Text(Date(timeIntervalSince1970: Double(item.sent) / 1_000)
                                     .formatted(.dateTime.month().day().hour().minute().locale(locale)))
                                     .font(.caption).foregroundStyle(.secondary)
@@ -282,7 +339,17 @@ struct ContactChatPanel: View {
         }
     }
 
+    private func searchBody(_ item: ContactChat.Message) -> String {
+        let body = ContactChat.QuoteText.split(item.text).body
+        return ContactChat.LocationText.summary(body) ?? body
+    }
+
+    private func confirmSelectedLocation() {
+        if selectedLocation == nil { locationSession = nil } else { confirmLocation = true }
+    }
+
     private func clearSession(){
+        selectedLocation=nil;showLocationPicker=false;confirmLocation=false;locationSession=nil
         pollID=nil;readOperation=nil;lastReadRequest=nil;typing=false
         visibleRows=[];pendingSeen=[];recordedSeen=[];readByPeer=[]
         messages=[]
@@ -290,16 +357,21 @@ struct ContactChatPanel: View {
         draft=""
         replyTo=nil;showSearch=false;query="";jumpTo=nil
         pending=nil
+        pendingLocation=false
         busy=false
         error=""
     }
 
-    private func send(){
+    private func send() { sendPayload(draft, quoted: replyTo?.text) }
+
+    private func sendPayload(_ payload: String, quoted: String?) {
         guard let id=viewID, phase == .active, hydrated, !busy else {return}
+        let isLocation = ContactChat.LocationText.parse(payload) != nil || pendingLocation
         do {
-            let outgoing=ContactChat.QuoteText.compose(draft, quoting: replyTo?.text)
+            let outgoing=ContactChat.QuoteText.compose(payload, quoting: quoted)
             let item=try pending ?? client.prepare(outgoing)
             pending=item
+            pendingLocation=isLocation
             busy=true
             Task {
                 do {
@@ -307,9 +379,9 @@ struct ContactChatPanel: View {
                     guard id==viewID else {return}
                     busy=false
                     pending=nil
+                    pendingLocation=false
                     typing=false
-                    draft=""
-                    replyTo=nil
+                    if !isLocation { draft=""; replyTo=nil }
                     error=""
                     _ = await refresh(id)
                 } catch {

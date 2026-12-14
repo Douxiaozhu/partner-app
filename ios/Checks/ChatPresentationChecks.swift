@@ -19,6 +19,20 @@ import Foundation
             circle: String(repeating: "a", count: 64))
         let client = ContactChat.Client(scope: scope) { _, _ in fatalError("Unit test must not contact server") }
         _ = try client.prepare(reply)
+        let beacon = "[partner:location:v1] 31.123456,120.654321\n月光码头"
+        let pin = ContactChat.LocationText.parse(beacon)
+        precondition(pin?.label == "月光码头" && pin?.latitude == 31.123456)
+        precondition(ContactChat.LocationText.compose(latitude: 31.123456, longitude: 120.654321, name: "月光码头") == beacon)
+        precondition(ContactChat.LocationText.parse("[partner:location:v1] -90,180") != nil)
+        for bad in ["[partner:location:v1] 91,0", "[partner:location:v1] 0,181", "[partner:location:v1] 2E0,0",
+                    "[partner:location:v1] 0.1234567,0", "[partner:location:v1] 0,0\n", "[partner:location:v1] 0,0\nA\nB",
+                    "[partner:location:v1] 0,0\n\u{202e}A"] {
+            precondition(ContactChat.LocationText.parse(bad) == nil)
+        }
+        let long = ContactChat.LocationText.compose(latitude: 0, longitude: 0, name: String(repeating: "中", count: 90))!
+        precondition(ContactChat.LocationText.parse(long)?.label.utf8.count == 120)
+        precondition(ContactChat.QuoteText.excerpt(beacon) == "月光码头")
+        _ = try client.prepare(beacon)
         print("PASS: quote fallback, nested and long reply parsing, civil time separators, legacy text wire")
     }
 }

@@ -19,7 +19,7 @@ sources+=("$src/DiaryJournalOutbox.java")
 sources+=("$src/DiaryJournalSender.java")
 sources+=("$src/DiaryJournalInbox.java")
 sources+=("$src/DiaryJournalDelta.java")
-sources+=("$src/ContactChat.java" "$src/ContactLocationWire.java" "$src/DateFootprintSampler.java" "$src/MeetLocationFix.java")
+sources+=("$src/ChatLocation.java" "$src/ContactChat.java" "$src/ContactLocationWire.java" "$src/DateFootprintSampler.java" "$src/MeetLocationFix.java")
 for test in checks/*Test.java; do [[ "$test" == */StoreFilesystemTest.java ]] || sources+=("$test"); done
 if [[ -n "${ECJ_JAR:-}" ]]; then
   java -jar "$ECJ_JAR" -17 -proc:none -nowarn -cp "$ORG_JSON_JAR" -d "$scratch" "${sources[@]}"
