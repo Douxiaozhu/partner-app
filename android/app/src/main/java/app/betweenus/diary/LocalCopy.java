@@ -25,6 +25,18 @@ final class LocalCopy {
         JSONObject table=catalog.optJSONObject(language);
         return table==null?key:table.optString(key,key);
     }
+    static final class Message extends IllegalArgumentException {
+        final Object[] arguments;
+        Message(String key,Object... arguments){super(key);this.arguments=arguments.clone();}
+    }
+    /** Never display arbitrary exceptions (which can contain paths, payloads or implementation details). */
+    static String presentError(String language,Throwable problem,String fallback){
+        String key=problem==null?null:problem.getMessage();
+        JSONObject source=catalog.optJSONObject("zh-Hans");
+        if(key==null||source==null||!source.has(key))return text(language,fallback);
+        if(problem instanceof Message)return format(language,key,((Message)problem).arguments);
+        return text(language,key);
+    }
     static String format(String language,String key,Object...args){
         return String.format(locale(language),text(language,key),args);
     }

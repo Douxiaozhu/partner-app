@@ -25,6 +25,9 @@ protocol ObservableObject {}
     init(wrappedValue: T) { self.wrappedValue = wrappedValue }
 }
 func L(_ text: String) -> String { text }
+func LF(_ text: String, _ values: String...) -> String {
+    values.enumerated().reduce(text) { $0.replacingOccurrences(of:"{\($1.offset)}",with:$1.element) }
+}
 // The real composer is covered separately by the Darwin-only ChatComposerChecks.
 enum ContactChat {
     final class ComposerMemory {

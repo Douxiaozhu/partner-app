@@ -13,7 +13,20 @@ assert 'L("昵称与头像")' in prefs and prefs.count('L("语言与颜色")') =
 assert 'theme' not in editor and '$0.profile =' not in editor
 assert all(x in editor for x in ['$profile.first', '$profile.second', 'data.profile.firstPhoto', 'data.profile.secondPhoto', 'data.profile.start'])
 assert look.count('L("主题颜色")') == 1 and look.index('L("界面语言")') < look.index('L("主题颜色")')
-assert 'data.profile.theme = theme; data.profile.language = language' in look
+device = (app / 'Store.swift').read_text().split('final class DeviceSettings', 1)[1].split('final class DiaryWorkspace', 1)[0]
+load = look.split('private func load()', 1)[1].split('private func apply()', 1)[0]
+apply, finish = look.split('private func apply()', 1)[1].split('private func finish(', 1)
+finish = finish.split('\n}\n', 1)[0]
+assert 'theme = workspace.device.theme' in load and 'locale = workspace.device.language' in load
+assert 'guard ready, !working else { return }' in apply
+assert 'workspace.device.applyAppearance(theme:theme,language:language)' in finish
+assert look.count('workspace.device.applyAppearance(') == 1 and '.onAppear { load() }' in look
+assert 'store.edit' not in look and 'profile.theme =' not in look and 'profile.language =' not in look
+persist = device.split('func applyAppearance(', 1)[1]
+assert 'AppCopy.current=language' in persist
+assert 'defaults.set(language.rawValue,forKey:"partner.device.language")' in persist
+assert 'defaults.set(theme,forKey:"partner.device.theme")' in persist
+assert 'ThemePalette.find(theme).id' in persist
 assert look.count('previewName(dark: previewDark)') == 2
 assert look.count('action: apply') == 1
 toolbar = look.split('.toolbar {', 1)[1].split('.alert(', 1)[0]
@@ -81,4 +94,4 @@ for source in sorted(app.glob('*.swift')):
                 problems.append(f'{location}: placeholder mismatch in {locale} for {key!r}')
 if problems:
     raise AssertionError('\n'.join(problems))
-print(f'PASS: {len(keys)} literal L/LF keys exist in each of the four translation tables; interpolation is banned.')
+print(f'PASS: {len(keys)} literal L/LF keys exist in each of the five translation tables; interpolation is banned.')

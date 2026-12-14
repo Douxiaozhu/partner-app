@@ -81,6 +81,7 @@ struct ExpenseTotal: Identifiable, Equatable {
 }
 
 struct SpendingLine: Identifiable {
+    static let legacyTitleKey = "旧版记录的金额"
     let expense: Expense
     let legacy: Bool
     var id: String { "\(legacy ? "legacy" : "item"):\(expense.id.uuidString)" }
@@ -120,7 +121,7 @@ extension Snapshot {
         // Existing totals remain visible and counted exactly once in the original currency.
         values += dates.compactMap { item in
             guard let amount = item.cost else { return nil }
-            return SpendingLine(expense: Expense(id: item.id, kind: .date, title: "旧版记录的金额",
+            return SpendingLine(expense: Expense(id: item.id, kind: .date, title: SpendingLine.legacyTitleKey,
                 amount: amount, currency: item.currency, date: item.when, dateID: item.id, exchange: item.legacyExchange, fxDay: item.legacyExpenseDay), legacy: true)
         }
         return values.filter { (kind == nil || $0.expense.kind == kind) && (dateID == nil || $0.expense.dateID == dateID) }

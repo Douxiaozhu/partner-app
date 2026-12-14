@@ -274,7 +274,7 @@ public final class MainActivity extends Activity {
         if(!PlaceActions.validPoint(lat,lon))return;
         showWhenUnlocked(()->{
             if(!alive()||!started||isLocked()||disk!=origin||model==null||model.archived()||model.get("dates",date)==null){
-                toast("手帐已经变化，未共享这个点位。");return;
+                toast(t("手帐已经变化，未共享这个点位。"));return;
             }
             try{
                 commit(next->{
@@ -288,7 +288,7 @@ public final class MainActivity extends Activity {
                         if(date.equals(str(wish,"dateLink"))&&!newPlace.equals(str(wish,"place")))put(wish,"dateLink",null);
                     put(selected,"place",newPlace);next.save("dates",selected);
                 });
-                afterDurable(()->{toast("已更新这次约会的地点。");openDateByID(date);});
+                afterDurable(()->{toast(t("已更新这次约会的地点。"));openDateByID(date);});
             }catch(Exception e){error(message(e));}
         });
     }
@@ -426,11 +426,9 @@ public final class MainActivity extends Activity {
                                 FILES.execute(()->ReminderReceiver.detach(getApplicationContext(),null,false));
                                 if(disk.isMirror())selectPairedDiary(null,null);
                             }
-                            journalState=SyncPilot.explain(problem);
+                            journalState=SyncPilot.explain(appLanguage,problem);
                         }else{
-                            String value=problem.getMessage();
-                            journalState=value!=null&&value.matches("^[\\p{IsHan}，。、；：\\s]{4,100}$")
-                                ?value:"同步暂未完成，原记录和本机编辑已保留。";
+                            journalState=LocalCopy.presentError(appLanguage,problem,"同步暂未完成，原记录和本机编辑已保留。");
                         }
                     }
                     if(!busy&&!receivingMirror&&!waitingForWrite&&pages.top()==null&&sheets.isEmpty()&&privateDialogs.isEmpty()&&!previousState.equals(journalState)&&tab==0)redraw();
@@ -809,7 +807,7 @@ public final class MainActivity extends Activity {
             action(content,t("解锁手帐"),()->authenticate(false),true);attachPage(root,scroll);return;
         }
         if(bootError!=null) {
-            content.addView(label(t("无法打开手帐"),27,ink,true)); hint(content,bootError+t("。没有清除任何原有数据。"));
+            content.addView(label(t("无法打开手帐"),27,ink,true)); hint(content,tf("%1$s。没有清除任何原有数据。",bootError));
             action(content,t("重试"),this::open,true); attachPage(root,scroll); return;
         }
         if(model==null||checkingAccount){hint(content,t("正在打开手帐…"));attachPage(root,scroll);return;}
@@ -982,7 +980,7 @@ public final class MainActivity extends Activity {
                     if(source!=null)for(JSONObject row:next.order("journals","when",false)){
                         MusicLink.Song existing=MusicLink.song(row);
                         if(existing!=null&&source.same(MusicLink.track(existing.source)))
-                            throw new IllegalArgumentException(t("这首歌已经在歌单里。"));
+                            throw new IllegalArgumentException("这首歌已经在歌单里。");
                     }
                     next.save("journals",DiaryModel.object("id",DiaryModel.id(),"title",MusicLink.TITLE,
                         "body",song.body(),"when",System.currentTimeMillis(),"photos",new JSONArray()));
@@ -1368,10 +1366,7 @@ public final class MainActivity extends Activity {
     private String date(long t) { return t==0?t("未设置"):dayFmt.format(Instant.ofEpochMilli(t)); }
     private String stamp(long t) { return t==0?t("未设置"):timeFmt.format(Instant.ofEpochMilli(t)); }
     private String message(Throwable e) {
-        String value=e.getMessage();
-        if(value==null||value.trim().isEmpty()||value.matches("(?s).*(?:/data/|content://|file://).*$"))
-            return t("操作未完成，请重试。");
-        return t(value);
+        return LocalCopy.presentError(appLanguage,e,"操作未完成，请重试。");
     }
     private void toast(String text) { Toast.makeText(this,t(text),Toast.LENGTH_SHORT).show(); }
     interface Change { void run(DiaryModel draft) throws Exception; }
@@ -1379,8 +1374,8 @@ public final class MainActivity extends Activity {
     interface InDialog { void build(LinearLayout area,RouteHandle dialog); }
     private void commit(Change change) throws Exception { commit(change,()->{}); }
     private void commit(Change change,Runnable onDiskFailure) throws Exception {
-        if(model==null || model.archived()) throw new IllegalArgumentException(t("手帐已封存，只能浏览约会历史。"));
-        if(busy) throw new IllegalArgumentException(t("有一个文件任务正在处理，请稍后。"));
+        if(model==null || model.archived()) throw new IllegalArgumentException("手帐已封存，只能浏览约会历史。");
+        if(busy) throw new IllegalArgumentException("有一个文件任务正在处理，请稍后。");
         DiaryModel next=model.copy(); change.run(next);
         final DiaryStore target=disk;
         final String expected=mirrorStamp;
@@ -1408,8 +1403,8 @@ public final class MainActivity extends Activity {
             commit(change,onDiskFailure);return;
         }
         if(model==null||model.archived()||personalExpenses==null)
-            throw new IllegalArgumentException(t("无法打开本机礼物记录。"));
-        if(busy)throw new IllegalArgumentException(t("有一个文件任务正在处理，请稍后。"));
+            throw new IllegalArgumentException("无法打开本机礼物记录。");
+        if(busy)throw new IllegalArgumentException("有一个文件任务正在处理，请稍后。");
         final DiaryStore selected=disk;
         final DiaryStore local=new DiaryStore(getApplicationContext());
         waitingForWrite=true;busy=true;
@@ -1445,7 +1440,7 @@ public final class MainActivity extends Activity {
     }
     private void error(String value) {
         if(!alive())return;
-        LinearLayout area=dialogBody();hint(area,t(value));
+        LinearLayout area=dialogBody();hint(area,value);
         showSheet(t("无法完成"),area);
     }
     private void confirm(String title,String note,Runnable action) {
@@ -1724,7 +1719,7 @@ public final class MainActivity extends Activity {
     }
     private String text(EditText e) { return e.getText().toString().trim(); }
     private String required(EditText e,String title) {
-        String v=text(e); if(v.isEmpty())throw new IllegalArgumentException(tf("请填写%1$s。",t(title))); return v;
+        String v=text(e); if(v.isEmpty())throw new LocalCopy.Message("请填写%1$s。",t(title)); return v;
     }
     private Spinner select(LinearLayout area,String title,String[] choices,String initial) {
         area.addView(label(title,13,muted,true)); Spinner s=new Spinner(this);
@@ -1811,7 +1806,7 @@ public final class MainActivity extends Activity {
             int index=existing.getSelectedItemPosition()-1;
             if(index>=0 && index<choices.size()) {
                 String ref=str(choices.get(index),"id");
-                if(d.get("places",ref)==null)throw new IllegalArgumentException(t("这个地点已不存在。"));
+                if(d.get("places",ref)==null)throw new IllegalArgumentException("这个地点已不存在。");
                 return ref;
             }
             String street=text(address);
@@ -2106,8 +2101,8 @@ public final class MainActivity extends Activity {
         Spinner rating=select(ui,t("心情评分"),new String[]{"0","1","2","3","4","5"},str(current,"rating"));
         final String[] saved={""};
         form(current==null?t("记录约会"):t("编辑约会"),ui,()->{
-            if(when.value==0||when.value>System.currentTimeMillis()+60000)throw new IllegalArgumentException(t("未来约会请先记录为计划。"));
-            if(end.value<=when.value)throw new IllegalArgumentException(t("结束时间必须晚于开始时间。"));
+            if(when.value==0||when.value>System.currentTimeMillis()+60000)throw new IllegalArgumentException("未来约会请先记录为计划。");
+            if(end.value<=when.value)throw new IllegalArgumentException("结束时间必须晚于开始时间。");
             JSONObject item=cloned(current);put(item,"title",required(title,"标题"));put(item,"when",when.value);
             put(item,"dateEnd",end.value);put(item,"expenseReminder",remind.isChecked());
             put(item,"kind",choice(kind));put(item,"calendarActivity",text(activity));put(item,"story",text(story));put(item,"highlight",text(highlight));
@@ -2118,7 +2113,7 @@ public final class MainActivity extends Activity {
                     "currency",currencyCode(expenseCurrency),"amount",positiveAmount(expenseAmount),
                     "date",when.value,"category",choice(expenseKind)):null;
             commit(d->{
-                String p=place.chosen(d);if(p.isEmpty())throw new IllegalArgumentException(t("请选择或输入地点。"));
+                String p=place.chosen(d);if(p.isEmpty())throw new IllegalArgumentException("请选择或输入地点。");
                 put(item,"place",p);d.save("dates",item);
                 if(expense!=null)d.save("expensesV2",expense);
                 d.useVersion3();
@@ -2136,7 +2131,7 @@ public final class MainActivity extends Activity {
         detail(str(event,"title"),(ui,dialog)->{
             boolean archived=model.archived();
             hint(ui,dateRange(event)+" · "+model.placeLabel(str(event,"place")));
-            hint(ui,nice(str(event,"kind"),"其他")+(event.optInt("rating")>0?" · 心情 "+event.optInt("rating")+"/5":""));
+            hint(ui,nice(str(event,"kind"),"其他")+(event.optInt("rating")>0?" · "+tf("心情 %1$d/5",event.optInt("rating")):""));
             for(String key:new String[]{"calendarActivity","story","highlight"})if(!str(event,key).isEmpty())entry(ui,
                 key.equals("calendarActivity")?t("活动安排"):key.equals("story")?t("故事"):t("想记住的事"),str(event,key),null);
             if(archived)gallery(ui,array(event,"photos"));
@@ -2145,7 +2140,7 @@ public final class MainActivity extends Activity {
             boolean noExpense=event.optBoolean("noExpense");
             if(noExpense)hint(ui,t("本次无开支"));
             else showMoney(ui,model.totals(id,null));
-            if(!str(event,"cost").isEmpty()) hint(ui,t("旧版金额：")+str(event,"currency")+" "+str(event,"cost")+t("（已计入合计）"));
+            if(!str(event,"cost").isEmpty()) hint(ui,tf("旧版金额：%1$s %2$s（已计入合计）",str(event,"currency"),str(event,"cost")));
             for(JSONObject e:model.order("expensesV2","date",false)) if(id.equals(str(e,"dateID")))
                 entry(ui,str(e,"title"),nice(str(e,"category"),"其他")+" · "+moneyText(e),
                         archived?null:()->editFrom(dialog,()->expenseEditor(e,"约会",id,back)));
@@ -2162,7 +2157,7 @@ public final class MainActivity extends Activity {
             long duration=time(event,"dateEnd")>time(event,"when")?time(event,"dateEnd")-time(event,"when"):3600000L;
             action(ui,t("添加到系统日历"),()->calendar(event,duration),false);
             hint(ui,t("打开系统日历后由你确认。只预填标题、时间、地点和活动安排，不复制手帐故事与照片。"));
-            action(ui,"本机足迹采样",()->editFrom(dialog,()->launchFootprint(id)),false);
+            action(ui,t("本机足迹采样"),()->editFrom(dialog,()->launchFootprint(id)),false);
             action(ui,t("编辑约会"),()->editFrom(dialog,()->dateEditor(event)),false);
             if(back!=null)action(ui,t("返回待补开支"),()->{dialog.dismiss();back.run();},false);
             action(ui,t("删除这次约会"),()->confirm(t("删除约会？"),t("会一并删除属于这次约会的支出。"),()->{
@@ -2294,7 +2289,7 @@ public final class MainActivity extends Activity {
             for(JSONObject e:visits)entry(ui,str(e,"title"),stamp(time(e,"when")),R.drawable.tab_plans,()->dateDetail(e));
             action(ui,t("编辑地点"),()->editFrom(dialog,()->placeEditor(place)),false);
             if(PlaceActions.unlinked(model,ref))action(ui,t("删除地点"),()->confirm(t("删除地点？"),t("只有没有关联约会、计划或想去记录的地点才可删除。"),()->{
-                try{commit(d->{if(!PlaceActions.unlinked(d,ref))throw new IllegalArgumentException(t("地点仍有记录关联。"));d.remove("places",ref);});
+                try{commit(d->{if(!PlaceActions.unlinked(d,ref))throw new IllegalArgumentException("地点仍有记录关联。");d.remove("places",ref);});
                     afterDurable(dialog::dismiss);}catch(Exception e){error(message(e));}
             }),false);
             List<JSONObject> others=model.list("places"); others.removeIf(p->ref.equals(str(p,"id")));
@@ -2425,7 +2420,7 @@ public final class MainActivity extends Activity {
         action(ui,t("不限结束日期"),()->{through.localDate=null;through.refresh();},false);
         form(t("筛选日期"),ui,()->{
             if(from.localDate!=null&&through.localDate!=null&&through.localDate.isBefore(from.localDate))
-                throw new IllegalArgumentException(t("结束日期不能早于起始日期。"));
+                throw new IllegalArgumentException("结束日期不能早于起始日期。");
             planFrom=from.localDate;planThrough=through.localDate;
         },this::redraw);
     }
@@ -2499,7 +2494,7 @@ public final class MainActivity extends Activity {
                     title.getPaintFlags()&~android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
             };
             try{
-                commit(d->{JSONObject saved=d.get("todosV2",id);if(saved==null)throw new IllegalArgumentException(t("找不到这项待办。"));
+                commit(d->{JSONObject saved=d.get("todosV2",id);if(saved==null)throw new IllegalArgumentException("找不到这项待办。");
                     put(saved,"done",newValue);},()->runOnUiThread(reset));
                 haptic(check,true);
                 title.animate().alpha(0.65f).setDuration(140).withEndAction(()->{
@@ -2526,7 +2521,7 @@ public final class MainActivity extends Activity {
         final int[] added={0};
         form(batch?t("批量安排约会"):current==null?t("新约会计划"):t("编辑计划"),ui,()->{
             String label=required(title,"标题");
-            if(when.value<=0)throw new IllegalArgumentException(t("请先保存日期与时间。"));
+            if(when.value<=0)throw new IllegalArgumentException("请先保存日期与时间。");
             JSONObject item=cloned(current);put(item,"title",label);put(item,"when",when.value);
             put(item,"durationMinutes",Integer.parseInt(choice(duration)));
             put(item,"calendarActivity",text(activity));put(item,"details",text(note));
@@ -2541,7 +2536,7 @@ public final class MainActivity extends Activity {
                     JSONObject next=new JSONObject(item.toString());put(next,"id",id());put(next,"when",moment);
                     d.save("plans",next);existing.add(next);added[0]++;
                 }
-                if(added[0]==0)throw new IllegalArgumentException(t("这些计划已经存在，没有新增。"));
+                if(added[0]==0)throw new IllegalArgumentException("这些计划已经存在，没有新增。");
             });
         },()->{if(batch)toast(tf("已安排 %d 次约会。",added[0]));afterSaved.run();});
     }
@@ -2576,7 +2571,7 @@ public final class MainActivity extends Activity {
         EditText note=field(ui,t("想去的理由或备注"),str(current,"note"),true);
         form(current==null?t("想去的新地点"):t("编辑想去地点"),ui,()->{
             JSONObject item=cloned(current);put(item,"priority",choice(priority));put(item,"note",text(note));
-            commit(d->{String p=place.chosen(d);if(p.isEmpty())throw new IllegalArgumentException(t("请填地点。"));
+            commit(d->{String p=place.chosen(d);if(p.isEmpty())throw new IllegalArgumentException("请填地点。");
                 if(!p.equals(str(item,"place")))item.remove("dateLink");put(item,"place",p);d.save("wishes",item);});
         });
     }
@@ -2636,7 +2631,7 @@ public final class MainActivity extends Activity {
                                 for(int j=0;j<items.length();j++)if(key.equals(str(items.optJSONObject(j),"id"))){
                                     put(items.optJSONObject(j),"done",checked);return;
                                 }
-                                throw new IllegalArgumentException(t("找不到这项子任务。"));
+                                throw new IllegalArgumentException("找不到这项子任务。");
                             },()->runOnUiThread(reset));
                             haptic(check,true);
                             afterDurable(()->{
@@ -2651,7 +2646,7 @@ public final class MainActivity extends Activity {
             action(ui,complete?t("改为未完成"):t("标记完成"),()->{
                 try{
                     commit(d->{JSONObject goal=d.get("goals",ref);
-                        if(goal==null)throw new IllegalArgumentException(t("找不到这项愿望。"));
+                        if(goal==null)throw new IllegalArgumentException("找不到这项愿望。");
                         put(goal,"state",complete?"未完成":"已完成");
                         put(goal,"completedAt",complete?null:System.currentTimeMillis());
                     });
@@ -2672,7 +2667,7 @@ public final class MainActivity extends Activity {
         ui.addView(notify,-1,dp(48));action(ui,t("清除提醒时间"),()->{due.value=0;due.refresh();notify.setChecked(false);},false);
         hint(ui,t("通知只显示通用提示。安卓省电策略可能延迟提醒。"));
         form(t("待办提醒"),ui,()->{
-            if(notify.isChecked()&&due.value<=System.currentTimeMillis())throw new IllegalArgumentException(t("本机提醒需要设置未来时间。"));
+            if(notify.isChecked()&&due.value<=System.currentTimeMillis())throw new IllegalArgumentException("本机提醒需要设置未来时间。");
             JSONObject x=cloned(current);put(x,"title",required(title,"要做的事"));put(x,"note",text(note));
             put(x,"due",due.value==0?null:due.value);put(x,"notify",notify.isChecked());
             if(!x.has("created"))put(x,"created",System.currentTimeMillis());
@@ -2787,8 +2782,8 @@ public final class MainActivity extends Activity {
         form(capsule?t("时光胶囊"):t("恋爱日记"),ui,()->{
             JSONObject item=cloned(current);put(item,"title",required(title,"标题"));put(item,"body",required(note,"正文"));
             if(when.value==0||Instant.ofEpochMilli(when.value).atZone(zone).toLocalDate().isAfter(LocalDate.now(zone)))
-                throw new IllegalArgumentException(t("记录日期不能晚于今天。"));
-            if(unlock!=null&&unlock.value<=System.currentTimeMillis())throw new IllegalArgumentException(t("请选择未来的开启时间。"));
+                throw new IllegalArgumentException("记录日期不能晚于今天。");
+            if(unlock!=null&&unlock.value<=System.currentTimeMillis())throw new IllegalArgumentException("请选择未来的开启时间。");
             put(item,"when",when.value);
             if(unlock!=null)put(item,"unlock",unlock.value);
             saved[0]=str(item,"id");
@@ -3010,7 +3005,7 @@ public final class MainActivity extends Activity {
         section(content,t("个性化"));
         LinearLayout summary=card(content,paper);
         summary.addView(label(t("首页显示"),16,ink,true));
-        hint(summary,t("目前显示 ")+visibleSummary().size()+t(" 张摘要卡片。"));
+        hint(summary,tf("目前显示 %1$d 张摘要卡片。",visibleSummary().size()));
         summary.addView(summaryPill(t("编辑摘要"),true,this::editHomeSummary),new LinearLayout.LayoutParams(-2,-2));
         entry(content,t("语言与颜色"),languageTitle()+" · "+t(diaryColor.title),R.drawable.ic_settings,this::languageAndColor);
         entry(content,t("主币与汇率"),reportingCurrency(),R.drawable.ic_wallet,this::moneyPreferences);
@@ -3037,11 +3032,11 @@ public final class MainActivity extends Activity {
                 usage.setText(tf("照片占用 %1$s",android.text.format.Formatter.formatShortFileSize(this,bytes)));});
         });
         backupPrompt(content,System.currentTimeMillis());
-        entry(content,t("导出本地备份"),model.usedMedia().size()+t(" 张照片 · 保存到你选择的文件位置"),this::exportPicker);
+        entry(content,t("导出本地备份"),tf("%1$d 张照片 · 保存到你选择的文件位置",model.usedMedia().size()),this::exportPicker);
         entry(content,t("从备份恢复"),t("支持 Android v1–v3 与 iPhone v1–v5"),this::importPicker);
         hint(content,t("可选择导出普通备份或口令加密备份。只想留在本机时，请选择设备文件夹。"));
         entry(content,t("备份提醒"),backupPrefs().getBoolean("enabled",true)
-            ? t("每 ")+backupInterval()+t(" 天提醒一次") : t("已关闭"),this::editBackupNudge);
+            ? tf("每 %1$d 天提醒一次",backupInterval()) : t("已关闭"),this::editBackupNudge);
         entry(content,t("清除本地数据"),t("可按类别清除，操作前会再次确认"),this::clearOptions);
         section(content,t("封存手帐"));
         entry(content,t("封存手帐"),t("只保留历史浏览，不再记录。需确认两次。"),this::confirmArchive);
@@ -3049,7 +3044,7 @@ public final class MainActivity extends Activity {
     private void openPartnerLink(String path){
         if(!"/privacy".equals(path)&&!"/support".equals(path))return;
         try{ startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(SharedCipher.HOST+path))); }
-        catch(android.content.ActivityNotFoundException unavailable){ toast("没有可用的浏览器。"); }
+        catch(android.content.ActivityNotFoundException unavailable){ toast(t("没有可用的浏览器。")); }
     }
     private void openSystemSetting(Intent target) {
         try { startActivity(target); }
@@ -3078,7 +3073,7 @@ public final class MainActivity extends Activity {
     private void diagnosticRow(LinearLayout ui,String name,String value,Runnable fix) {
         LinearLayout tile=card(ui,paper);
         tile.addView(label(t(name),16,ink,true));hint(tile,t(value));
-        if(fix!=null)action(tile,t("去设置 · ")+name,fix,false);
+        if(fix!=null)action(tile,tf("去设置 · %1$s",t(name)),fix,false);
     }
 
     private void reminderDiagnostics() {
@@ -3126,7 +3121,7 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmArchive(){
-        if(disk.isMirror()){toast("封存仅适用于私人手帐。");return;}
+        if(disk.isMirror()){toast(t("封存仅适用于私人手帐。"));return;}
         detail(t("封存手帐"),(ui,dialog)->{
             hint(ui,t("封存后，只能浏览旧约会、照片和开支，不能新增、修改或删除。提醒也会停止。原有数据不会删除。"));
             section(ui,t("建议先留一份备份"));
@@ -3195,7 +3190,7 @@ public final class MainActivity extends Activity {
     }
 
     private void clearOptions(){
-        if(disk.isMirror()){toast("不能在共同手帐中批量清除记录。");return;}
+        if(disk.isMirror()){toast(t("不能在共同手帐中批量清除记录。"));return;}
         detail(t("清除本地数据"),(ui,route)->{
             hint(ui,t("此操作只影响当前 App，不会改动系统日历、旧版或你导出的备份。"));
             clearAction(ui,route,t("只清除约会"),"dates");
@@ -3226,7 +3221,7 @@ public final class MainActivity extends Activity {
         action(ui,t("清除开始日"),()->{start.localDate=null;start.refresh();},false);
         OnSave save=()->{
             ZoneId live=ZoneId.systemDefault();LocalDate value=start.localDate;
-            if(value!=null&&value.isAfter(LocalDate.now(live)))throw new IllegalArgumentException(t("恋爱开始日不能在未来。"));
+            if(value!=null&&value.isAfter(LocalDate.now(live)))throw new IllegalArgumentException("恋爱开始日不能在未来。");
             commit(x->{put(x.profile(),"first",text(a));put(x.profile(),"second",text(b));x.setRelationshipStart(value,live);});
         };
         final android.app.Dialog[] shown={null};
@@ -3293,7 +3288,7 @@ public final class MainActivity extends Activity {
         dialog[0]=form(t("纪念日"),ui,()->{
             LocalDate chosen=Instant.ofEpochMilli(when.value).atZone(ZoneId.systemDefault()).toLocalDate();
             if(notify.isChecked()&&!yearly.isChecked()&&chosen.atTime(9,0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()<=System.currentTimeMillis())
-                throw new IllegalArgumentException(t("一次性提醒需要选择尚未到上午 9 点的日期。"));
+                throw new IllegalArgumentException("一次性提醒需要选择尚未到上午 9 点的日期。");
             JSONObject e=cloned(current);put(e,"title",required(title,"纪念日名称"));put(e,"date",when.value);
             put(e,"localDate",chosen.toString());put(e,"yearly",yearly.isChecked());put(e,"notify",notify.isChecked());
             commit(d->d.save("special",e));
@@ -3337,13 +3332,13 @@ public final class MainActivity extends Activity {
     }
     private List<DiaryExchangeRates.Line> rateLines(String kind){return DiaryExchangeRates.lines(expensesFor(kind),kind,ZoneId.systemDefault());}
     private void updateLedgerRates(Runnable refreshed,boolean manual){
-        if(refreshingRates){if(manual)toast("正在获取历史汇率…");return;}
+        if(refreshingRates){if(manual)toast(t("正在获取历史汇率…"));return;}
         final String base=reportingCurrency();
         List<DiaryExchangeRates.Line> all=new ArrayList<>(rateLines("约会"));all.addAll(rateLines("送礼"));
         List<DiaryExchangeRates.Line> pending=DiaryExchangeRates.pending(all,base,this::cachedRate,LocalDate.now());
-        if(pending.isEmpty()){if(manual)toast("没有需要补充的汇率。");return;}
+        if(pending.isEmpty()){if(manual)toast(t("没有需要补充的汇率。"));return;}
         refreshingRates=true;
-        if(manual)toast("正在获取历史汇率…");
+        if(manual)toast(t("正在获取历史汇率…"));
         rateNetwork.execute(()->{
             int tried=0,done=0;long expires=SystemClock.elapsedRealtime()+40_000;
             for(DiaryExchangeRates.Line row:pending){
@@ -3357,7 +3352,7 @@ public final class MainActivity extends Activity {
                 refreshingRates=false;
                 if(!alive()||isLocked()||!base.equals(reportingCurrency()))return;
                 refreshed.run();
-                if(manual)toast(completed==0?"暂未取得历史汇率，原币金额已保留。":remaining>0?"已更新可用汇率，部分暂不可用。":"历史汇率已更新。");
+                if(manual)toast(t(completed==0?"暂未取得历史汇率，原币金额已保留。":remaining>0?"已更新可用汇率，部分暂不可用。":"历史汇率已更新。"));
             });
         });
     }
@@ -3381,7 +3376,7 @@ public final class MainActivity extends Activity {
     private void ledger() {
         detail(t("约会与礼物支出"),(ui,dialog)->{
             int pending=model.pendingDateExpenses(System.currentTimeMillis()).size();
-            entry(ui,t("待补开支"),pending>0?pending+t(" 场约会还没记开支"):t("没有待补的开支"),()->pendingExpenses(30));
+            entry(ui,t("待补开支"),pending>0?tf("%1$d 场约会还没记开支",pending):t("没有待补的开支"),()->pendingExpenses(30));
             action(ui,t("＋ 记录礼物支出"),()->editFrom(dialog,()->expenseEditor(null,"送礼","")),true);
             Map<String,LinearLayout> boxes=new java.util.LinkedHashMap<>();
             List<Runnable> detailUpdates=new ArrayList<>();
@@ -3393,11 +3388,11 @@ public final class MainActivity extends Activity {
             action(ui,t("获取历史汇率"),()->updateLedgerRates(refreshed,true),false);
             for(String kind:new String[]{"约会","送礼"}){
                 DiaryModel book=expensesFor(kind);
-                section(ui,kind+t("支出"));showMoney(ui,book.totals(null,kind));
+                section(ui,t("送礼".equals(kind)?"礼物支出":"约会支出"));showMoney(ui,book.totals(null,kind));
                 LinearLayout estimate=column();ui.addView(estimate,-1,-2);boxes.put(kind,estimate);exchangeSummary(estimate,kind);
                 for(JSONObject e:book.order("expensesV2","date",false))if(kind.equals(str(e,"kind"))){
                     String p=model.placeLabel(str(model.get("dates",str(e,"dateID")),"place"));
-                    String tail=(p.isEmpty()?"":" · "+p)+(array(e,"photos").length()>0?" · "+array(e,"photos").length()+t(" 张照片"):"");
+                    String tail=(p.isEmpty()?"":" · "+p)+(array(e,"photos").length()>0?" · "+tf("%1$d 张照片",array(e,"photos").length()):"");
                     TextView subtitle=entry(ui,str(e,"title"),moneyText(e)+exchangeDetail(e)+tail,R.drawable.ic_journal,
                         ()->editFrom(dialog,()->expenseEditor(e,kind,str(e,"dateID"))));
                     if(subtitle!=null)detailUpdates.add(()->subtitle.setText(moneyText(e)+exchangeDetail(e)+tail));
@@ -3410,7 +3405,7 @@ public final class MainActivity extends Activity {
         detail(t("待补开支"),(ui,dialog)->{
             List<JSONObject> items=model.pendingDateExpenses(System.currentTimeMillis());
             if(items.isEmpty()){hint(ui,t("已结束的约会都记过开支，或已标为无开支。"));return;}
-            hint(ui,items.size()+t(" 场约会 · 点开可补开支，也可标为「本次无开支」。"));
+            hint(ui,tf("%1$d 场约会 · 点开可补开支，也可标为「本次无开支」。",items.size()));
             for(int i=0;i<Math.min(items.size(),limit);i++) {
                 JSONObject date=items.get(i);
                 String place=model.placeLabel(str(date,"place"));
@@ -3435,7 +3430,7 @@ public final class MainActivity extends Activity {
     }
     private String currencyCode(EditText code) {
         String value=text(code).toUpperCase(Locale.ROOT);
-        if(!value.matches("[A-Z]{3}"))throw new IllegalArgumentException(t("请输入三位币种代码，例如 CNY。"));
+        if(!value.matches("[A-Z]{3}"))throw new IllegalArgumentException("请输入三位币种代码，例如 CNY。");
         return value;
     }
     private String positiveAmount(EditText field){return PartnerOverview.amount(text(field));}
@@ -3453,7 +3448,7 @@ public final class MainActivity extends Activity {
         Spinner cat=gift?null:select(ui,t("类别"),EXPENSE_CATEGORIES,str(old,"category"));
         java.util.concurrent.Callable<JSONObject> makeDraft=()->{
             DiaryModel book=expensesFor(kind);
-            if(old!=null && book.get("expensesV2",key)==null)throw new IllegalArgumentException(t("这笔支出已删除。"));
+            if(old!=null && book.get("expensesV2",key)==null)throw new IllegalArgumentException("这笔支出已删除。");
             JSONObject e=cloned(book.get("expensesV2",key));
             put(e,"id",key);put(e,"kind",kind);put(e,"title",required(title,gift?"礼物名称":"项目"));
             put(e,"amount",positiveAmount(amount));put(e,"currency",currencyCode(code));put(e,"date",when.value);put(e,"note",text(note));
@@ -3495,7 +3490,7 @@ public final class MainActivity extends Activity {
             }); }
             catch(Exception e){error(message(e));}
         }),false);
-        shown[0]=form(kind+t("支出"),ui,save,()->{if(!gift)openDateByID(dateID,back);});
+        shown[0]=form(t(gift?"礼物支出":"约会支出"),ui,save,()->{if(!gift)openDateByID(dateID,back);});
     }
     private void saveGiftAndContinue(Dialog shown,OnSave save,String record,boolean camera) {
         try {
@@ -3596,7 +3591,7 @@ public final class MainActivity extends Activity {
     private void appLockSettings(){
         detail(t("应用锁"),(ui,d)->{
             hint(ui,t("用设备指纹、面容或锁屏密码保护打开手帐的入口。手帐文件不会因此另行加密；要加密导出的文件，请选择口令备份。"));
-            entry(ui,t("离开后多久重新上锁"),t("当前：")+lockGraceTitle(lockGraceSeconds()),this::chooseLockGrace);
+            entry(ui,t("离开后多久重新上锁"),tf("当前：%1$s",lockGraceTitle(lockGraceSeconds())),this::chooseLockGrace);
             hint(ui,t("从伴侣打开相机、相册或文件选择器后，2 分钟内返回通常无需再次验证。应用重启后始终需要验证。"));
             if(lockEnabled())action(ui,t("验证身份后关闭"),()->{d.dismiss();authenticate(true);},false);
             else action(ui,t("验证身份后开启"),()->{d.dismiss();authenticate(true);},true);
@@ -3789,7 +3784,7 @@ public final class MainActivity extends Activity {
                 byte[] jpeg;
                 if(file!=null&&GiftCaptureProvider.hasBytes(this,file))jpeg=DiaryStore.picture(this,file);
                 else if(small!=null)jpeg=DiaryStore.encodeJpeg(small);
-                else throw new IllegalArgumentException(t("相机没有返回照片。"));
+                else throw new IllegalArgumentException("相机没有返回照片。");
                 keys.add(source.savePhoto(jpeg));
             }catch(Exception ignored){}finally{GiftCaptureProvider.forget(this,file);}
             runOnUiThread(()->savePhotos(group,record,source,keys,0));
@@ -3802,7 +3797,7 @@ public final class MainActivity extends Activity {
         try{
             commitExpense("expensesV2".equals(group)?"送礼":"",d->{
                 if("profile".equals(group)){
-                    if(keys.size()!=1||!("firstPhoto".equals(record)||"secondPhoto".equals(record)))throw new IllegalArgumentException(t("照片编号无效。"));
+                    if(keys.size()!=1||!("firstPhoto".equals(record)||"secondPhoto".equals(record)))throw new IllegalArgumentException("照片编号无效。");
                     put(d.media,keys.get(0),keys.get(0));put(d.profile(),record,keys.get(0));
                 }else d.addPhotos(group,record,keys);
             },()->{
@@ -4018,12 +4013,12 @@ public final class MainActivity extends Activity {
         EditText days=field(ui,t("距上次成功导出多少天提示（1–365）"),Integer.toString(backupInterval()),false);
         days.setInputType(InputType.TYPE_CLASS_NUMBER);
         long last=prefs.getLong("lastBackupAt",0);
-        hint(ui,last>0?t("上次成功导出：")+date(last):t("当前版本尚未记录成功导出。"));
+        hint(ui,last>0?tf("上次成功导出：%1$s",date(last)):t("当前版本尚未记录成功导出。"));
         hint(ui,t("只在首页和设置内显示，不自动备份，也不发送系统通知。"));
         form(t("备份提醒"),ui,()->{
             String raw=text(days);
             if(!raw.matches("[0-9]{1,3}")||Integer.parseInt(raw)<1||Integer.parseInt(raw)>365)
-                throw new IllegalArgumentException(t("请输入 1–365 天。"));
+                throw new IllegalArgumentException("请输入 1–365 天。");
             prefs.edit().putBoolean("enabled",enabled.isChecked()).putInt("days",Integer.parseInt(raw)).apply();
             redraw();
         });
@@ -4069,7 +4064,7 @@ public final class MainActivity extends Activity {
         try{launchPrivateExternal(i,EXPORT);}catch(Exception e){clearExportPassword();error(t("没有可用的文件保存位置。"));}
     }
     private void importPicker(){
-        if(disk.isMirror()){toast("请在私人手帐中恢复备份。");return;}
+        if(disk.isMirror()){toast(t("请在私人手帐中恢复备份。"));return;}
         if(model.archived()){error(t("手帐已封存，不能替换历史记录。"));return;}
         if(busy){toast(t("正在处理文件。"));return;}
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -4176,7 +4171,7 @@ public final class MainActivity extends Activity {
             FILES.execute(()->{
                 try{
                     try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
-                        if(out==null)throw new IllegalArgumentException(t("无法写入文件。"));
+                        if(out==null)throw new IllegalArgumentException("无法写入文件。");
                         // Read from the durable store so a configuration recreation cannot export a stale draft.
                         disk.writeBackup(disk.load(),out,password,this::backupProgress);
                     }

@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[1]
 main=root/'app/src/main'
 src=main/'java/app/betweenus/diary'
 strings=json.loads((main/'res/raw/partner_copy.json').read_text())
-assert set(strings)=={'en','ja','ko','zh-Hant'}
+assert set(strings)=={'zh-Hans','zh-Hant','en','ja','ko'}
 keys=set()
 for f in ('AccountActivity','AccountPassword','AccountDetails','Enrollment','AccountAvatar','MainActivity'):
     text=(src/(f+'.java')).read_text()
@@ -21,4 +21,4 @@ for locale,table in strings.items():
 assert 'FLAG_SECURE' in (src/'AccountActivity.java').read_text()
 assert 'usesCleartextTraffic="false"' in (main/'AndroidManifest.xml').read_text()
 assert 'android:exported="false"' in (main/'AndroidManifest.xml').read_text().split('diary.AccountActivity"',1)[1].split('/>',1)[0]
-print('PASS:',len(keys),'account and home keys in four alternate languages, placeholders and activity flags.')
+print('PASS:',len(keys),'account and home keys in all five supported locales, placeholders and activity flags.')

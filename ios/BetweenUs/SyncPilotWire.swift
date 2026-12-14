@@ -20,45 +20,45 @@ enum SyncPilotWire {
         }
         var errorDescription: String? {
             switch code {
-            case "endpoint": "请输入此版支持的同步专用 HTTPS 地址（不带路径）。"
-            case "key": "请输入完整的 64 位口令或密钥。"
-            case "date": "请输入有效的日期（yyyy-MM-dd）。"
-            case "invalid_credentials": "登录信息不正确，请重新核对。"
-            case "invalid_password": "密码至少需要 6 个字符，且不能超过 256 字节。"
-            case "password_mismatch": "两次输入的密码不一致。"
-            case "password_not_configured": "账号尚未设置密码。请用备用密钥登录后设置。"
-            case "password_changed": "密码已在其他设备更新，请重试。"
-            case "password_auth_failed", "invalid_proof", "bad_password": "伴侣 ID 或密码不正确。"
-            case "already_bound": "这个账号已绑定，返回共同空间刷新状态即可。"
-            case "not_pending": "没有待使用的绑定码。"
-            case "invalid_pairing_text": "请复制以 partner3. 开头的完整绑定码，不要填写账号恢复密钥。"
-            case "space_changed": "绑定已变化，请刷新绑定状态后再试。"
-            case "consent_required": "两边都确认启用同步后，才能读取共同手帐。"
-            case "pair_required": "请先和另一半绑定。"
-            case "edit_conflict": "对方刚修改过同一条记录，没有覆盖对方的内容。"
-            case "invalid_invite_or_already_bound": "绑定码已使用、已过期，或账号已经加入空间。"
-            case "space_limit": "共同空间已达当前记录上限。"
-            case "slow_down": "操作太频繁，请稍后再试。"
-            case "bad_login": "账号或登录密钥不正确。"
-            case "invalid_registration": "注册口令与账号不匹配。"
-            case "already_registered": "该账号已注册，请用原来的登录密钥。"
-            case "login_required": "登录已失效，请重新登录。"
-            case "account_number_taken": "这个伴侣 ID 已被使用，请换一个。"
-            case "account_number_locked": "伴侣 ID 创建后不能更改。"
-            case "invalid_account_number": "伴侣 ID 需为 6–12 位数字，且不以 0 开头。"
-            case "invalid_display_name": "请填写 1–32 个字符的用户名，不含控制字符。"
-            case "invalid_avatar": "头像格式不正确或图片过大，请重新选择。"
-            case "invalid_profile": "请检查用户名、账号 ID 和头像。"
-            case "account_setup_required": "账号服务暂不可用，你的本地记录没有更改。"
-            case "invalid_invite": "邀请码不正确、已过期或已使用。"
-            case "already_paired": "已绑定，请刷新。"
-            case "not_paired": "请先完成绑定。"
-            case "record_conflict": "对方已改过这条记录。本次没有覆盖对方；可以放弃待发送改动后刷新。"
-            case "pilot_full": "试点已达记录上限。"
-            case "unexpected_response": diagnostic.map { "服务器没有返回预期的试点响应。\n" + $0 }
-                ?? "服务器没有返回预期的试点响应（HTTP \(status)）。"
-            case "setup_required": "同步服务尚未完成配置。"
-            default: "同步服务未接受操作（HTTP \(status)）。"
+            case "endpoint": L("请输入此版支持的同步专用 HTTPS 地址（不带路径）。")
+            case "key": L("请输入完整的 64 位口令或密钥。")
+            case "date": L("请输入有效的日期（yyyy-MM-dd）。")
+            case "invalid_credentials": L("登录信息不正确，请重新核对。")
+            case "invalid_password": L("密码至少需要 6 个字符，且不能超过 256 字节。")
+            case "password_mismatch": L("两次输入的密码不一致。")
+            case "password_not_configured": L("账号尚未设置密码。请用备用密钥登录后设置。")
+            case "password_changed": L("密码已在其他设备更新，请重试。")
+            case "password_auth_failed", "invalid_proof", "bad_password": L("伴侣 ID 或密码不正确。")
+            case "already_bound": L("此账号已经绑定，请刷新绑定状态。")
+            case "not_pending": L("没有待使用的绑定码。")
+            case "invalid_pairing_text": L("请复制以 partner3. 开头的完整绑定码，不要填写账号恢复密钥。")
+            case "space_changed": L("绑定已变化，请刷新绑定状态后再试。")
+            case "consent_required": L("两边都确认启用同步后，才能读取共同手帐。")
+            case "pair_required": L("请先和另一半绑定。")
+            case "edit_conflict": L("对方刚修改过同一条记录，没有覆盖对方的内容。")
+            case "invalid_invite_or_already_bound": L("绑定码已使用、已过期，或账号已经绑定。")
+            case "space_limit": L("共同手帐已达当前记录上限。")
+            case "slow_down": L("操作太频繁，请稍后再试。")
+            case "bad_login": L("账号或登录密钥不正确。")
+            case "invalid_registration": L("注册口令与账号不匹配。")
+            case "already_registered": L("该账号已注册，请用原来的登录密钥。")
+            case "login_required": L("登录已失效，请重新登录。")
+            case "account_number_taken": L("这个伴侣 ID 已被使用，请换一个。")
+            case "account_number_locked": L("伴侣 ID 创建后不能更改。")
+            case "invalid_account_number": L("伴侣 ID 需为 6–12 位数字，且不以 0 开头。")
+            case "invalid_display_name": L("请填写 1–32 个字符的用户名，不含控制字符。")
+            case "invalid_avatar": L("头像格式不正确或图片过大，请重新选择。")
+            case "invalid_profile": L("请检查用户名、账号 ID 和头像。")
+            case "account_setup_required": L("账号服务暂不可用，你的本地记录没有更改。")
+            case "invalid_invite": L("邀请码不正确、已过期或已使用。")
+            case "already_paired": L("已绑定，请刷新。")
+            case "not_paired": L("请先完成绑定。")
+            case "record_conflict": L("对方已改过这条记录。本次没有覆盖对方；可以放弃待发送改动后刷新。")
+            case "pilot_full": L("测试同步已达记录上限。")
+            case "unexpected_response": diagnostic.map { LF("服务器返回了无法识别的响应。\n{0}",$0) }
+                ?? LF("服务器返回了无法识别的响应（HTTP {0}）。",String(status))
+            case "setup_required": L("同步服务尚未完成配置。")
+            default: LF("同步服务未接受操作（HTTP {0}）。",String(status))
             }
         }
     }
@@ -234,11 +234,11 @@ enum SyncPilotWire {
         if cfType == nil, let body, body.utf8.count <= 8_192,
            body.range(of: #"(?i)\berror(?:\s+code)?\s*[:#]?\s*1010\b"#, options: .regularExpression) != nil { cfType = "1010" }
         let source: String
-        if mitigated?.lowercased() == "challenge" { source = "Cloudflare 验证页" }
-        else if let cfType { source = "Cloudflare 错误 " + cfType }
-        else { source = validRay != nil ? "经过 Cloudflare，拦截来源未确认" : "未识别拦截来源" }
+        if mitigated?.lowercased() == "challenge" { source = L("Cloudflare 验证页") }
+        else if let cfType { source = LF("Cloudflare 错误 {0}",cfType) }
+        else { source = validRay != nil ? L("经过 Cloudflare，拦截来源未确认") : L("未识别拦截来源") }
         let mime = contentType?.lowercased()
-        let format = mime == nil ? "未知" : mime?.contains("json") == true ? "JSON" : mime?.contains("html") == true ? "HTML" : "其他"
+        let format = mime == nil ? L("未知") : mime?.contains("json") == true ? "JSON" : mime?.contains("html") == true ? "HTML" : L("其他")
         var result = ["HTTP \(status)", source, format]
         if cfType != nil, let origin, origin.range(of: #"\A[A-Za-z0-9_.-]{1,36}\z"#, options: .regularExpression) != nil { result.append(origin) }
         if let validRay { result.append("Ray " + validRay) }

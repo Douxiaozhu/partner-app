@@ -6,7 +6,7 @@ enum SharedCipher {
     static let host = "https://partner-sync.shidoudou.ccwu.cc"
     struct Failure: LocalizedError {
         let reason: String
-        var errorDescription: String? { reason }
+        var errorDescription: String? { L(reason) }
     }
     static func newKey() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
@@ -33,7 +33,7 @@ enum SharedCipher {
         value.range(of: #"\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z"#, options: .regularExpression) != nil
     }
     static func bundle(space: String, invite: String, spaceKey: String) throws -> String {
-        guard isID(space) else { throw Failure(reason: "共同空间编号无效。") }
+        guard isID(space) else { throw Failure(reason: "绑定编号无效。") }
         return "partner3." + space + "." + (try normalizedKey(invite)) + "." + (try normalizedKey(spaceKey))
     }
     static func splitBundle(_ raw: String) throws -> (space: String, invite: String, spaceKey: String) {

@@ -32,7 +32,7 @@ PY
 src=app/src/main/java/app/betweenus/diary
 stubs=()
 while IFS= read -r f; do stubs+=("$f"); done < <(find "$scratch/src" -name '*.java')
-sources=("${stubs[@]}" "$src/DiaryModel.java" "$src/DiaryBackup.java" "$src/BackupCipher.java" "$src/DiaryStore.java" "$src/PhotoSizing.java" "$src/SharedCipher.java" "$src/ReminderAuthority.java" "$src/AccountLocalCleanup.java" "$src/ContactChat.java" "$src/ChatLocation.java" checks/StoreFilesystemTest.java)
+sources=("${stubs[@]}" "$src/DiaryModel.java" "$src/DiaryBackup.java" "$src/BackupCipher.java" "$src/DiaryStore.java" "$src/PhotoSizing.java" "$src/LocalCopy.java" "$src/SharedCipher.java" "$src/ReminderAuthority.java" "$src/AccountLocalCleanup.java" "$src/ContactChat.java" "$src/ChatLocation.java" checks/StoreFilesystemTest.java)
 if [[ -n "${ECJ_JAR:-}" ]]; then
   java -jar "$ECJ_JAR" -17 -proc:none -nowarn -cp "$ORG_JSON_JAR" -d "$scratch/classes" "${sources[@]}"
 else

@@ -196,7 +196,7 @@ struct ExpenseRow: View {
                 Image(systemName: expense.kind.icon).foregroundStyle(.tint).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(expense.title).font(.body.weight(.medium))
+                Text(legacy ? L(SpendingLine.legacyTitleKey) : expense.title).font(.body.weight(.medium))
                 Text("\(expense.date.diaryDay) · \(legacy ? L("旧版约会") : L(expense.category))")
                     .font(.caption).foregroundStyle(.secondary)
                 if let quote=expense.exchange,quote.from==expense.currency,quote.to==workspace.original.snapshot.profile.reportingCurrency {

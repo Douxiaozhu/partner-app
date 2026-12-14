@@ -298,7 +298,7 @@ final class DiaryModel {
         JSONArray photos=array(owner,"photos");
         int max="expensesV2".equals(section)?12:32;
         if(photos.length()+images.size()>max)
-            throw new IllegalArgumentException("单条记录最多 "+max+" 张照片。");
+            throw new LocalCopy.Message("单条记录最多 %1$d 张照片。",max);
         Set<String> unique=new HashSet<>();
         for(int i=0;i<photos.length();i++)unique.add(photos.optString(i));
         for(String image:images) {
@@ -535,7 +535,7 @@ final class DiaryModel {
         for (String section : SECTIONS) {
             JSONArray a = diary.optJSONArray(section);
             if (a == null || a.length()>30000 || list(section).size()!=a.length())
-                throw new IllegalArgumentException("记录格式无效：" + section);
+                throw new IllegalArgumentException("手帐记录格式无效。");
             Set<String> ids = new HashSet<>();
             for (JSONObject e:list(section)) if (str(e,"id").isEmpty() || !ids.add(str(e,"id")))
                 throw new IllegalArgumentException("备份有无效或重复的记录编号。");

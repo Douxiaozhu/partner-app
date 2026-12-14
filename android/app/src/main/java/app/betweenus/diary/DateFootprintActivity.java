@@ -121,7 +121,7 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
             DateFootprintSampler.Point p=points.get(i);
             if(p.measured>4_102_444_800_000L)continue;
             String label=time.format(Instant.ofEpochMilli(p.measured));
-            Button row=PartnerContactActivity.button(rows,label+" · "+tr(p.accuracy>100?"大致位置":"位置样本"),
+            Button row=PartnerContactActivity.button(rows,format("%1$s · %2$s",label,tr(p.accuracy>100?"大致位置":"位置样本")),
                 ()->pick(p,label));
             row.setEnabled(!recording&&!saveInFlight);
         }
@@ -207,7 +207,7 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
         name.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});name.setHint(tr("地点名称"));
         AlertDialog d=privateDialog().setTitle(tr("用这个点位更新约会地点？"))
-            .setMessage(tr("选中的 ")+time+tr(" 点位将成为这次约会的地点。绑定后，名称及此选中坐标会同步给另一半；其他采样仍留在本机。"))
+            .setMessage(format("选中的 %1$s 点位将成为这次约会的地点。绑定后，名称及此选中坐标会同步给另一半；其他采样仍留在本机。",time))
             .setView(name).setPositiveButton(tr("确认更新"),null).setNegativeButton(tr("取消"),null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!visible||recording||saveInFlight)return;

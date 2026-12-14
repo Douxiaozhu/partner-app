@@ -127,7 +127,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             }catch(Exception e){
                 boolean expired=e instanceof SyncPilot.Problem&&"login_required".equals(((SyncPilot.Problem)e).code);
                 if(expired)try{vault.put("last_session",null);}catch(Exception ignored){}
-                runOnUiThread(()->runWhenReady(()->{busy=false;if(expired)reset();state.setText(tr(SyncPilot.explain(e)));show();}));
+                runOnUiThread(()->runWhenReady(()->{busy=false;if(expired)reset();state.setText(SyncPilot.explain(getIntent().getStringExtra("language"),e));show();}));
             }
         });
     }
@@ -298,7 +298,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
     }
     private void reset(){token=null;username=null;space=null;circle=null;bound=false;incoming.setText("");}
     private void copyStored(String key,String name){
-        run(()->{String saved=vault.get(key);return ()->{if(saved==null){state.setText(tr("本机未保存此密钥。"));return;}showSecret(name+" · 请保存在自己的安全位置",saved);};});
+        run(()->{String saved=vault.get(key);return ()->{if(saved==null){state.setText(tr("本机未保存此密钥。"));return;}showSecret(LocalCopy.format(getIntent().getStringExtra("language"),"%1$s · 请保存在自己的安全位置",tr(name)),saved);};});
     }
     private void restoreCircle(){
         final String account=username,s=space;

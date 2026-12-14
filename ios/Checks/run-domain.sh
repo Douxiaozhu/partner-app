@@ -12,7 +12,7 @@ compiler="${SWIFTC:-swiftc}"
 "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift Checks/ProjectCheck.swift -o "$scratch/project"
 "$scratch/project"
 
-"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/SyncPilotWire.swift Checks/SyncPilotChecks.swift -o "$scratch/sync"
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/SyncPilotWire.swift Checks/SyncPilotChecks.swift -o "$scratch/sync"
 "$scratch/sync"
 
 "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift Checks/WholeDiaryProjectionChecks.swift -o "$scratch/whole"
@@ -38,12 +38,16 @@ if [ "$(uname -s)" = Darwin ]; then
   "$scratch/chat-composer"
   "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/AccountLocalFiles.swift BetweenUs/ContactChat.swift Checks/AccountLocalCleanupChecks.swift -o "$scratch/account-cleanup"
   "$scratch/account-cleanup"
+  mkdir -p "$scratch/LocaleFixture.app/Contents/MacOS" "$scratch/LocaleFixture.app/Contents/Resources"
+  cp BetweenUs/Translations.json "$scratch/LocaleFixture.app/Contents/Resources/"
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift BetweenUs/SharedCipher.swift BetweenUs/SyncPilotWire.swift Checks/LocalizationRuntimeChecks.swift -o "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
+  "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
 fi
 
 "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/MeetLocationFix.swift BetweenUs/ContactLocationWire.swift BetweenUs/DateFootprintSampler.swift Checks/DateFootprintSamplerCheck.swift -o "$scratch/footprint"
 "$scratch/footprint"
 
-"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/SyncPilotWire.swift BetweenUs/MusicLink.swift Checks/MusicLinkChecks.swift -o "$scratch/music"
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/SyncPilotWire.swift BetweenUs/MusicLink.swift Checks/MusicLinkChecks.swift -o "$scratch/music"
 "$scratch/music"
 
 if [ "$(uname -s)" = Darwin ]; then sh Checks/check-privacy.sh; fi

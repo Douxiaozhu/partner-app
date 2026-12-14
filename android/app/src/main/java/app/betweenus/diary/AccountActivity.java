@@ -713,12 +713,12 @@ public final class AccountActivity extends PrivatePartnerActivity {
                         String code=((SyncPilot.Problem)failure).code;
                         if("account_number_taken".equals(code)||"invalid_account_number".equals(code)||"invalid_display_name".equals(code)){
                             moveTo(Enrollment.Step.IDENTITY,false);
-                            invalid("invalid_display_name".equals(code)?displayEntry:numberEntry,SyncPilot.explain(failure));
+                            invalid("invalid_display_name".equals(code)?displayEntry:numberEntry,SyncPilot.explain(getIntent().getStringExtra("language"),failure));
                             return;
                         }
                     }
                     if(expired){token=null;account=null;savedProfile=null;avatar=null;draftAvatar=null;passwordConfigured=null;step=Enrollment.Step.LOGIN;welcome(false);}
-                    setStatus(SyncPilot.explain(failure));
+                    setStatus(SyncPilot.explain(getIntent().getStringExtra("language"),failure));
                 }));
             }
         });

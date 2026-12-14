@@ -220,8 +220,8 @@ final class PartnerAccount: ObservableObject {
     func dismissedRecoveryTip() { newlyCreated = false }
 
     static func message(_ error: Error) -> String {
-        if let problem = error as? Wire.Problem { return L(problem.localizedDescription) }
-        if let problem = error as? SharedCipher.Failure { return L(problem.localizedDescription) }
+        if let problem = error as? Wire.Problem { return problem.localizedDescription }
+        if let problem = error as? SharedCipher.Failure { return problem.localizedDescription }
         return L("操作未完成，请检查网络后重试。原有手帐不会受影响。")
     }
 }

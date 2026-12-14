@@ -204,11 +204,24 @@ final class SyncPilot {
             throw new Problem(200,"unexpected_response");
         if(!r.optBoolean("ready"))throw new Problem(503,"setup_required");
     }
-    static String explain(Exception error) {
-        if(error instanceof IllegalArgumentException)return error.getMessage();
-        if(error instanceof Problem){
-            Problem p=(Problem)error;
-            switch(p.code){
+    static String explain(String language,Exception error) {
+        if(!(error instanceof Problem))
+            return LocalCopy.presentError(language,error,"本次操作没完成，可能是连接超时或本机存储不可用。待发送改动如已保存，可重新登录后重试。");
+        Problem p=(Problem)error;
+        switch(p.code){
+            case "unexpected_response":
+                java.util.regex.Matcher code=java.util.regex.Pattern.compile("Cloudflare 错误 ([0-9]{3,4})").matcher(p.diagnostic);
+                if(code.find())return LocalCopy.format(language,"Cloudflare 错误 %1$s（HTTP %2$d）。",code.group(1),p.status);
+                if(p.diagnostic.contains("Cloudflare 验证页"))
+                    return LocalCopy.format(language,"Cloudflare 要求浏览器验证（HTTP %1$d）。",p.status);
+                return LocalCopy.format(language,"服务器未返回有效的同步响应（HTTP %1$d）。",p.status);
+            default:
+                String key=problemKey(p.code);
+                return key==null?LocalCopy.format(language,"同步服务未接受操作（HTTP %1$d）。",p.status):LocalCopy.text(language,key);
+        }
+    }
+    private static String problemKey(String code) {
+            switch(code){
                 case "account_number_taken":return "这个伴侣 ID 已被使用，请换一个号码。";
                 case "account_number_locked":return "伴侣 ID 设置后不能修改。请刷新资料后再保存。";
                 case "invalid_display_name":return "请填写 1–32 个字符的用户名，不含控制字符。";
@@ -234,12 +247,8 @@ final class SyncPilot {
                 case "not_paired":return "请先完成绑定。";
                 case "record_conflict":return "对方已改过这条记录。待发送的改动没有覆盖对方的数据；可放弃待发送项后刷新。";
                 case "pilot_full":return "试点已达记录上限。";
-                case "unexpected_response":return p.diagnostic.isEmpty()?"服务器没有返回预期的试点响应（HTTP "+p.status+"）。":
-                    "服务器没有返回预期的试点响应。\n"+p.diagnostic;
                 case "setup_required":return "同步服务尚未完成配置。";
-                default:return "同步服务未接受操作（HTTP "+p.status+"）。";
+                default:return null;
             }
-        }
-        return "本次操作没完成，可能是连接超时或本机存储不可用。待发送改动如已保存，可重新登录后重试。";
     }
 }
