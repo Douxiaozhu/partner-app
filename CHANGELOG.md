@@ -1,6 +1,6 @@
 # 《伴侣》版本史
 
-从早期「我们的时光」到「伴侣」2.7.4，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+从早期「我们的时光」到「伴侣」2.7.5，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
 
 - [项目介绍与当前用法](README.md)
 - [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
@@ -97,6 +97,12 @@
 | **2.7.4** | 改善同步关联保护、聊天历史与定位重试、本地提醒和应用锁、iPhone 后台保护、五语与自动回归。见 [iPhone](ios/RELEASE-2.7.4.md) · [Android](android/RELEASE-2.7.4.md)。 |
 
 2.7.3 的两端自动回归和备份往返通过，iPhone 模拟器构建成功，Android 体验版签名校验通过。同一对 iPhone 和 Android 真机的同步还未验证，未接入推送或开启后台定位。安装文件见 [Releases](https://github.com/Douxiaozhu/partner-app/releases)。
+
+## 六、2.7.5 聊天界面与媒体联调预览
+
+- 对话页隐藏底栏，返回聊天主页恢复；加入右滑引用和内嵌链接卡。链接预览内容仅由发送方主动生成，接收端不会自动访问外部页面。
+- 拍照、选 1–3 张、两三张叠放和语音收发实现于客户端与隔离测试服务。当前线上未启用附件接口，因此暂不会显示照片与语音入口。
+- 两端回归、合成媒体和跨端备份测试通过，安卓校验同签名、iPhone 完成模拟器构建；未做真机联调。见 [iPhone](ios/RELEASE-2.7.5.md) · [Android](android/RELEASE-2.7.5.md) · [附件服务联调](server/contact-media-staging/README.md)。
 
 ## 服务端里程碑
 

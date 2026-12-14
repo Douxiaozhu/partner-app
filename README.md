@@ -5,6 +5,7 @@
 [维护与贡献 / Contributing](CONTRIBUTING.md) · [软件许可 / MIT](LICENSE) · [授权范围 / Licensing scope](LICENSING.md)
 
 > **预览版下载 / Preview downloads:** [GitHub Releases](https://github.com/Douxiaozhu/partner-app/releases)
+> **2.7.5 聊天联调预览 / Chat integration preview:** [iPhone](ios/RELEASE-2.7.5.md) · [Android](android/RELEASE-2.7.5.md)。底栏、引用、链接卡已进客户端；照片和语音需要启用附件服务，当前线上未开启。 / Photo and voice require an attachment service; it is not enabled on production.
 > 安卓请下载具名 APK；iPhone 请下载具名 Xcode ZIP，在 Mac 上自行签名安装（不是 IPA）。
 > The tagged source and the named downloads serve different purposes. Choose the APK for Android, or the Xcode ZIP for signing on a Mac.
 
