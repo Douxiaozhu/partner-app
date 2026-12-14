@@ -5,6 +5,9 @@ import UIKit
 
 struct LoveCardView: View {
     @Environment(DiaryStore.self) private var store
+    @Environment(DiaryWorkspace.self) private var workspace
+    @State private var preview:UIImage?
+    @State private var rendering=false
     @State private var document: LoveCardPNG?
     @State private var exporting = false
     @State private var result: String?
@@ -12,13 +15,18 @@ struct LoveCardView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let copy = LoveCardCopy(LoveCardStats(snapshot: store.snapshot, asOf: context.date))
-            let accent = ThemePalette.find(store.snapshot.profile.theme).hex
+            let accent = ThemePalette.find(workspace.device.theme).hex
             ScrollView {
                 VStack(spacing: 18) {
-                    Image(uiImage: LoveCardArtwork.preview(copy, accent: accent))
-                        .resizable()
-                        .scaledToFit()
-                        .accessibilityLabel(Text(verbatim: copy.accessibleSummary))
+                    Group {
+                        if let preview {Image(uiImage:preview).resizable().scaledToFit()}
+                        else {ProgressView().frame(minHeight:210)}
+                    }
+                    .accessibilityLabel(Text(verbatim:copy.accessibleSummary))
+                    .task(id:copy.accessibleSummary + String(accent)) {
+                        let next=await Task.detached(priority:.userInitiated) {LoveCardArtwork.preview(copy,accent:accent)}.value
+                        if !Task.isCancelled {preview=next}
+                    }
                     Button {
                         render(LoveCardStats(snapshot: store.snapshot, asOf: .now))
                     } label: {
@@ -26,7 +34,7 @@ struct LoveCardView: View {
                             .frame(maxWidth: .infinity, minHeight: 40)
                     }
                     .buttonStyle(.glassProminent)
-                    .disabled(exporting)
+                    .disabled(exporting || rendering)
                     Text(L("图片只含统计数字和生成日期，不含昵称、照片、地点名称或手帐内容。保存到「在我的 iPhone 上」可留在本机。"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -57,13 +65,19 @@ struct LoveCardView: View {
 
     @MainActor
     private func render(_ data: LoveCardStats) {
-        let accent = ThemePalette.find(store.snapshot.profile.theme).hex
-        document = LoveCardPNG(data: LoveCardArtwork.png(LoveCardCopy(data), accent: accent))
-        exporting = true
+        guard !rendering,!exporting else {return}
+        rendering=true
+        let accent=ThemePalette.find(workspace.device.theme).hex
+        let copy=LoveCardCopy(data)
+        Task { @MainActor in
+            defer {rendering=false}
+            let bytes=await Task.detached(priority:.userInitiated){LoveCardArtwork.png(copy,accent:accent)}.value
+            if !Task.isCancelled {document=LoveCardPNG(data:bytes);exporting=true}
+        }
     }
 }
 
-private struct LoveCardCopy {
+private struct LoveCardCopy:Sendable {
     let brand: String
     let header: String
     let value: String
@@ -94,7 +108,6 @@ private struct LoveCardCopy {
 }
 
 /// Uses the same coordinates, accent blend, ornaments and metric order as Android 2.0.
-@MainActor
 private enum LoveCardArtwork {
     private static let bounds = CGRect(x: 0, y: 0, width: CGFloat(LoveCardDesign.width), height: CGFloat(LoveCardDesign.height))
 

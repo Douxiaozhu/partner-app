@@ -88,6 +88,30 @@ extension DomainSmoke {
         try text.write(to: corruptFile, atomically: true, encoding: .utf8)
         try expectFailure("duplicate backup root fields rejected") { _ = try BackupTransfer.read(file: corruptFile, parent: folder, checkImage: jpeg) }
 
+        // Regression: preserve decimal inputs directly, not through an IEEE-754 NSNumber.
+        let expenseID="11111111-1111-4111-8111-111111111111"
+        let precise=Data("""
+        {"profile":{},"expensesV2":[{"id":"\(expenseID)","kind":"送礼","title":"Test","amount":19.99,"currency":"USD","date":1700000000000,"exchange":{"from":"USD","to":"CNY","requested":"2023-11-14","observed":"2023-11-14","rate":7.123456789123456}}]}
+        """.utf8)
+        let parsed=try BackupInterop.snapshot(from:precise,flavor:BackupFlavor.android.rawValue,version:3)
+        try check(parsed.expenses.first?.amount==Decimal(string:"19.99"),"Android numeric amount preserves exact 19.99")
+        try check(parsed.expenses.first?.exchange?.rate==Decimal(string:"7.123456789123456"),"Android numeric rate preserves precision")
+        let encoded=try BackupInterop.metadata(snapshot:parsed,flavor:.android)
+        try check(String(decoding:encoded,as:UTF8.self).contains("7.123456789123456"),"cross-platform backup output preserves exact FX rate")
+        let invalid=Data(String(decoding:precise,as:UTF8.self).replacingOccurrences(of:"19.99",with:"\".\"").utf8)
+        try expectFailure("reject decimal point with no digits") {_ = try BackupInterop.snapshot(from:invalid,flavor:BackupFlavor.android.rawValue,version:3)}
+        try check(SupportedLocale.preferred(["de-DE","zh-TW"]) == .traditional && SupportedLocale.preferred(["de","ja-JP"]) == .japanese && SupportedLocale.preferred(["zh-Hans-HK"]) == .simplified,"first-launch locale selects the first supported language correctly")
+        var wrap=try unwrap(JSONSerialization.jsonObject(with:Data(contentsOf:source)) as? [String:Any])
+        let originals=try unwrap(wrap["media"] as? [String:String])
+        wrap["media"]=originals.mapValues{String($0.prefix(8)) + "\r\n" + $0.dropFirst(8)}
+        try JSONSerialization.data(withJSONObject:wrap).write(to:corruptFile)
+        let wrapped=try BackupTransfer.read(file:corruptFile,parent:folder,checkImage:jpeg)
+        try check(wrapped.photoCount==1,"base64 wrapped with CRLF still imports")
+
+        let explicitOff=try DeviceLockPreference.storedChoice("off")
+        try check(explicitOff==false && !DeviceLockPreference.shouldMigrate(explicitOff,legacyLocked:true),"explicit unlock wins over a stale locked mirror")
+        try check(DeviceLockPreference.shouldMigrate(nil,legacyLocked:true) && !DeviceLockPreference.shouldMigrate(nil,legacyLocked:false),"legacy locked diaries migrate to device lock once")
+        try expectFailure("unknown stored app lock fails closed") {_ = try DeviceLockPreference.storedChoice("unexpected")}
         // Construct a v4 Apple-epoch backup (before gift images and archival state were shipped).
         var v4 = model
         v4.profile.archivedAt = nil

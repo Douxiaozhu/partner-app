@@ -149,21 +149,29 @@ enum SyncPilotWire {
         struct Read {
             var data = Data()
             var tooLarge = false
+            var prefixComplete=false
+            let limit:Int
+            let acceptPrefix:Bool
             let continuation: CheckedContinuation<(Data, URLResponse), Error>
         }
         private let lock = NSLock()
         private var reads: [Int: Read] = [:]
 
-        func begin(_ task: URLSessionDataTask, continuation: CheckedContinuation<(Data, URLResponse), Error>) {
+        func begin(_ task: URLSessionDataTask, limit:Int, acceptPrefix:Bool, continuation: CheckedContinuation<(Data, URLResponse), Error>) {
             lock.lock(); defer { lock.unlock() }
-            reads[task.taskIdentifier] = Read(continuation: continuation)
+            reads[task.taskIdentifier] = Read(limit:limit,acceptPrefix:acceptPrefix,continuation:continuation)
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             lock.lock()
             let id = dataTask.taskIdentifier
-            if let count = reads[id]?.data.count, data.count > responseLimit - count {
-                reads[id]?.tooLarge = true
+            if let reading=reads[id],data.count>reading.limit-reading.data.count {
+                if reading.acceptPrefix {
+                    if !reading.prefixComplete {
+                        reads[id]?.data.append(data.prefix(reading.limit-reading.data.count))
+                        reads[id]?.prefixComplete=true
+                    }
+                } else {reads[id]?.tooLarge=true}
                 lock.unlock()
                 dataTask.cancel()
                 return
@@ -178,6 +186,7 @@ enum SyncPilotWire {
             lock.unlock()
             guard let read else { return }
             if read.tooLarge { read.continuation.resume(throwing: Problem(status: 0, code: "unexpected_response")) }
+            else if read.prefixComplete,let response=task.response {read.continuation.resume(returning:(read.data,response))}
             else if let error { read.continuation.resume(throwing: error) }
             else if let response = task.response { read.continuation.resume(returning: (read.data, response)) }
             else { read.continuation.resume(throwing: Problem(status: 0, code: "unexpected_response")) }
@@ -292,6 +301,30 @@ enum SyncPilotWire {
         let result = try await transport(host,"/api/" + route.rawValue,body:body,token:token)
         return try JSONDecoder().decode(Reply.self, from: result)
     }
+    private static func boundedData(for request:URLRequest,limit:Int,acceptPrefix:Bool=false) async throws -> (Data,URLResponse) {
+        let flight=InFlight()
+        return try await withTaskCancellationHandler(operation:{
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation {continuation in
+                let task=session.dataTask(with:request)
+                transportDelegate.begin(task,limit:limit,acceptPrefix:acceptPrefix,continuation:continuation)
+                flight.start(task)
+            }
+        },onCancel:{ flight.cancel() })
+    }
+
+    /// Public track metadata only. No login headers, cookies, redirects or app content.
+    static func publicMusicData(_ url:URL,limit:Int,acceptPrefix:Bool) async throws -> Data {
+        guard let query=URLComponents(url:url,resolvingAgainstBaseURL:false),
+              query.scheme=="https",query.user==nil,query.password==nil,query.port==nil,
+              ["itunes.apple.com","open.spotify.com","music.163.com","y.qq.com"].contains(query.host ?? ""),
+              (1...responseLimit).contains(limit) else {throw URLError(.badURL)}
+        let request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:9)
+        let (bytes,response)=try await boundedData(for:request,limit:limit,acceptPrefix:acceptPrefix)
+        guard let checked=response as? HTTPURLResponse,(200..<300).contains(checked.statusCode) else {throw URLError(.badServerResponse)}
+        return bytes
+    }
+
     private static func transport(_ host: String, _ path: String, body: Data?, token: String?, method: String? = nil) async throws -> Data {
         guard let url = URL(string: try endpoint(host) + path) else {
             throw Problem(status: 0, code: "endpoint")
@@ -306,16 +339,7 @@ enum SyncPilotWire {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let flight = InFlight()
-        let outgoing = request
-        let (data, response) = try await withTaskCancellationHandler(operation: {
-            try Task.checkCancellation()
-            return try await withCheckedThrowingContinuation { continuation in
-                let task = session.dataTask(with: outgoing)
-                transportDelegate.begin(task, continuation: continuation)
-                flight.start(task)
-            }
-        }, onCancel: { flight.cancel() })
+        let (data,response)=try await boundedData(for:request,limit:responseLimit)
         let http = response as? HTTPURLResponse
         let code = http?.statusCode ?? 0
         let mime = response.mimeType?.lowercased()

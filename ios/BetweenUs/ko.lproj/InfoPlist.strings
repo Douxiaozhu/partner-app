@@ -1,5 +1,8 @@
 /* Localized label displayed on the iPhone Home Screen. */
 "CFBundleDisplayName" = "연인";
-"NSCameraUsageDescription" = "선물 사진을 찍을 때만 카메라를 사용합니다. 사진은 이 기기에 저장됩니다.";
+"NSCameraUsageDescription" = "데이트, 일기, 선물 또는 프로필 사진을 직접 촬영할 때만 카메라를 사용합니다.";
 
-"NSLocationWhenInUseUsageDescription" = "만남 위치 공유 또는 비공개 발자취를 직접 시작한 경우에만 앱을 사용하는 동안 위치를 확인합니다。";
+"NSLocationWhenInUseUsageDescription" = "만남 위치 공유 또는 비공개 발자취를 직접 시작한 경우에만 앱을 사용하는 동안 위치를 확인합니다.";
+"NSFaceIDUsageDescription" = "앱 잠금을 해제하거나 잠금 설정을 변경할 때 Face ID로 본인 인증을 합니다.";
+"NSCalendarsFullAccessUsageDescription" = "일정 동기화를 선택하면 이 앱과 연결된 데이트 일정을 캘린더에서 관리하고 변경합니다.";
+"NSRemindersFullAccessUsageDescription" = "내보내기를 확인하면 선택한 할 일을 지정한 미리 알림 목록에 복사합니다.";

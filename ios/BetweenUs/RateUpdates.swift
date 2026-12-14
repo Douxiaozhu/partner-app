@@ -82,8 +82,8 @@ actor ECBQuotes {
 
 @MainActor
 extension DiaryStore {
-    func updateRates(_ lines: [SpendingLine]) async -> Int {
-        let base = snapshot.profile.reportingCurrency
+    func updateRates(_ lines:[SpendingLine],base:String,currentBase:()->String) async -> Int {
+        guard base==currentBase() else {return lines.count}
         let calendar = DiaryCalendar.calendar
         let now = Date.now
         var pending: [(line: SpendingLine, rate: FXQuote)] = []
@@ -107,7 +107,7 @@ extension DiaryStore {
         if pending.isEmpty { return unavailable }
         do {
             try edit { snapshot in
-                guard snapshot.profile.reportingCurrency == base else { return }
+                guard currentBase()==base else {return}
                 for item in pending {
                     let expense = item.line.expense
                     if item.line.legacy {
@@ -139,11 +139,12 @@ extension DiaryStore {
         return quote.observed > previous.observed
     }
 
-    func autoPrice(_ id: UUID, legacy: Bool = false) {
-        guard snapshot.profile.usesAutomaticRates,
-              let line = snapshot.spending().first(where: { $0.expense.id == id && $0.legacy == legacy }),
-              line.expense.currency != snapshot.profile.reportingCurrency else { return }
-        Task { @MainActor in _ = await updateRates([line]) }
+    func autoPrice(_ id:UUID,legacy:Bool=false,preferences:DiaryStore) {
+        let base=preferences.snapshot.profile.reportingCurrency
+        guard preferences.snapshot.profile.usesAutomaticRates,
+              let line=snapshot.spending().first(where:{$0.expense.id==id && $0.legacy==legacy}),
+              line.expense.currency != base else {return}
+        Task { @MainActor in _=await updateRates([line],base:base,currentBase:{preferences.snapshot.profile.reportingCurrency}) }
     }
 }
 
@@ -164,7 +165,8 @@ struct CurrencyMenu: View {
 }
 
 struct MoneyPreferences: View {
-    @Environment(DiaryStore.self) private var store
+    @Environment(DiaryWorkspace.self) private var workspace
+    private var store:DiaryStore {workspace.original}
 
     var body: some View {
         Form {

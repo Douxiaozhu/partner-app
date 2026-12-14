@@ -197,6 +197,7 @@ struct TodoEditor: View {
     }
 
     private func save() {
+        guard !saving else {return}
         saving = true
         var value = item
         value.title = value.title.clean
@@ -274,10 +275,12 @@ private struct ReminderExportView: View {
         Task { @MainActor in
             defer { loading = false }
             do {
+                let firstAccess=EKEventStore.authorizationStatus(for:.reminder) != .fullAccess
                 guard try await eventStore.requestFullAccessToReminders() else {
                     warning = L("提醒事项权限未开启，请到系统设置允许后再试。手帐里的待办不会受影响。")
                     return
                 }
+                if firstAccess {eventStore.reset()}
                 lists = eventStore.calendars(for: .reminder).filter(\.allowsContentModifications)
                     .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
                 if lists.isEmpty { warning = L("没有可以写入的列表。请先在 Apple 提醒事项里创建一个列表。") }

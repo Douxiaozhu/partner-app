@@ -14,9 +14,11 @@ final class PlanCalendarSync {
     private let calendarStore = EKEventStore()
 
     func authorizeAndList() async throws -> [DiaryCalendarTarget] {
+        let firstAccess=EKEventStore.authorizationStatus(for:.event) != .fullAccess
         guard try await calendarStore.requestFullAccessToEvents() else {
             throw DiaryError.invalid(L("日历权限未开启。你仍然可以只保存手帐计划。"))
         }
+        if firstAccess {calendarStore.reset()}
         let result = calendarStore.calendars(for: .event).filter(\.allowsContentModifications).map {
             DiaryCalendarTarget(id: $0.calendarIdentifier, name: $0.title, account: $0.source.title)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

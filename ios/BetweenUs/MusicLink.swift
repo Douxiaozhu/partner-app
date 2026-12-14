@@ -105,11 +105,11 @@ enum MusicLink {
     }
     private static func entityText(_ input: String) -> String {
         var value = input
-        if let scanner = try? NSRegularExpression(pattern: #"&#(x[0-9a-fA-F]{1,6}|[0-9]{1,7});"#) {
+        if let scanner = try? NSRegularExpression(pattern: #"&#([xX][0-9a-fA-F]{1,6}|[0-9]{1,7});"#) {
             for item in scanner.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed() {
                 guard let whole = Range(item.range, in: value), let piece = Range(item.range(at: 1), in: value) else { continue }
                 let n = String(value[piece])
-                if let i = n.hasPrefix("x") ? UInt32(n.dropFirst(), radix: 16) : UInt32(n), let scalar = UnicodeScalar(i) {
+                if let i = n.first?.lowercased()=="x" ? UInt32(n.dropFirst(), radix: 16) : UInt32(n), let scalar = UnicodeScalar(i) {
                     value.replaceSubrange(whole, with: String(scalar))
                 }
             }
@@ -150,8 +150,11 @@ enum MusicLink {
                     meta[name.lowercased(), default: []].append(content)
                 }
             }
-            guard let canonical = meta["og:url"]?.first, MusicLink.track(canonical)?.id == track.id,
-                  MusicLink.track(canonical)?.provider == track.provider else { throw Failure.unavailable }
+            guard let canonical=meta["og:url"]?.first else {throw Failure.unavailable}
+            // Some sites publish an http canonical. Normalize only for equality;
+            // the URL is never fetched, and the matching host/provider/id still must be allowed.
+            let equivalent=canonical.hasPrefix("http://") ? "https://" + canonical.dropFirst(7) : canonical
+            guard let checked=MusicLink.track(equivalent),checked.id==track.id,checked.provider==track.provider else {throw Failure.unavailable}
             title = meta["og:title"]?.first ?? ""
             let fields = meta["music:musician_description"] ?? meta["og:music:artist"] ?? []
             artist = fields.joined(separator: " / ")
@@ -162,27 +165,8 @@ enum MusicLink {
     }
 
     static func resolve(_ track: Track) async throws -> Song {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 9
-        configuration.timeoutIntervalForResource = 12
-        configuration.httpShouldSetCookies = false
-        let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let (stream, response) = try await session.bytes(from: track.request)
-        guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode)
-        else { throw Failure.unavailable }
-        let maximum = track.provider == .apple ? 128 * 1024 : 768 * 1024
-        var data = Data()
-        for try await byte in stream {
-            if data.count == maximum { break }
-            data.append(byte)
-        }
-        return try metadata(data, for: track)
-    }
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-            completionHandler(nil)
-        }
+        let limit=track.provider == .apple ? 128*1024 : 768*1024
+        let data=try await SyncPilotWire.publicMusicData(track.request,limit:limit,acceptPrefix:track.provider != .apple)
+        return try metadata(data,for:track)
     }
 }

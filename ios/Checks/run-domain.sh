@@ -38,3 +38,8 @@ fi
 
 "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/MeetLocationFix.swift BetweenUs/ContactLocationWire.swift BetweenUs/DateFootprintSampler.swift Checks/DateFootprintSamplerCheck.swift -o "$scratch/footprint"
 "$scratch/footprint"
+
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/SyncPilotWire.swift BetweenUs/MusicLink.swift Checks/MusicLinkChecks.swift -o "$scratch/music"
+"$scratch/music"
+
+if [ "$(uname -s)" = Darwin ]; then sh Checks/check-privacy.sh; fi

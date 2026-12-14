@@ -55,18 +55,6 @@ struct PartnerBindingView: View {
     @State private var receiveOpen=false
     @State private var bindingAction: Bool?
     @State private var bindingDialog = false
-    private struct Note: Codable { var title:String;var day:String;var notes:String;var kind:String }
-    private struct Row: Identifiable { let id:String;let version:Int;let note:Note }
-    private struct Mutation:Codable {
-        let space:String;let id:String;let base:Int;let cipher:String?;let deleted:Bool
-        enum CodingKeys:String,CodingKey{case space,id,base,cipher,deleted}
-        func encode(to e:Encoder)throws{
-            var c=e.container(keyedBy:CodingKeys.self)
-            try c.encode(space,forKey:.space);try c.encode(id,forKey:.id);try c.encode(base,forKey:.base)
-            if let cipher{try c.encode(cipher,forKey:.cipher)}else{try c.encodeNil(forKey:.cipher)}
-            try c.encode(deleted,forKey:.deleted)
-        }
-    }
     @State private var incoming=""
     @State private var restoreCircle=""
     @State private var status=""
@@ -80,20 +68,15 @@ struct PartnerBindingView: View {
     @State private var inviteExpires:Date?
     @State private var bound=false
     @State private var busy=false
-    @State private var pending=false
-    @State private var selected:Row?
-    @State private var rows:[Row]=[]
-    @State private var title=""
-    @State private var day=Wire.today()
-    @State private var notes=""
-    @State private var kind="plan"
+    @State private var bindingEpoch=UUID()
+    @State private var statusCheck=UUID()
+    @State private var leftAt:ContinuousClock.Instant?
     @State private var confirmation:String?
     @State private var confirmOpen=false
     @State private var reportOpen=false
     @State private var deletePasswordOpen=false
     @State private var deletePasswordInput=""
     @Environment(\.scenePhase) private var scene
-    private let kinds = [("plan","计划"),("date","约会"),("place","想去"),("wish","共同愿望")]
     private let empty=Data("{}".utf8)
 
     var body:some View{
@@ -125,7 +108,7 @@ struct PartnerBindingView: View {
                         }
                     }
                 }
-                if bound&&circle == nil{keyRestoreSection}
+                if bound{keyRestoreSection}
                 accountSection
             }
             if scene == .active && !showBackup.isEmpty{
@@ -145,22 +128,27 @@ struct PartnerBindingView: View {
         .task(id: scene == .active ? token : nil) {
             guard scene == .active, token != nil else { return }
             while !Task.isCancelled {
-                do { try await Task.sleep(for:.seconds(10)) } catch { return }
-                if !Task.isCancelled && !busy && token != nil {
-                    run { try await refresh() }
+                if !busy {
+                    do {try await refresh(background:true)}
+                    catch let problem as Wire.Problem where problem.status==401 && problem.code=="login_required" {
+                        if !Task.isCancelled {expireSession()}
+                    } catch {}
                 }
+                do {try await Task.sleep(for:.seconds(10))} catch {return}
             }
         }
         .onChange(of:scene){_,phase in
-            if phase != .active{showBackup="";incoming="";restoreCircle="";deletePasswordInput=""}
-            if phase == .active && token != nil && !busy { run { try await refresh() } }
+            if phase != .active {showBackup=""}
+            if phase == .background {leftAt=ContinuousClock.now}
+            if phase == .active {
+                if let leftAt,leftAt.duration(to:ContinuousClock.now) > .seconds(120) {incoming="";restoreCircle="";deletePasswordInput=""}
+                leftAt=nil
+            }
         }
         .confirmationDialog(confirmation ?? "", isPresented:$confirmOpen,titleVisibility:.visible){
             Button("确认",role:.destructive){
                 switch confirmation {
-                case "删除这条共同记录？": save(delete:true)
                 case "解除绑定后，双方都不能再在线查看旧空间。": leave()
-                case "放弃这项待发送改动？": discard()
                 case "永久删除账号和相关线上数据？": deleteAccount()
                 default:break
                 }
@@ -283,34 +271,6 @@ struct PartnerBindingView: View {
             }
         }
     }
-    private var recordsSection:some View{
-        Group{
-            Section(selected == nil ? "新建共同记录" : "编辑共同记录"){
-                Picker("类型",selection:$kind){ForEach(kinds.indices,id:\.self){i in Text(kinds[i].1).tag(kinds[i].0)}}
-                TextField("标题",text:$title)
-                TextField("日期 yyyy-MM-dd",text:$day).keyboardType(.numbersAndPunctuation)
-                TextField("备注（两个人都能看到）",text:$notes,axis:.vertical)
-                Button("保存到共同空间"){save(delete:false)}.disabled(pending)
-                if selected != nil{
-                    Button("新建一条"){select(nil)}
-                    Button("删除当前记录",role:.destructive){askConfirm("删除这条共同记录？")}.disabled(pending)
-                }
-            }
-            if pending{
-                Section("有改动待发送"){
-                    Button("重试待发送改动"){run{try await flush()}}
-                    Button("放弃待发送改动",role:.destructive){askConfirm("放弃这项待发送改动？")}
-                }
-            }
-            Section("两个人的记录"){
-                Button("刷新共同记录"){run{try await refresh()}}
-                if rows.isEmpty{Text("还没有共同记录。").foregroundStyle(.secondary)}
-                ForEach(rows){row in
-                    Button{select(row)}label:{VStack(alignment:.leading){Text(row.note.title);Text(row.note.day).foregroundStyle(.secondary).font(.footnote)}}
-                }
-            }
-        }
-    }
     private var accountSection:some View{
         Section(L("账户安全")) {
             Button(L("备份备用恢复密钥")){showKey("account:"+account,L("备用恢复密钥 · 请妥善保管"))}
@@ -327,12 +287,12 @@ struct PartnerBindingView: View {
     }
     private func askConfirm(_ message:String){confirmation=message;confirmOpen=true}
     private func run(_ action:@escaping @MainActor () async throws -> Void){
-        guard !busy else{return};busy=true
+        guard !busy else{return};busy=true;bindingEpoch=UUID()
         Task { @MainActor in
             defer{busy=false}
             do{try await action()}
             catch let problem as Wire.Problem{
-                if problem.code=="login_required"{try? SharedKeychain.put("session",nil);reset()}
+                if problem.status==401 && problem.code=="login_required"{expireSession()}
                 status=problem.localizedDescription
             }catch let problem as SharedCipher.Failure{
                 status=problem.localizedDescription
@@ -350,15 +310,25 @@ struct PartnerBindingView: View {
         }
     }
     private func circleKey(_ s:String)->String{"circle:"+account+":"+s}
-    private func pendingKey(_ s:String)->String{"edit:"+account+":"+s}
-    private func refresh() async throws {
-        let r=try await rpc(.me)
-        if let inviteExpires, inviteExpires <= Date() { clearInvite() }
-        guard let paired=r.bound else{throw Wire.Problem(status:200,code:"unexpected_response")}
-        if space != r.space || !paired { select(nil) }
+    private func refresh(background:Bool=false) async throws {
+        guard let requestedToken=token else {return}
+        let epoch=bindingEpoch
+        let request=UUID()
+        statusCheck=request
+        let r:Wire.SharedReply
+        do {r=try await Wire.shared(.me,token:requestedToken)}
+        catch {
+            guard !Task.isCancelled,token==requestedToken,epoch==bindingEpoch,statusCheck==request,(!background || !busy) else {return}
+            throw error
+        }
+        guard !Task.isCancelled,token==requestedToken,epoch==bindingEpoch,statusCheck==request,(!background || !busy) else {return}
+        if let inviteExpires,inviteExpires<=Date() {clearInvite()}
+        guard let paired=r.bound else {throw Wire.Problem(status:200,code:"unexpected_response")}
+        let changed=space != r.space || bound != paired
         if bound && (!paired || space != r.space) {journal.authChanged(workspace:workspace)}
         if paired && !bound {journal.wakeForBinding()}
-        space=r.space;bound=paired;rows=[];circle=nil;pending=false
+        if background,!changed {return}
+        space=r.space;bound=paired;circle=nil
         if paired { clearInvite() }
         guard paired,let s=space,SharedCipher.isID(s) else{status="等待和另一半绑定。";return}
         guard let key=try SharedKeychain.get(circleKey(s)) else{status="已绑定，但这台设备还缺手帐同步密钥。";return}
@@ -422,37 +392,6 @@ struct PartnerBindingView: View {
             try await refresh()
         }
     }
-    private func select(_ row:Row?){
-        selected=row;title=row?.note.title ?? "";day=row?.note.day ?? Wire.today()
-        notes=row?.note.notes ?? "";kind=row?.note.kind ?? "plan"
-    }
-    private func save(delete:Bool){
-        guard bound,let s=space,let key=circle,(!delete||selected != nil) else{return}
-        let id=selected?.id ?? UUID().uuidString.lowercased(),base=selected?.version ?? 0
-        let draft=Note(title:title.trimmingCharacters(in:.whitespacesAndNewlines),day:day,notes:notes,kind:kind)
-        run{
-            guard try SharedKeychain.get(pendingKey(s))==nil else{throw SharedCipher.Failure(reason:"请先处理待发送改动。")}
-            let ciphertext:String?
-            if delete{ciphertext=nil}
-            else{
-                guard (1...120).contains(draft.title.count),draft.notes.count <= 1500 else{throw SharedCipher.Failure(reason:"请输入标题，备注不要超过 1500 字。")}
-                var valid=draft;valid.day=try Wire.day(draft.day)
-                ciphertext=try SharedCipher.seal(space:s,id:id,key:key,plaintext:JSONEncoder().encode(valid))
-            }
-            let operation=Mutation(space:s,id:id,base:base,cipher:ciphertext,deleted:delete)
-            let raw=try JSONEncoder().encode(operation)
-            try SharedKeychain.put(pendingKey(s),String(decoding:raw,as:UTF8.self))
-            pending=true;try await flush()
-        }
-    }
-    private func flush() async throws {
-        guard let s=space,let raw=try SharedKeychain.get(pendingKey(s)) else{pending=false;return}
-        let data=Data(raw.utf8),op=try JSONDecoder().decode(Mutation.self,from:data)
-        let response=try await rpc(.entries,data)
-        guard response.id==op.id,response.version==op.base+1 else{throw Wire.Problem(status:200,code:"unexpected_response")}
-        try SharedKeychain.put(pendingKey(s),nil);pending=false;select(nil);try await refresh()
-    }
-    private func discard(){run{if let s=space{try SharedKeychain.put(pendingKey(s),nil)};pending=false;select(nil);try await refresh()}}
     private func leave(){run{if let s=space{_ = try await rpc(.leave,JSONEncoder().encode(["space":s]))};showBackup="";try await refresh()}}
     private func block(_ category:String?){
         run{
@@ -492,14 +431,24 @@ struct PartnerBindingView: View {
     }
     private func logout(){
         run{
-            let oldToken=token
-            try SharedKeychain.put("session",nil);reset()
-            let remote=(try? await Wire.shared(.logout,body:empty,token:oldToken)) != nil
+            let remote=try await onlineAccount.signOut()
+            reset()
             status=remote ? "已退出登录。" : "本机已退出，未能确认线上会话撤销。"
         }
     }
     private func showKey(_ name:String,_ label:String){
         run{guard let value=try SharedKeychain.get(name) else{throw SharedCipher.Failure(reason:"本机没有此密钥。")};showBackup=value;backupTitle=label}
     }
-    private func reset(){try? onlineAccount.readStoredSession();journal.authChanged(workspace:workspace);clearInvite();token=nil;account="";space=nil;bound=false;circle=nil;showBackup="";incoming="";rows=[];pending=false;select(nil)}
+    private func expireSession() {
+        guard let raw=try? SharedKeychain.get("session"),
+              let current=try? JSONDecoder().decode(PartnerAccount.Session.self,from:Data(raw.utf8)),
+              current.token==token else {return}
+        try? SharedKeychain.put("session",nil)
+        reset()
+    }
+
+    private func reset(){
+        try? onlineAccount.readStoredSession();journal.authChanged(workspace:workspace);clearInvite()
+        bindingEpoch=UUID();token=nil;account="";space=nil;bound=false;circle=nil;showBackup="";incoming="";restoreCircle="";deletePasswordInput=""
+    }
 }

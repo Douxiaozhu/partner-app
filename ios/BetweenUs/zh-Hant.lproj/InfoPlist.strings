@@ -1,5 +1,8 @@
 /* Localized label displayed on the iPhone Home Screen. */
 "CFBundleDisplayName" = "伴侶";
-"NSCameraUsageDescription" = "只在你點拍照時使用相機，將禮物照片儲存在本機。";
+"NSCameraUsageDescription" = "只有點拍照時才會用相機，供你拍攝約會、日記、禮物或頭像照片。";
 
 "NSLocationWhenInUseUsageDescription" = "只在你主動開啟約會見面或私密足跡時，使用 App 期間讀取位置。";
+"NSFaceIDUsageDescription" = "使用 Face ID 驗證身分，以解鎖伴侶或更改 App 鎖。";
+"NSCalendarsFullAccessUsageDescription" = "當你選擇與行事曆同步時，管理和更新由伴侶連結的約會行事曆活動。";
+"NSRemindersFullAccessUsageDescription" = "當你確認匯出時，將所選待辦事項複製到你選擇的提醒事項列表。";

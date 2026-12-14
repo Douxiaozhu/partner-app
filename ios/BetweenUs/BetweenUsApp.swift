@@ -19,6 +19,9 @@ struct BetweenUsApp: App {
     @State private var requireAccount = false
     private let enrollmentPreference = "partner.require-account-on-this-install.v1"
     @State private var bootError: String?
+    @State private var curtain=PrivacyCurtain()
+    @State private var navigationSession=UUID()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -29,15 +32,36 @@ struct BetweenUsApp: App {
                             NavigationStack { AccountWelcomeView(canClose: false) }
                                 .transition(.opacity)
                         } else {
-                            RootView(alerts: alerts).id(ObjectIdentifier(workspace.active))
+                            RootView(alerts: alerts).id(navigationSession)
                                 .environment(workspace.active).environment(workspace).environmentObject(journal)
                                 .transition(.opacity)
                         }
                     }
                     .environmentObject(account)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.31), value: account.session != nil && !account.arrival)
-                    .tint(themeColor(workspace.active.snapshot.profile.theme))
-                    .onChange(of: account.session) { _, _ in journal.authChanged(workspace: workspace) }
+                    .tint(themeColor(workspace.device.theme))
+                    .environment(\.locale,workspace.device.language.locale)
+                    .onChange(of:workspace.device.language,initial:true) { _,language in
+                        AppCopy.current=language
+                        workspace.active.syncLocalAlerts()
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for:UIApplication.willResignActiveNotification)) { _ in
+                        curtain.show()
+                    }
+                    .onChange(of:phase) { _,scene in
+                        if scene == .active {curtain.hide()}
+                        else {curtain.show()}
+                    }
+                    .onChange(of:workspace.active.mirrorScope) { previous,next in
+                        if let previous,next != previous {
+                            // Discard privileged sheets only when an authenticated mirror is lost or replaced.
+                            navigationSession=UUID()
+                        }
+                    }
+                    .onChange(of: account.session) { before,after in
+                        if let before,before.username != after?.username {navigationSession=UUID()}
+                        journal.authChanged(workspace:workspace)
+                    }
                 } else if let bootError {
                     ContentUnavailableView {
                         Label(L("无法打开手帐"), systemImage: "exclamationmark.triangle")
@@ -70,9 +94,34 @@ struct BetweenUsApp: App {
             requireAccount = required
             // A keychain read problem should not take existing private, offline records away.
             try? account.readStoredSession()
-            AppCopy.current = opened.snapshot.profile.language ?? .simplified
-            workspace = DiaryWorkspace(local:opened)
+            workspace = try DiaryWorkspace(local:opened)
         } catch { bootError = error.localizedDescription }
+    }
+}
+
+/// Separate, opaque non-key windows sit above sheets and photo full-screen covers.
+@MainActor private final class PrivacyCurtain {
+    private var windows:[ObjectIdentifier:UIWindow]=[:]
+    func show() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes
+            where scene.activationState != .unattached && scene.activationState != .background {
+            let key=ObjectIdentifier(scene)
+            guard windows[key]==nil else {continue}
+            let window=UIWindow(windowScene:scene)
+            window.windowLevel=UIWindow.Level(rawValue:UIWindow.Level.alert.rawValue+1)
+            window.isUserInteractionEnabled=false
+            let controller=UIViewController()
+            controller.view.backgroundColor = .systemBackground
+            controller.view.isAccessibilityElement=false
+            window.rootViewController=controller
+            window.backgroundColor = .systemBackground
+            windows[key]=window
+            window.isHidden=false
+        }
+    }
+    func hide() {
+        for window in windows.values {window.isHidden=true}
+        windows.removeAll()
     }
 }
 
@@ -185,12 +234,12 @@ struct RootView: View {
     @Environment(DiaryStore.self) private var store
     @Environment(DiaryWorkspace.self) private var workspace
     @EnvironmentObject private var journal: WholeDiaryCoordinator
-    private var isLocked: Bool { workspace.original.snapshot.profile.locked || store.snapshot.profile.locked }
+    private var isLocked: Bool { workspace.device.locked }
+    private var unlocked:Bool { workspace.device.unlocked }
     @Environment(\.scenePhase) private var scene
-    @State private var unlocked = false
     @State private var authBusy = false
     @State private var unlockAttempt = UUID()
-    @State private var language = AppCopy.current
+    @State private var unlockIssue:String?
     @State private var route: DateAlertRoute?
     private enum MainTab: Hashable { case home, plans, chat, memories, us }
     @State private var activeTab: MainTab = .home
@@ -215,21 +264,14 @@ struct RootView: View {
                 ContentUnavailableView {
                     Label(L("伴侣"), systemImage: "lock.shield")
                 } description: {
-                    Text(L("用面容、指纹或设备密码打开私人手帐。"))
+                    Text(unlockIssue ?? L("用面容、指纹或设备密码打开私人手帐。"))
                 } actions: {
                     Button(L(authBusy ? "验证中…" : "解锁"), systemImage: "lock.open") { authenticate() }
                         .buttonStyle(.borderedProminent).disabled(authBusy)
                 }
             }
         }
-        .id(language)
-        .environment(\.locale, language.locale)
-        .onChange(of: store.snapshot.profile.language) { _, value in
-            let resolved = value ?? .simplified
-            AppCopy.current = resolved
-            language = resolved
-        }
-        .tint(themeColor(store.snapshot.profile.theme))
+        .tint(themeColor(workspace.device.theme))
         .overlay {
             if scene != .active && isLocked {
                 Rectangle().fill(.background).ignoresSafeArea()
@@ -240,7 +282,8 @@ struct RootView: View {
             guard scene == .active, !isLocked || unlocked else {return}
             await journal.foreground(workspace:workspace)
         }
-        .onChange(of: store.nativeRevision) { _, _ in journal.wakeForBinding() }
+        .onChange(of: store.nativeRevision) { _, _ in journal.wakeForBinding();openExpenseAlert() }
+        .onChange(of:ObjectIdentifier(store)) { _,_ in openExpenseAlert() }
         .onChange(of: alerts.pendingDateID) { _, _ in openExpenseAlert() }
         .onChange(of: unlocked) { _, _ in openExpenseAlert() }
         .onChange(of: store.snapshot.archivedAt) { _, archived in
@@ -257,28 +300,54 @@ struct RootView: View {
         .onChange(of: scene) { _, value in
             if value == .background {
                 unlockAttempt = UUID()
-                unlocked = false
+                workspace.device.unlocked = false
                 if isLocked { route = nil }
             }
             if value == .active { store.syncLocalAlerts(); openExpenseAlert() }
         }
-        .onChange(of: isLocked) { _, value in if value { unlocked = false; route = nil } }
-        .alert(L("无法完成操作"), isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
-            Button(L("好"), role: .cancel) { store.error = nil }
-        } message: { Text(store.error ?? "") }
+        .task(id: errorKey) { await showReportedError() }
+    }
+
+    private var errorKey:String? {
+        guard scene == .active,!isLocked || unlocked else {return nil}
+        return store.error ?? workspace.original.error
+    }
+
+    @MainActor private func showReportedError() async {
+        guard let message=errorKey else {return}
+        let source=store.error != nil ? store : workspace.original
+        for _ in 0..<30 {
+            guard !Task.isCancelled,errorKey==message else {return}
+            if let window=UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene})
+                .first(where:{$0.activationState == .foregroundActive})?.keyWindow,
+               var top=window.rootViewController {
+                while let presented=top.presentedViewController {top=presented}
+                if !(top is UIAlertController),!top.isBeingPresented,!top.isBeingDismissed,
+                   top.viewIfLoaded?.window != nil {
+                    let alert=UIAlertController(title:L("无法完成操作"),message:message,preferredStyle:.alert)
+                    alert.addAction(UIAlertAction(title:L("好"),style:.cancel){ _ in
+                        if source.error==message {source.error=nil}
+                    })
+                    top.present(alert,animated:true)
+                    return
+                }
+            }
+            do {try await Task.sleep(for:.milliseconds(180))} catch {return}
+        }
     }
 
     private func openExpenseAlert() {
         guard scene == .active, let id = alerts.pendingDateID,
-              !isLocked || unlocked else { return }
+              !isLocked || unlocked,store.snapshot.archivedAt == nil,
+              store.snapshot.dates.contains(where: { $0.id == id }) else { return }
         alerts.pendingDateID = nil
-        guard store.snapshot.archivedAt == nil, store.snapshot.dates.contains(where: { $0.id == id }) else { return }
         route = DateAlertRoute(id: id)
     }
 
     private func authenticate() {
         guard !authBusy else { return }
         authBusy = true
+        unlockIssue=nil
         let attempt = UUID()
         unlockAttempt = attempt
         Task { @MainActor in
@@ -286,9 +355,13 @@ struct RootView: View {
             do {
                 let accepted = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: L("解锁你的私人恋爱手帐"))
                 guard unlockAttempt == attempt, scene != .background else { return }
-                unlocked = accepted
+                workspace.device.unlocked=accepted
             } catch {
-                if unlockAttempt == attempt && (error as? LAError)?.code != .userCancel { store.report(error) }
+                let quiet:[LAError.Code]=[.userCancel,.systemCancel,.appCancel]
+                if unlockAttempt==attempt,(error as? LAError).map({!quiet.contains($0.code)}) ?? true {
+                    // Surface sign-in errors on the lock screen rather than behind it.
+                    unlockIssue=L(error.localizedDescription)
+                }
             }
         }
     }
@@ -342,7 +415,7 @@ struct PhotoDraft {
     }
 }
 
-private struct DecodedDiaryPhoto: @unchecked Sendable {
+struct DecodedDiaryPhoto: @unchecked Sendable {
     // CGImage is immutable. UIKit views and UIImage wrappers stay on the main actor.
     let image: CGImage
 }
@@ -356,15 +429,31 @@ private actor DiaryImageCache {
         return cache
     }()
 
-    func read(url: URL, data: Data?, pixels: Int, cacheResult: Bool) -> DecodedDiaryPhoto? {
-        if Task.isCancelled { return nil }
-        return autoreleasepool {
-            let attrs = data == nil ? try? FileManager.default.attributesOfItem(atPath: url.path) : nil
-            let identity = data == nil
-                ? "\(attrs?[.systemFileNumber] ?? "-"):\(attrs?[.modificationDate] ?? "-"):\(attrs?[.size] ?? "-")"
-                : "draft"
-            let key = "\(url.path)|\(identity)|\(pixels)" as NSString
-            if cacheResult, let image = cache.object(forKey: key) { return DecodedDiaryPhoto(image: image) }
+    private let decoders:OperationQueue = {
+        let queue=OperationQueue()
+        queue.maxConcurrentOperationCount=3;queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
+    func read(url:URL,data:Data?,pixels:Int,cacheResult:Bool) async -> DecodedDiaryPhoto? {
+        if Task.isCancelled {return nil}
+        let attrs=data==nil ? try? FileManager.default.attributesOfItem(atPath:url.path) : nil
+        let identity=data==nil ? "\(attrs?[.systemFileNumber] ?? "-"):\(attrs?[.modificationDate] ?? "-"):\(attrs?[.size] ?? "-")" : "draft"
+        let key="\(url.path)|\(identity)|\(pixels)" as NSString
+        if cacheResult,let image=cache.object(forKey:key) {return DecodedDiaryPhoto(image:image)}
+        let result:DecodedDiaryPhoto?=await withCheckedContinuation { continuation in
+            decoders.addOperation {
+                continuation.resume(returning:Self.decode(url:url,data:data,pixels:pixels))
+            }
+        }
+        if let result,cacheResult {
+            cache.setObject(result.image,forKey:key,cost:result.image.bytesPerRow * result.image.height)
+        }
+        return Task.isCancelled ? nil : result
+    }
+
+    nonisolated private static func decode(url:URL,data:Data?,pixels:Int) -> DecodedDiaryPhoto? {
+        autoreleasepool {
             let options = [kCGImageSourceShouldCache: false] as CFDictionary
             let source = data.flatMap { CGImageSourceCreateWithData($0 as CFData, options) }
                 ?? CGImageSourceCreateWithURL(url as CFURL, options)
@@ -374,7 +463,6 @@ private actor DiaryImageCache {
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceThumbnailMaxPixelSize: pixels
             ] as CFDictionary) else { return nil }
-            if cacheResult { cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height) }
             return DecodedDiaryPhoto(image: image)
         }
     }
@@ -385,6 +473,7 @@ struct DiaryPhoto: View {
     let id: UUID
     var data: Data? = nil
     var side: CGFloat = 76
+    var sourceURL:URL?=nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var thumbnail: UIImage?
 
@@ -399,9 +488,9 @@ struct DiaryPhoto: View {
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: 12))
         .accessibilityLabel(L("照片"))
-        .task(id: "\(id)-\(Int(side))") {
+        .task(id: "\((sourceURL ?? store.mediaURL(id)).path)-\(Int(side))") {
             thumbnail = nil
-            let image = await DiaryImageCache.shared.read(url: store.mediaURL(id), data: data,
+            let image = await DiaryImageCache.shared.read(url: sourceURL ?? store.mediaURL(id), data: data,
                                                          pixels: Int(min(660, side * 3)), cacheResult: true)
             guard !Task.isCancelled, let image else { return }
             let loaded = UIImage(cgImage: image.image)
@@ -492,24 +581,35 @@ struct PhotoEditor: View {
         }
     }
 
-    private func insertCaptured(_ photo: UIImage) {
-        guard value.ids.count < limit else { return }
-        let dimension = max(photo.size.width, photo.size.height)
-        guard dimension.isFinite && dimension > 0 else {
-            store.report(DiaryError.invalid(L("无法读取拍摄的照片。"))); return
+    private func insertCaptured(_ photo:UIImage) {
+        guard !busy,value.ids.count<limit else {return}
+        busy=true;value.importing=true
+        Task { @MainActor in
+            defer {busy=false;value.importing=false}
+            guard let jpeg=await CapturedPhotoJPEG.convert(photo) else {
+                store.report(DiaryError.invalid(L("无法读取拍摄的照片。")));return
+            }
+            if !Task.isCancelled {value.insert(jpeg,limit:limit)}
         }
-        let factor = min(1, 2200 / dimension)
-        let size = CGSize(width: max(1, floor(photo.size.width * factor)),
-                          height: max(1, floor(photo.size.height * factor)))
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = true
-        format.scale = 1
-        let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { context in
-            UIColor.white.setFill()
-            context.cgContext.fill(CGRect(origin: .zero, size: size))
-            photo.draw(in: CGRect(origin: .zero, size: size))
-        }
-        value.insert(jpeg, limit: limit)
+    }
+
+}
+
+enum CapturedPhotoJPEG {
+    static func convert(_ photo:UIImage) async -> Data? {
+        await Task.detached(priority:.userInitiated) {
+            let longest=max(photo.size.width,photo.size.height)
+            guard longest.isFinite,longest>0 else {return nil}
+            let ratio=min(1,2200/longest)
+            let size=CGSize(width:max(1,(photo.size.width*ratio).rounded(.down)),height:max(1,(photo.size.height*ratio).rounded(.down)))
+            let format=UIGraphicsImageRendererFormat()
+            format.opaque=true;format.scale=1
+            return UIGraphicsImageRenderer(size:size,format:format).jpegData(withCompressionQuality:0.85) { result in
+                result.cgContext.setFillColor(UIColor.white.cgColor)
+                result.cgContext.fill(CGRect(origin:.zero,size:size))
+                photo.draw(in:CGRect(origin:.zero,size:size))
+            }
+        }.value
     }
 }
 
@@ -521,6 +621,7 @@ struct PhotoSelection: Identifiable {
     let id: UUID
     let ids: [UUID]
     var month: Date? = nil
+    var files:[UUID:URL]=[:]
 }
 
 struct PhotoStrip: View {
@@ -579,7 +680,7 @@ struct PhotoFullscreen: View {
         NavigationStack {
             TabView(selection: $page) {
                 ForEach(selection.ids, id: \.self) { id in
-                    DiaryPhotoPage(id: id, active: page == id)
+                    DiaryPhotoPage(id:id,active:page==id,sourceURL:selection.files[id])
                         .tag(id)
                 }
             }
@@ -599,6 +700,7 @@ private struct DiaryPhotoPage: View {
     @Environment(DiaryStore.self) private var store
     let id: UUID
     let active: Bool
+    let sourceURL:URL?
     @State private var image: UIImage?
     @State private var missing = false
     @State private var scale: CGFloat = 1
@@ -640,7 +742,7 @@ private struct DiaryPhotoPage: View {
         }
         .task(id: active) {
             guard active else { image = nil; missing = false; scale = 1; return }
-            let result = await DiaryImageCache.shared.read(url: store.mediaURL(id), data: nil,
+            let result = await DiaryImageCache.shared.read(url: sourceURL ?? store.mediaURL(id), data: nil,
                                                           pixels: 2200, cacheResult: false)
             guard !Task.isCancelled else { return }
             image = result.map { UIImage(cgImage: $0.image) }
@@ -651,30 +753,31 @@ private struct DiaryPhotoPage: View {
 
 struct PhotoWall: View {
     @Environment(DiaryStore.self) private var store
+    @Environment(DiaryWorkspace.self) private var workspace
     var dates: [DateEntry]
     @State private var selected: PhotoSelection?
     @Namespace private var photoSpace
     private var grid: [GridItem] { [GridItem(.adaptive(minimum: 96), spacing: 5)] }
     private struct Month: Identifiable {
         let id: Date
-        let ids: [UUID]
+        let ids:[UUID]
+        let files:[UUID:URL]
     }
     private var albums: [Month] {
         let calendar = DiaryCalendar.calendar
-        var events: [(at: Date, ids: [UUID])] = dates.filter { !$0.photos.isEmpty }.map { ($0.when, $0.photos) }
-        for expense in store.snapshot.expenses where expense.kind == .gift {
-            if let photos = expense.photos, !photos.isEmpty { events.append((expense.date, photos)) }
+        var events:[(at: Date, ids: [UUID], owner: DiaryStore)]=dates.filter{!$0.photos.isEmpty}.map{($0.when,$0.photos,store)}
+        for expense in workspace.original.snapshot.expenses where expense.kind == .gift {
+            if let photos=expense.photos,!photos.isEmpty {events.append((expense.date,photos,workspace.original))}
         }
-        // Group one sorted pass instead of sorting all events again for every visible month and tap.
-        var grouped: [Date: [UUID]] = [:]
-        var known: [Date: Set<UUID>] = [:]
-        for event in events.sorted(by: { $0.at > $1.at }) {
-            guard let month = calendar.dateInterval(of: .month, for: event.at)?.start else { continue }
-            for id in event.ids where known[month, default: []].insert(id).inserted {
-                grouped[month, default: []].append(id)
+        var grouped:[Date:[UUID]]=[:], files:[Date:[UUID:URL]]=[:]
+        for event in events.sorted(by:{$0.at>$1.at}) {
+            guard let month=calendar.dateInterval(of:.month,for:event.at)?.start else {continue}
+            for id in event.ids where files[month]?[id]==nil {
+                grouped[month,default:[]].append(id)
+                files[month,default:[:]][id]=event.owner.mediaURL(id)
             }
         }
-        return grouped.keys.sorted(by: >).map { Month(id: $0, ids: grouped[$0] ?? []) }
+        return grouped.keys.sorted(by:>).map{Month(id:$0,ids:grouped[$0] ?? [],files:files[$0] ?? [:])}
     }
 
     var body: some View {
@@ -691,11 +794,11 @@ struct PhotoWall: View {
                             LazyVGrid(columns: grid, spacing: 5) {
                                 ForEach(month.ids, id: \.self) { id in
                                     Button {
-                                        selected = PhotoSelection(id: id, ids: month.ids, month: month.id)
+                                        selected = PhotoSelection(id:id,ids:month.ids,month:month.id,files:month.files)
                                     } label: {
                                         Color.clear.aspectRatio(1, contentMode: .fit)
                                             .overlay { GeometryReader { geometry in
-                                                DiaryPhoto(id: id, side: max(1, geometry.size.width))
+                                                DiaryPhoto(id:id,side:max(1,geometry.size.width),sourceURL:month.files[id])
                                             } }
                                     }.buttonStyle(DiaryTileStyle())
                                         .matchedTransitionSource(id: PhotoOrigin(id: id, month: month.id), in: photoSpace)

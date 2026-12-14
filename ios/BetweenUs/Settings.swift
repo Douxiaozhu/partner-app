@@ -100,10 +100,12 @@ struct AppSettingsView: View {
                     Label(L("封存手帐"), systemImage: "archivebox")
                 }
             }
+            #if DEBUG
             Section(L("安装提醒")) {
                 Text(L("免费签名到期前建议导出备份。重新运行时使用同一个 Personal Team 和 Bundle ID，不要先删除手机上的 App。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            #endif
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L("设置"))
@@ -144,7 +146,7 @@ struct AppSettingsView: View {
         } message: {
             let warning = L("无法撤销。系统不会自动保留一份可恢复的副本，请先导出你需要的记录。")
             let calendar = clearIncludesCalendar ? "\n\n" + L("已同步的 Apple 日历事件可保留，也可与手帐计划一起清除。只会删除由本 App 同步的事件。") : ""
-            let lock = clearScope == .all && diary.profile.locked ? "\n\n" + L("此操作需要设备身份验证，清除后应用锁仍保持开启。") : ""
+            let lock = clearScope == .all && workspace.device.locked ? "\n\n" + L("此操作需要设备身份验证，清除后应用锁仍保持开启。") : ""
             Text(warning + calendar + lock)
         }
         .alert(L("操作结果"), isPresented: Binding(get: { status != nil || fileError != nil },
@@ -161,8 +163,7 @@ struct AppSettingsView: View {
                     EntryLink(title: L("昵称与头像"), subtitle: diary.profile.start?.diaryDay ?? L("尚未设置恋爱开始日期"), icon: "person.crop.circle")
                 }
             }.buttonStyle(.plain)
-            Button(diary.profile.locked ? L("关闭应用锁") : L("开启应用锁"), systemImage: "lock.shield") { changeLock() }
-                .disabled(authenticationBusy)
+            DeviceLockButton().disabled(authenticationBusy)
         }
     }
 
@@ -172,32 +173,18 @@ struct AppSettingsView: View {
             LabeledContent(L("照片占用"), value: ByteCountFormatter.string(fromByteCount: Int64(store.mediaBytes), countStyle: .file))
             DiaryBackupAction(title: "导出本地备份", prominent: false)
                 .disabled(backupStage != nil)
-            Button(L("从备份恢复"), systemImage: "square.and.arrow.down") { importBackup = true }
-                .disabled(backupStage != nil)
+            Button(L("从备份恢复"), systemImage:"square.and.arrow.down") {importBackup=true}
+                .disabled(backupStage != nil || store.mirrorScope != nil)
             if let backupStage { ProgressView(backupStage) }
             Menu {
                 ForEach(ClearScope.allCases, id: \.self) { scope in
                     Button(L(scope.rawValue), role: .destructive) { clearScope = scope; clearConfirm = true }
                 }
             } label: { Label(L("清除本地数据…"), systemImage: "trash").foregroundStyle(.red) }
-                .disabled(authenticationBusy)
+                .disabled(authenticationBusy || store.mirrorScope != nil)
         } header: { Text(L("本地存储与备份")) } footer: {
-            Text(L("App 不同步或上传记录。备份包含照片及文字，未加密。若只想保存在手机，请在文件 App 选择「我的 iPhone」，不要选择 iCloud Drive。"))
-        }
-    }
-
-    private func changeLock() {
-        guard !authenticationBusy else { return }
-        authenticationBusy = true
-        Task { @MainActor in
-            defer { authenticationBusy = false }
-            let wasLocked = diary.profile.locked
-            do {
-                let reason = wasLocked ? L("确认关闭手帐应用锁") : L("确认开启手帐应用锁")
-                guard try await verifyOwner(reason: reason) else { return }
-                try store.edit { $0.profile.locked = !wasLocked }
-            } catch where authenticationWasCancelled(error) { }
-            catch { fileError = L(error.localizedDescription) }
+            Text(L("绑定并启用同步后，双方可查看和编辑加密同步的手帐。礼物开支和时光胶囊不会共享。本地导出的备份未加密，请妥善保管。"))
+            if store.mirrorScope != nil {Text(L("绑定期间不能批量清除或从文件覆盖手帐。"))}
         }
     }
 
@@ -216,7 +203,7 @@ struct AppSettingsView: View {
     }
 
     private func restore() {
-        guard let file = pending else { return }
+        guard let file = pending,store.mirrorScope==nil,workspace.active === store else {pending=nil;return}
         pending = nil
         backupStage = L("正在恢复备份…")
         Task { @MainActor in
@@ -229,16 +216,17 @@ struct AppSettingsView: View {
     }
 
     private func clear(removeCalendarEvents: Bool) {
-        guard let scope = clearScope, !authenticationBusy else { return }
+        guard let scope = clearScope,!authenticationBusy,store.mirrorScope==nil,workspace.active === store else {clearScope=nil;return}
         clearScope = nil
         authenticationBusy = true
         Task { @MainActor in
             defer { authenticationBusy = false }
             var calendarsRemoved = false
             do {
-                if scope == .all && diary.profile.locked {
+                if scope == .all && workspace.device.locked {
                     guard try await verifyOwner(reason: L("验证身份后永久清除手帐")) else { return }
                 }
+                guard workspace.active === store,store.mirrorScope==nil else {return}
                 try store.edit { data in
                     let links = removeCalendarEvents && (scope == .all || scope == .plans)
                         ? data.plans.compactMap(\.calendarLink) : []
@@ -254,7 +242,7 @@ struct AppSettingsView: View {
                         }
                         data.places.removeAll()
                     case .special: data.special.removeAll()
-                    case .journals: data.journals.removeAll()
+                    case .journals: data.journals.removeAll { !$0.isSharedAlbumPhoto && !$0.isSharedSong }
                     case .expenses:
                         data.expenses.removeAll()
                         for i in data.dates.indices { data.dates[i].cost = nil }
@@ -279,6 +267,44 @@ struct AppSettingsView: View {
         }
     }
 
+}
+
+struct DeviceLockButton:View {
+    @Environment(DiaryWorkspace.self) private var workspace
+    @Environment(\.scenePhase) private var phase
+    @State private var busy=false
+    @State private var attempt=UUID()
+    @State private var issue:String?
+
+    var body:some View {
+        Button(L(workspace.device.locked ? "关闭应用锁" : "开启应用锁"),systemImage:"lock.shield",action:change)
+            .disabled(busy)
+            .onChange(of:phase){ _,value in if value == .background {attempt=UUID()} }
+            .alert(L("无法完成操作"),isPresented:Binding(get:{issue != nil},set:{if !$0 {issue=nil}})) {
+                Button(L("好"),role:.cancel){issue=nil}
+            } message:{Text(issue ?? "")}
+    }
+
+    private func change() {
+        guard !busy else {return}
+        busy=true
+        let desired = !workspace.device.locked
+        let id=UUID()
+        attempt=id
+        Task { @MainActor in
+            defer {busy=false}
+            do {
+                let context=LAContext()
+                let reason=L(desired ? "确认开启手帐应用锁" : "确认关闭手帐应用锁")
+                guard try await context.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:reason),
+                      id==attempt,phase != .background else {return}
+                try workspace.device.setLockAfterVerification(desired)
+            } catch {
+                let quiet:[LAError.Code]=[.userCancel,.systemCancel,.appCancel]
+                if id==attempt,(error as? LAError).map({!quiet.contains($0.code)}) ?? true {issue=L(error.localizedDescription)}
+            }
+        }
+    }
 }
 
 struct ArchiveSettingsView: View {
@@ -398,7 +424,12 @@ struct ArchiveHistoryView: View {
                     NavigationLink { DateDetail(id: item.id) } label: { DateRow(item: item) }
                 }
             }
-            Section { DiaryBackupAction(title: "导出完整备份") }
+            Section {
+                NavigationLink {AccountCenterView()} label:{Label(L("账户"),systemImage:"person.crop.circle")}
+                DeviceLockButton()
+                Link(L("隐私政策"),destination:URL(string:SharedCipher.host + "/privacy")!)
+                DiaryBackupAction(title: "导出完整备份")
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L("约会历史"))
@@ -552,6 +583,7 @@ struct SpecialDayEditor: View {
     }
 
     private func save() {
+        guard !saving else {return}
         saving = true
         Task { @MainActor in
             defer { saving = false }

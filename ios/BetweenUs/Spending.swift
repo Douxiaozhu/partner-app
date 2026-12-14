@@ -4,6 +4,7 @@ import UIKit
 
 struct DateSpendingSection: View {
     @Environment(DiaryStore.self) private var store
+    @Environment(DiaryWorkspace.self) private var workspace
     let entry: DateEntry
     @State private var editing: Expense?
 
@@ -11,7 +12,7 @@ struct DateSpendingSection: View {
         let archived = store.snapshot.archivedAt != nil
         let entries = store.snapshot.spending(kind: .date, dateID: entry.id)
         let totals = SpendingMath.totals(entries.map(\.expense))
-        let conversion = SpendingConversion(entries, base: store.snapshot.profile.reportingCurrency)
+        let conversion = SpendingConversion(entries, base: workspace.original.snapshot.profile.reportingCurrency)
         Section {
             if entries.count > 0 { ConversionSummary(summary: conversion) }
             ForEach(totals) { total in
@@ -29,7 +30,7 @@ struct DateSpendingSection: View {
             }
             if !archived {
                 Button(L("添加一笔约会支出"), systemImage: "plus.circle") {
-                    editing = Expense(kind: .date, currency: store.snapshot.profile.reportingCurrency, date: entry.when, dateID: entry.id, category: "餐饮")
+                    editing = Expense(kind: .date, currency: workspace.original.snapshot.profile.reportingCurrency, date: entry.when, dateID: entry.id, category: "餐饮")
                 }
                 if entry.noExpense == true {
                     Button(L("撤销无开支标记"), systemImage: "arrow.uturn.backward") { markNoExpense(false) }
@@ -100,7 +101,7 @@ struct SpendingView: View {
             !monthOnly || (month.map { line.expense.date >= $0.start && line.expense.date < $0.end } ?? false)
         }
         let totals = SpendingMath.totals(entries.map(\.expense))
-        let conversion = SpendingConversion(entries, base: store.snapshot.profile.reportingCurrency)
+        let conversion = SpendingConversion(entries, base: workspace.original.snapshot.profile.reportingCurrency)
         let archived = store.snapshot.archivedAt != nil
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             List {
@@ -127,8 +128,9 @@ struct SpendingView: View {
                                 updating = true
                                 Task { @MainActor in
                                     defer { updating = false }
-                                    let dateFailures = await store.updateRates(retryable.filter { $0.expense.kind == .date })
-                                    let giftFailures = await workspace.original.updateRates(retryable.filter { $0.expense.kind == .gift })
+                                    let currentBase={workspace.original.snapshot.profile.reportingCurrency}
+                                    let dateFailures=await store.updateRates(retryable.filter{$0.expense.kind == .date},base:conversion.base,currentBase:currentBase)
+                                    let giftFailures=await workspace.original.updateRates(retryable.filter{$0.expense.kind == .gift},base:conversion.base,currentBase:currentBase)
                                     let failures = dateFailures + giftFailures
                                     status = failures == 0 ? L("本批汇率已查询。") : LF("有 {0} 笔暂时无法换算。", "\(failures)")
                                 }
@@ -157,7 +159,9 @@ struct SpendingView: View {
                         if line.expense.kind == .date, let id = line.expense.dateID {
                             NavigationLink { DateDetail(id: id) } label: { ExpenseRow(expense: line.expense, legacy: line.legacy) }
                         } else if line.expense.kind == .gift {
-                            NavigationLink { GiftDetail(id: line.expense.id) } label: { ExpenseRow(expense: line.expense) }
+                            NavigationLink { GiftDetail(id:line.expense.id) } label: {
+                                ExpenseRow(expense:line.expense).environment(workspace.original)
+                            }
                         } else {
                             ExpenseRow(expense: line.expense)
                         }
@@ -170,7 +174,7 @@ struct SpendingView: View {
             ToolbarItem(placement: .primaryAction) {
                 if !archived {
                     Button(L("记一笔礼物"), systemImage: "gift") {
-                        editing = Expense(kind: .gift, currency: store.snapshot.profile.reportingCurrency, category: "礼物")
+                        editing = Expense(kind: .gift, currency: workspace.original.snapshot.profile.reportingCurrency, category: "礼物")
                     }
                 }
             }
@@ -180,6 +184,7 @@ struct SpendingView: View {
 }
 
 struct ExpenseRow: View {
+    @Environment(DiaryWorkspace.self) private var workspace
     let expense: Expense
     var legacy = false
 
@@ -194,7 +199,7 @@ struct ExpenseRow: View {
                 Text(expense.title).font(.body.weight(.medium))
                 Text("\(expense.date.diaryDay) · \(legacy ? L("旧版约会") : L(expense.category))")
                     .font(.caption).foregroundStyle(.secondary)
-                if let quote = expense.exchange, quote.from == expense.currency {
+                if let quote=expense.exchange,quote.from==expense.currency,quote.to==workspace.original.snapshot.profile.reportingCurrency {
                     let converted = (expense.amount * quote.rate).formatted(.currency(code: quote.to))
                     Text(LF("约 {0} · 汇率日期 {1}", converted, quote.observed))
                         .font(.caption2).foregroundStyle(.secondary)
@@ -219,7 +224,7 @@ private struct GiftDetail: View {
             if let item = store.snapshot.expenses.first(where: { $0.id == id && $0.kind == .gift }) {
                 List {
                     Section {
-                        ExpenseRow(expense: item)
+                        ExpenseRow(expense:item).environment(store)
                         if !item.note.isEmpty { Text(item.note).foregroundStyle(.secondary) }
                     }
                     if let ids = item.photos, !ids.isEmpty {
@@ -347,21 +352,18 @@ struct ExpenseEditor: View {
         }
     }
 
-    private func receivePhoto(_ photo: UIImage) {
-        guard photos.ids.count < photoLimit else { return }
-        let longest = max(photo.size.width, photo.size.height)
-        guard longest.isFinite && longest > 0 else { validation = L("无法读取拍摄的照片。"); return }
-        let ratio = min(1, 2200 / longest)
-        let size = CGSize(width: max(1, (photo.size.width * ratio).rounded(.down)),
-                          height: max(1, (photo.size.height * ratio).rounded(.down)))
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = true; format.scale = 1
-        let renderer = UIGraphicsImageRenderer(size: size, format: format)
-        let jpeg = renderer.jpegData(withCompressionQuality: 0.85) { _ in
-            photo.draw(in: CGRect(origin: .zero, size: size))
+    private func receivePhoto(_ photo:UIImage) {
+        guard !photos.importing,photos.ids.count<photoLimit else {return}
+        photos.importing=true
+        Task { @MainActor in
+            defer {photos.importing=false}
+            guard let jpeg=await CapturedPhotoJPEG.convert(photo) else {
+                validation=L("无法读取拍摄的照片。");return
+            }
+            guard !Task.isCancelled else {return}
+            photos.insert(jpeg,limit:photoLimit)
+            validation=nil
         }
-        photos.insert(jpeg, limit: photoLimit)
-        validation = nil
     }
 
     private func save(continueEditing: Bool = false) {
@@ -381,13 +383,13 @@ struct ExpenseEditor: View {
         if let original = store.snapshot.expenses.first(where: { $0.id == entry.id }), original.date == entry.date {
             entry.fxDay = original.rateDay()
         } else { entry.fxDay = FXMath.day(entry.date) }
-        if entry.exchange?.matches(currency: entry.currency, base: store.snapshot.profile.reportingCurrency, day: entry.rateDay()) != true {
+        if entry.exchange?.matches(currency: entry.currency, base: workspace.original.snapshot.profile.reportingCurrency, day: entry.rateDay()) != true {
             entry.exchange = nil
         }
         if gift { entry.photos = photos.ids.isEmpty ? nil : photos.ids }
         do {
             try store.edit(media: gift ? photos.data : [:]) { $0.put(entry, in: \.expenses) }
-            store.autoPrice(entry.id)
+            store.autoPrice(entry.id,preferences:workspace.original)
             if continueEditing && !gift {
                 item = Expense(kind: .date, currency: entry.currency, date: entry.date,
                                dateID: entry.dateID, category: entry.category)

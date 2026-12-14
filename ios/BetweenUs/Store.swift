@@ -548,6 +548,49 @@ enum DateExpenseAlerts {
 }
 
 
+@MainActor @Observable final class DeviceSettings {
+    private static let lockSlot="device-app-lock-v1"
+    private let defaults:UserDefaults
+    private var lockChoice:Bool?
+    private(set) var language:SupportedLocale
+    private(set) var theme:String
+    var unlocked=false
+    var locked:Bool {lockChoice ?? false}
+
+    init(legacy:Profile,defaults:UserDefaults = .standard) throws {
+        self.defaults=defaults
+        language=defaults.string(forKey:"partner.device.language").flatMap(SupportedLocale.init(rawValue:))
+            ?? legacy.language ?? SupportedLocale.preferred(Locale.preferredLanguages)
+        theme=ThemePalette.find(defaults.string(forKey:"partner.device.theme") ?? legacy.theme).id
+        lockChoice=try DeviceLockPreference.storedChoice(SharedKeychain.get(Self.lockSlot))
+        try preserveLegacyLock(legacy.locked)
+        AppCopy.current=language
+    }
+
+    // Only migrate an older affirmative, and never overwrite an explicit choice.
+    func preserveLegacyLock(_ old:Bool) throws {
+        if DeviceLockPreference.shouldMigrate(lockChoice,legacyLocked:old) {
+            try SharedKeychain.put(Self.lockSlot,"on")
+            lockChoice=true
+            unlocked=false
+        }
+    }
+
+    func setLockAfterVerification(_ desired:Bool) throws {
+        try SharedKeychain.put(Self.lockSlot,desired ? "on" : "off")
+        unlocked=true
+        lockChoice=desired
+    }
+
+    func applyAppearance(theme:String,language:SupportedLocale) {
+        AppCopy.current=language
+        defaults.set(language.rawValue,forKey:"partner.device.language")
+        defaults.set(theme,forKey:"partner.device.theme")
+        self.language=language
+        self.theme=ThemePalette.find(theme).id
+    }
+}
+
 @MainActor @Observable final class DiaryWorkspace {
     struct Lease {
         let claim: UUID
@@ -555,10 +598,14 @@ enum DateExpenseAlerts {
         let store: DiaryStore
     }
     let original: DiaryStore
+    let device:DeviceSettings
     private(set) var active: DiaryStore
     @ObservationIgnored private var verified: Lease?
     @ObservationIgnored private var mirrors: [DiaryMirrorScope:DiaryStore]=[:]
-    init(local: DiaryStore) { original=local; active=local }
+    init(local: DiaryStore) throws {
+        original=local;active=local
+        device=try DeviceSettings(legacy:local.snapshot.profile)
+    }
 
     /// Requires a verified current session, scope and consent before calling. Does not mount an empty draft.
     func prepareVerified(account:String, space:UUID) throws -> Lease {
@@ -568,6 +615,7 @@ enum DateExpenseAlerts {
         let store:DiaryStore
         if let existing=mirrors[scope] { store=existing }
         else { store=try DiaryStore(mirrorScope:scope); mirrors[scope]=store }
+        try device.preserveLegacyLock(store.snapshot.profile.locked)
         let lease=Lease(claim:UUID(),scope:scope,store:store)
         verified=lease
         return lease

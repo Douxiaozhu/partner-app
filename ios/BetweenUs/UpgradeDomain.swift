@@ -1,5 +1,20 @@
 import Foundation
 
+/// Keychain choice takes precedence over historical per-diary fields, including "off".
+enum DeviceLockPreference {
+    static func storedChoice(_ value:String?) throws -> Bool? {
+        switch value {
+        case nil:return nil
+        case "on":return true
+        case "off":return false
+        default:throw DiaryError.invalid("无法安全读取应用锁设置。")
+        }
+    }
+    static func shouldMigrate(_ choice:Bool?,legacyLocked:Bool) -> Bool {
+        choice==nil && legacyLocked
+    }
+}
+
 enum SupportedLocale: String, CaseIterable, Identifiable, Codable {
     case simplified = "zh-Hans", traditional = "zh-Hant", english = "en", japanese = "ja", korean = "ko"
     var id: String { rawValue }
@@ -12,6 +27,21 @@ enum SupportedLocale: String, CaseIterable, Identifiable, Codable {
         case .korean: "한국어"
         }
     }
+    static func preferred(_ languages:[String]) -> Self {
+        for input in languages {
+            let value=input.lowercased().replacingOccurrences(of:"_",with:"-")
+            let parts=value.split(separator:"-")
+            switch parts.first {
+            case "zh": return parts.contains("hant") || (!parts.contains("hans") && parts.contains(where:{ ["tw","hk","mo"].contains($0) })) ? .traditional : .simplified
+            case "en": return .english
+            case "ja": return .japanese
+            case "ko": return .korean
+            default: continue
+            }
+        }
+        return .simplified
+    }
+
     var locale: Locale { Locale(identifier: rawValue.replacingOccurrences(of: "-", with: "_")) }
 }
 

@@ -1,5 +1,8 @@
 /* Localized label displayed on the iPhone Home Screen. */
 "CFBundleDisplayName" = "Partner";
-"NSCameraUsageDescription" = "The camera is used only when you take a photo for a gift record. Photos are stored on this device.";
+"NSCameraUsageDescription" = "Partner uses the camera only when you choose to take a photo for a date, journal entry, gift, or profile.";
 
 "NSLocationWhenInUseUsageDescription" = "Partner uses your location only while you use the app, after you explicitly start a meetup or private date footprints.";
+"NSFaceIDUsageDescription" = "Use Face ID to unlock Partner or change the app lock.";
+"NSCalendarsFullAccessUsageDescription" = "When you choose to sync a date plan, Partner manages the linked events in your calendars.";
+"NSRemindersFullAccessUsageDescription" = "When you choose to export a to-do, Partner copies it to your selected Reminders list.";

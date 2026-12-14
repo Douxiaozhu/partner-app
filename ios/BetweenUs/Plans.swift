@@ -197,7 +197,7 @@ struct PlanDetail: View {
                             }
                         }
                     }
-                    if item.state.active {
+                    if item.state.active || item.calendarLink != nil {
                         if item.calendarLink == nil {
                             CalendarExportSection(draft: CalendarDraft(title: item.title, start: item.when, place: store.snapshot.place(item.place),
                                 activity: item.calendarActivity, duration: Double(item.exportDuration * 60)))
@@ -237,7 +237,10 @@ struct PlanDetail: View {
         .sheet(item: $conversion) { DateEditor(plan: $0) }
         .sheet(isPresented: $showLink) { LinkOnePlanView(id: id) }
         .confirmationDialog(L("删除计划？已关联的日历事件也将删除。"), isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button(L("删除计划"), role: .destructive) { deletePlan() }
+            Button(L("删除计划"), role:.destructive) {deletePlan(removeCalendarEvent:true)}
+            if store.snapshot.plans.first(where:{$0.id==id})?.calendarLink != nil {
+                Button(L("只删除手帐计划，保留日历事件"),role:.destructive) {deletePlan(removeCalendarEvent:false)}
+            }
         }
         .confirmationDialog(L("取消会移除已关联的日历事件。"), isPresented: $confirmCancelSync, titleVisibility: .visible) {
             Button(L("取消并移除日历事件"), role: .destructive) { setState(.cancelled) }
@@ -256,9 +259,9 @@ struct PlanDetail: View {
         catch { store.report(error) }
     }
 
-    private func deletePlan() {
+    private func deletePlan(removeCalendarEvent:Bool) {
         do {
-            if let link = store.snapshot.plans.first(where: { $0.id == id })?.calendarLink {
+            if removeCalendarEvent,let link = store.snapshot.plans.first(where: { $0.id == id })?.calendarLink {
                 try PlanCalendarSync.shared.remove(link)
                 try store.edit { draft in
                     if let i = draft.plans.firstIndex(where: { $0.id == id }) { draft.plans[i].calendarLink = nil }

@@ -2,7 +2,12 @@ import SwiftUI
 import UIKit
 
 enum AppCopy {
-    static var current: SupportedLocale = .simplified
+    private static let lock=NSLock()
+    nonisolated(unsafe) private static var active:SupportedLocale = .simplified
+    static var current:SupportedLocale {
+        get { lock.lock();defer {lock.unlock()};return active }
+        set { lock.lock();defer {lock.unlock()};active=newValue }
+    }
 
     private static let catalogs: [String: [String: String]] = {
         guard let url = Bundle.main.url(forResource: "Translations", withExtension: "json"),
@@ -49,7 +54,7 @@ private struct IconChoice: Identifiable {
 }
 
 struct AppearanceSettings: View {
-    @Environment(DiaryStore.self) private var store
+    @Environment(DiaryWorkspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var icon = IconChoice.all[0]
@@ -147,8 +152,8 @@ struct AppearanceSettings: View {
 
     private func load() {
         guard !ready else { return }
-        theme = store.snapshot.profile.theme
-        locale = store.snapshot.profile.language ?? .simplified
+        theme = workspace.device.theme
+        locale = workspace.device.language
         let active = UIApplication.shared.alternateIconName
         icon = IconChoice.all.first { $0.systemName == active } ?? IconChoice.all[0]
         ready = true
@@ -176,11 +181,10 @@ struct AppearanceSettings: View {
 
     private func finish(theme: String, language: SupportedLocale, note: String?) {
         defer { working = false }
-        do {
-            try store.edit { data in data.profile.theme = theme; data.profile.language = language }
-            if let note { store.error = note }
-            dismiss()
-        } catch { warning = error.localizedDescription }
+        workspace.device.applyAppearance(theme:theme,language:language)
+        workspace.active.syncLocalAlerts()
+        if let note {workspace.active.error=note}
+        dismiss()
     }
 }
 

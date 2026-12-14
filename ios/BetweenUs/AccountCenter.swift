@@ -23,6 +23,13 @@ final class PartnerAccount: ObservableObject {
     func finishArrival() { arrival = false }
     @Published private(set) var passwordConfigured: Bool?
 
+    func signOut() async throws -> Bool {
+        guard let previous=session else {return true}
+        try SharedKeychain.put("session",nil)
+        try readStoredSession()
+        return (try? await Wire.shared(.logout,body:Data("{}".utf8),token:previous.token)) != nil
+    }
+
     func readStoredSession() throws {
         let saved: Session?
         if let raw = try SharedKeychain.get("session") {
@@ -248,31 +255,57 @@ private struct AvatarImport: Transferable {
     }
 }
 
+private actor AvatarDecodeCache {
+    static let shared=AvatarDecodeCache()
+    private let images:NSCache<NSString,CGImage> = {
+        let value=NSCache<NSString,CGImage>();value.countLimit=24;value.totalCostLimit=8*1024*1024;return value
+    }()
+
+    func decode(_ avatar:String) -> DecodedDiaryPhoto? {
+        if Task.isCancelled {return nil}
+        let key=avatar as NSString
+        if let saved=images.object(forKey:key) {return DecodedDiaryPhoto(image:saved)}
+        guard SyncPilotWire.isAccountAvatar(avatar),let bytes=Data(base64Encoded:avatar),
+              let source=CGImageSourceCreateWithData(bytes as CFData,nil),
+              let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
+                kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:256,
+                kCGImageSourceShouldCacheImmediately:true
+              ] as CFDictionary) else {return nil}
+        images.setObject(image,forKey:key,cost:image.bytesPerRow * image.height)
+        return DecodedDiaryPhoto(image:image)
+    }
+}
+
 struct AccountAvatarView: View {
-    let avatar: String?
-    let side: CGFloat
-    var body: some View {
+    let avatar:String?
+    let side:CGFloat
+    @State private var image:UIImage?
+    @State private var loaded:String?
+    var body:some View {
         Group {
-            if let avatar, SyncPilotWire.isAccountAvatar(avatar),
-               let bytes = Data(base64Encoded: avatar), let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 256
-               ] as CFDictionary) {
-                Image(uiImage: UIImage(cgImage: cg)).resizable().scaledToFill()
+            if loaded==avatar,let image {
+                Image(uiImage:image).resizable().scaledToFill()
             } else {
                 ZStack {
                     Circle().fill(.tint.opacity(0.12))
-                    Image(systemName: "person.crop.circle.fill").font(.system(size: side * 0.52, weight: .medium))
+                    Image(systemName:"person.crop.circle.fill").font(.system(size:side*0.52,weight:.medium))
                         .symbolRenderingMode(.hierarchical).foregroundStyle(.tint)
                 }
             }
         }
-        .frame(width: side, height: side)
+        .frame(width:side,height:side)
         .clipShape(.circle)
-        .overlay { Circle().strokeBorder(.primary.opacity(0.07)) }
+        .overlay {Circle().strokeBorder(.primary.opacity(0.07))}
         .accessibilityHidden(true)
+        .task(id:avatar) {
+            guard let selected=avatar else {image=nil;loaded=nil;return}
+            let decoded=await AvatarDecodeCache.shared.decode(selected)
+            guard !Task.isCancelled else {return}
+            image=decoded.map{UIImage(cgImage:$0.image)}
+            loaded=selected
+        }
     }
 }
 
@@ -406,6 +439,8 @@ struct AccountWelcomeView: View {
         }
     }
 
+    @State private var leftAt:ContinuousClock.Instant?
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -443,7 +478,13 @@ struct AccountWelcomeView: View {
         }
         .privacySensitive().interactiveDismissDisabled(busy)
         .onAppear { entered = true }
-        .onChange(of: scene) { _, phase in if phase == .background { clearSecrets(); focus = nil } }
+        .onChange(of:scene) { _,phase in
+            if phase == .background {leftAt=ContinuousClock.now;focus=nil}
+            if phase == .active {
+                if let leftAt,leftAt.duration(to:ContinuousClock.now) > .seconds(120) {clearSecrets()}
+                leftAt=nil
+            }
+        }
         .onDisappear { clearSecrets(); if canClose && completed { account.finishArrival() } }
         .sensoryFeedback(.selection, trigger: stepChanges)
         .sensoryFeedback(.error, trigger: failures)
@@ -689,6 +730,8 @@ struct AccountCenterView: View {
     @State private var showEditor = false
     @State private var showRecoverySheet = false
     @State private var showPasswordSheet = false
+    @State private var signOutRequested=false
+    @State private var signOutMessage:String?
     @State private var key = ""
     @State private var keyError: String?
 
@@ -723,6 +766,7 @@ struct AccountCenterView: View {
                         Text(L("补充伴侣 ID 后可以设置密码。")).font(.footnote).foregroundStyle(.secondary)
                     }
                     Button { openRecovery() } label: { Label(L("备份备用恢复密钥"), systemImage: "key") }
+                    Button(L("退出登录"),role:.destructive){signOutRequested=true}
                 } footer: {
                     if account.newlyCreated { Text(L("忘记密码时可以用备用恢复密钥登录。建议妥善备份，不要发给别人。")) }
                 }
@@ -738,6 +782,18 @@ struct AccountCenterView: View {
             }
         }.listStyle(.insetGrouped)
         .navigationTitle(L("账户"))
+        .confirmationDialog(L("退出登录"),isPresented:$signOutRequested,titleVisibility:.visible) {
+            Button(L("退出登录"),role:.destructive) {
+                Task { @MainActor in
+                    do {if try await !account.signOut() {signOutMessage=L("本机已退出，未能确认线上会话撤销。")}}
+                    catch {signOutMessage=L(error.localizedDescription)}
+                }
+            }
+            Button(L("取消"),role:.cancel){}
+        } message:{Text(L("本机私人手帐不受影响。"))}
+        .alert(L("操作结果"),isPresented:Binding(get:{signOutMessage != nil},set:{if !$0 {signOutMessage=nil}})) {
+            Button(L("好")){signOutMessage=nil}
+        } message:{Text(signOutMessage ?? "")}
         .task(id: account.session?.token) { await account.refresh() }
         .onChange(of: scene) { _, phase in
             if phase != .active { key = ""; showRecoverySheet = false }
@@ -886,6 +942,8 @@ private struct AccountPasswordEditor: View {
     @State private var busy = false
     @State private var error: String?
 
+    @State private var leftAt:ContinuousClock.Instant?
+
     var body: some View {
         Form {
             Section {
@@ -924,7 +982,13 @@ private struct AccountPasswordEditor: View {
                         (account.passwordConfigured == true && !useRecovery ? current.isEmpty : recovery.isEmpty && !availableStoredKey))
             }
         }
-        .onChange(of: scene) { _, phase in if phase == .background { wipe() } }
+        .onChange(of:scene) { _,phase in
+            if phase == .background {leftAt=ContinuousClock.now}
+            if phase == .active {
+                if let leftAt,leftAt.duration(to:ContinuousClock.now) > .seconds(120) {wipe()}
+                leftAt=nil
+            }
+        }
     }
 
     private var availableStoredKey: Bool { (try? account.recoveryKey()) != nil }

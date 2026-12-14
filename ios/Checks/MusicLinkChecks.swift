@@ -26,6 +26,13 @@ import Foundation
             _ = try MusicLink.metadata(Data(html.utf8), for: netease)
             preconditionFailure("mismatched provider accepted")
         } catch MusicLink.Failure.unavailable {}
+        let raw="""
+          <meta property="og:url" content="http://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT">
+          <meta property="og:title" content="Warm &#X2605;">
+          <meta property="music:musician_description" content="Artist">
+        """
+        let normalized=try MusicLink.metadata(Data(raw.utf8),for:spotify)
+        precondition(normalized.title=="Warm ★" && normalized.artist=="Artist")
         print("PASS: link validation, canonical IDs, explicit versions, provider metadata, and mismatch rejection")
         if CommandLine.arguments.contains("--live") {
             for link in [apple, spotify, netease] {

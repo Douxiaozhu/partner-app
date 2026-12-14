@@ -455,9 +455,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "只在你选择日历同步时，添加或更新本手帐关联的约会，不查看无关日程。";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "当你确认导出时，把这一项待办复制到你选的提醒事项列表。App 不读取现有提醒内容。";
-				INFOPLIST_KEY_NSCameraUsageDescription = "只在你点拍照时使用相机，将礼物照片保存在本机。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "只有点拍照时才会用相机，供你拍摄约会、日记、礼物或头像照片。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "只在你主动开启约会碰面或私密足迹时，使用 App 期间读取位置。";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "用 Face ID 解锁仅保存在本机的私人恋爱手帐。";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "使用面容 ID 验证身份，以解锁伴侣或更改应用锁。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				IPHONEOS_DEPLOYMENT_TARGET = "26.0";
@@ -487,9 +487,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "只在你选择日历同步时，添加或更新本手帐关联的约会，不查看无关日程。";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "当你确认导出时，把这一项待办复制到你选的提醒事项列表。App 不读取现有提醒内容。";
-				INFOPLIST_KEY_NSCameraUsageDescription = "只在你点拍照时使用相机，将礼物照片保存在本机。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "只有点拍照时才会用相机，供你拍摄约会、日记、礼物或头像照片。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "只在你主动开启约会碰面或私密足迹时，使用 App 期间读取位置。";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "用 Face ID 解锁仅保存在本机的私人恋爱手帐。";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "使用面容 ID 验证身份，以解锁伴侣或更改应用锁。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				IPHONEOS_DEPLOYMENT_TARGET = "26.0";

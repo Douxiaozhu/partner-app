@@ -161,7 +161,7 @@ struct HomeView: View {
             }.buttonStyle(DiaryTileStyle())
             Divider().padding(.vertical, 3)
             Button {
-                gift = Expense(kind: .gift, currency: diary.profile.reportingCurrency, category: "礼物")
+                gift = Expense(kind: .gift, currency: workspace.original.snapshot.profile.reportingCurrency, category: "礼物")
             } label: {
                 actionRow(L("记一笔礼物"), icon: "gift")
             }.buttonStyle(DiaryTileStyle())
@@ -440,7 +440,7 @@ private enum HomeSummaryCard: String, CaseIterable, Identifiable {
         case .openWishes: (diary.wishes.filter { !$0.done }.count, "{0} 个")
         case .futurePlans: (diary.upcomingPlans(now: now).count, "{0} 项")
         case .openTodos: (diary.todos.filter { !$0.done }.count, "{0} 项")
-        case .journals: (diary.journals.filter { !$0.isSharedAlbumPhoto && !$0.isSharedSong }.count, "{0} 篇")
+        case .journals: (diary.journals.filter { !$0.isSharedAlbumPhoto && !$0.isSharedSong && $0.unlock==nil }.count, "{0} 篇")
         case .together, .dateSpend, .giftSpend: (0, "{0} 项")
         }
     }
@@ -642,6 +642,7 @@ struct DateDetail: View {
 }
 
 struct DateEditor: View {
+    @Environment(DiaryWorkspace.self) private var workspace
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var item: DateEntry
@@ -734,7 +735,7 @@ struct DateEditor: View {
                 TextField(L("项目，例如晚餐"), text: $expenseTitle)
                 TextField(L("金额"), text: $expenseAmount).keyboardType(.decimalPad)
                 CurrencyMenu(code: Binding(get: {
-                    expenseCurrency ?? store.snapshot.profile.reportingCurrency
+                    expenseCurrency ?? workspace.original.snapshot.profile.reportingCurrency
                 }, set: { expenseCurrency = $0 }))
                 Picker(L("类别"), selection: $expenseCategory) {
                     ForEach(Expense.dateCategories, id: \.self) { Text(L($0)).tag($0) }
@@ -769,7 +770,7 @@ struct DateEditor: View {
                 guard let amount = SpendingMath.parse(expenseAmount, appLocale: AppCopy.current.locale) else {
                     throw DiaryError.invalid(L("请输入大于 0 的有效金额，最多 4 位小数。"))
                 }
-                let currency = expenseCurrency ?? store.snapshot.profile.reportingCurrency
+                let currency = expenseCurrency ?? workspace.original.snapshot.profile.reportingCurrency
                 newExpense = Expense(kind: .date, title: title, amount: amount, currency: currency, date: updated.when,
                                      dateID: updated.id, category: expenseCategory, fxDay: FXMath.day(updated.when))
                 updated.noExpense = nil
@@ -780,12 +781,12 @@ struct DateEditor: View {
             }
             updated.photoAdded = datesAdded
             updated.currency = updated.currency.clean.uppercased()
-            if updated.cost == nil { updated.currency = store.snapshot.profile.reportingCurrency }
+            if updated.cost == nil { updated.currency = workspace.original.snapshot.profile.reportingCurrency }
             if updated.cost != nil {
                 updated.legacyExpenseDay = existing?.when == updated.when
                     ? (existing?.legacyExpenseDay ?? FXMath.day(updated.when)) : FXMath.day(updated.when)
             }
-            if updated.cost == nil || updated.legacyExchange?.matches(currency: updated.currency, base: store.snapshot.profile.reportingCurrency, day: updated.legacyExpenseDay ?? FXMath.day(updated.when)) != true {
+            if updated.cost == nil || updated.legacyExchange?.matches(currency: updated.currency, base: workspace.original.snapshot.profile.reportingCurrency, day: updated.legacyExpenseDay ?? FXMath.day(updated.when)) != true {
                 updated.legacyExchange = nil
             }
             try store.edit(media: photos.data) { data in
@@ -800,8 +801,8 @@ struct DateEditor: View {
                 }
                 if let newExpense { data.put(newExpense, in: \.expenses) }
             }
-            if updated.cost != nil { store.autoPrice(updated.id, legacy: true) }
-            if let newExpense { store.autoPrice(newExpense.id) }
+            if updated.cost != nil { store.autoPrice(updated.id,legacy:true,preferences:workspace.original) }
+            if let newExpense { store.autoPrice(newExpense.id,preferences:workspace.original) }
             if updated.expenseReminder == true,
                store.snapshot.expenseReminderQueue(now: now, limit: Int.max).contains(where: { $0.id == updated.id }) {
                 Task { await store.requestExpenseReminderPermission() }

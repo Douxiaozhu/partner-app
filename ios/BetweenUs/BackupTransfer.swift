@@ -12,6 +12,58 @@ enum BackupFlavor: String, Sendable {
 enum BackupInterop {
     private static let sections = ["places", "dates", "plans", "wishes", "goals", "special", "journals", "expensesV2", "todosV2"]
 
+    // JSONSerialization may hold a JSON number in a binary floating-point NSNumber.
+    // Read money directly as Decimal first and carry it through the interop rewrite.
+    private struct ExactFields:Decodable {
+        struct Exact:Decodable {
+            let decimal:Decimal
+            init(from decoder:any Decoder) throws {
+                let value=try decoder.singleValueContainer()
+                if let text=try? value.decode(String.self) {
+                    guard text.range(of:#"\A(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\z"#,options:.regularExpression) != nil,
+                          let parsed=Decimal(string:text,locale:Locale(identifier:"en_US_POSIX")),!parsed.isNaN else {
+                        throw DiaryError.invalid("备份金额无效。")
+                    }
+                    decimal=parsed
+                } else {decimal=try value.decode(Decimal.self)}
+            }
+        }
+        struct Rate:Decodable {let rate:Exact?}
+        struct DateRow:Decodable {let cost:Exact?;let legacyExchange:Rate?}
+        struct ExpenseRow:Decodable {let amount:Exact?;let exchange:Rate?}
+        let dates:[DateRow]?
+        let expensesV2:[ExpenseRow]?
+    }
+
+    // Encode NSDecimalNumber through Decimal, not JSONSerialization's NSNumber path.
+    // This also avoids changing timestamps, booleans or wire key spelling.
+    private struct Rewrite:Encodable {
+        let value:Any
+        func encode(to encoder:any Encoder) throws {
+            var out=encoder.singleValueContainer()
+            if value is NSNull {try out.encodeNil()}
+            else if let object=value as? [String:Any] {try out.encode(object.mapValues{Rewrite(value:$0)})}
+            else if let list=value as? [Any] {try out.encode(list.map{Rewrite(value:$0)})}
+            else if let text=value as? String {try out.encode(text)}
+            else if let decimal=value as? NSDecimalNumber {try out.encode(decimal.decimalValue)}
+            else if let number=value as? NSNumber {
+                if CFGetTypeID(number)==CFBooleanGetTypeID() {try out.encode(number.boolValue)}
+                else if ["f","d"].contains(String(cString:number.objCType)) {try out.encode(number.doubleValue)}
+                else {try out.encode(number.int64Value)}
+            } else {throw DiaryError.invalid("备份格式无效。")}
+        }
+    }
+    private static func rewrite(_ value:[String:Any]) throws -> Data {
+        let encoder=JSONEncoder()
+        encoder.outputFormatting=[.sortedKeys,.withoutEscapingSlashes]
+        return try encoder.encode(Rewrite(value:value))
+    }
+    private static func retainRate(_ value:inout [String:Any],key:String,rate:Decimal?) {
+        guard let rate,var quote=value[key] as? [String:Any] else {return}
+        quote["rate"]=NSDecimalNumber(decimal:rate)
+        value[key]=quote
+    }
+
     static func metadata(snapshot: Snapshot, flavor: BackupFlavor, now: Date = .now) throws -> Data {
         var portable = snapshot
         portable.profile.locked = false
@@ -46,18 +98,22 @@ enum BackupInterop {
                           finish.int64Value > start.int64Value else { throw DiaryError.invalid("备份日期无效。") }
                     rows[i]["dateEnd"] = end
                 }
-                if let cost = portable.dates[i].cost { rows[i]["cost"] = try androidAmount(cost) }
+                if let cost=portable.dates[i].cost {rows[i]["cost"]=try androidAmount(cost)}
+                retainRate(&rows[i],key:"legacyExchange",rate:portable.dates[i].legacyExchange?.rate)
             }
             object["dates"] = rows
             var expenses = object["expensesV2"] as? [[String: Any]] ?? []
-            for i in expenses.indices { expenses[i]["amount"] = try androidAmount(portable.expenses[i].amount) }
+            for i in expenses.indices {
+                expenses[i]["amount"]=try androidAmount(portable.expenses[i].amount)
+                retainRate(&expenses[i],key:"exchange",rate:portable.expenses[i].exchange?.rate)
+            }
             if object["expensesV2"] != nil { object["expensesV2"] = expenses }
             var days = object["special"] as? [[String: Any]] ?? []
             for i in days.indices {
                 if let reminder = days[i]["remind"] { days[i]["notify"] = reminder }
             }
             object["special"] = days
-            content = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+            content = try rewrite(object)
         }
         guard content.count <= BackupTransfer.maximumSnapshot else { throw DiaryError.invalid("备份记录过大。") }
         var metadata = Data("{\"format\":\"\(flavor.rawValue)\",\"version\":\(flavor.version),\"created\":\(created),\"snapshot\":".utf8)
@@ -112,23 +168,15 @@ enum BackupInterop {
 
     private static func normalizeAndroid(_ raw: Data) throws -> Data {
         var object = try dictionary(raw)
+        let exact:ExactFields
+        do {exact=try JSONDecoder().decode(ExactFields.self,from:raw)}
+        catch {throw DiaryError.invalid("备份金额或汇率无效。")}
         guard var profile = object["profile"] as? [String: Any] else {
             throw DiaryError.invalid("无法读取备份。请选择本 App 导出的完整 JSON 文件。")
         }
         func valid(_ value: Any?) -> Any? { value is NSNull ? nil : value }
         func fallback(_ row: inout [String: Any], _ defaults: [String: Any]) {
             for (key, value) in defaults where valid(row[key]) == nil { row[key] = value }
-        }
-        func convertAmount(_ row: inout [String: Any], key: String) throws {
-            guard let value = valid(row[key]) else { return }
-            if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return }
-            guard let s = value as? String, !s.isEmpty,
-                  s.utf8.allSatisfy({ (48...57).contains($0) || $0 == 46 }),
-                  s.filter({ $0 == "." }).count <= 1,
-                  let amount = Decimal(string: s, locale: Locale(identifier: "en_US_POSIX")), !amount.isNaN else {
-                throw DiaryError.invalid("备份金额无效。")
-            }
-            row[key] = NSDecimalNumber(decimal: amount)
         }
         fallback(&profile, ["first": "", "second": "", "theme": Profile().theme])
         profile["locked"] = false
@@ -143,6 +191,10 @@ enum BackupInterop {
             }
             var rows = value as? [[String: Any]] ?? []
             guard rows.count <= 30_000 else { throw DiaryError.invalid("备份记录过大。") }
+            if (section=="dates" && rows.count != exact.dates?.count ?? 0)
+                || (section=="expensesV2" && rows.count != exact.expensesV2?.count ?? 0) {
+                throw DiaryError.invalid("备份记录格式不一致。")
+            }
             for i in rows.indices {
                 var row = rows[i]
                 switch section {
@@ -151,7 +203,10 @@ enum BackupInterop {
                 case "dates":
                     fallback(&row, ["kind": "其他", "currency": "CNY", "story": "", "rating": 0, "highlight": "", "photos": []])
                     if let end = valid(row.removeValue(forKey: "dateEnd")) { row["endsAt"] = end }
-                    try convertAmount(&row, key: "cost")
+                    if let saved=exact.dates?[i] {
+                        if let cost=saved.cost {row["cost"]=NSDecimalNumber(decimal:cost.decimal)}
+                        retainRate(&row,key:"legacyExchange",rate:saved.legacyExchange?.rate?.decimal)
+                    }
                 case "plans":
                     fallback(&row, ["details": "", "state": "待安排"])
                     row.removeValue(forKey: "calendarLink")
@@ -170,7 +225,10 @@ enum BackupInterop {
                     fallback(&row, ["body": "", "photos": []])
                 case "expensesV2":
                     fallback(&row, ["category": (row["kind"] as? String) == "送礼" ? "礼物" : "其他", "note": ""])
-                    try convertAmount(&row, key: "amount")
+                    if let saved=exact.expensesV2?[i] {
+                        if let amount=saved.amount {row["amount"]=NSDecimalNumber(decimal:amount.decimal)}
+                        retainRate(&row,key:"exchange",rate:saved.exchange?.rate?.decimal)
+                    }
                 case "todosV2":
                     fallback(&row, ["note": "", "notify": false, "done": false])
                 default: break
@@ -179,7 +237,7 @@ enum BackupInterop {
             }
             object[section] = rows
         }
-        return try JSONSerialization.data(withJSONObject: object)
+        return try rewrite(object)
     }
 }
 
@@ -305,8 +363,9 @@ enum BackupTransfer {
                     try withPhotoPool {
                         // Escaped '/' from older JSONEncoder files can expand the raw token.
                         let encoded = try decoder.decode(String.self, from: stream.string(limit: 34 * 1024 * 1024))
-                        guard encoded.utf8.count <= 16 * 1024 * 1024,
-                              let bytes = Data(base64Encoded: encoded), checkImage(bytes) else {
+                        let singleLine=encoded.replacingOccurrences(of:"\r",with:"").replacingOccurrences(of:"\n",with:"")
+                        guard singleLine.utf8.count <= 16 * 1024 * 1024,
+                              let bytes = Data(base64Encoded: singleLine), checkImage(bytes) else {
                             throw DiaryError.invalid("备份有损坏的照片。原有数据未更改。")
                         }
                         try bytes.write(to: photoURL(in: temporary.url, id: id), options: protectedWriting)
