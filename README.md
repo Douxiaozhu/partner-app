@@ -182,3 +182,6 @@ iPhone과 Android 모두 중국어 간체·번체, 영어, 일본어, 한국어�
 - **Android:** Android Studio에서 [Java 프로젝트](android/)를 열거나 [빌드 스크립트](android/build-apk.sh)를 사용합니다. 최소 버전은 API 26입니다. 이전 앱에 덮어쓰기 전에 백업하고 패키지 이름과 서명 인증서를 확인하세요.
 - **서버:** [server/](server/)에는 계정, 연결, 기록 동기화의 이전 소스와 채팅·만남 위치 기능의 Worker 스냅샷이 있습니다. 운영 데이터베이스는 포함하지 않습니다.
 - **버전:** [iOS 2.6.7](ios/RELEASE-2.6.7.md) · [Android 2.6.7](android/RELEASE-2.6.7.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 앱 스토어 등록 페이지가 아니며 개인 기기용으로 서명된 IPA는 공개하지 않습니다. 2.6.7은 빌드·서명·회귀 검사를 통과했지만 두 대의 실제 휴대전화 사이의 전체 동기화는 검증하지 않았습니다.
+
+
+[iPhone 2.6.8 · Screenshots / 界面截图](docs/screenshots/ios-2.6.8/README.md) · [Release notes / 版本说明](ios/RELEASE-2.6.8.md)

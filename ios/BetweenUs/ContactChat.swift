@@ -55,6 +55,83 @@ enum ContactChat {
             return try ContactChat.aad(.chat, space: space, sender: sender, id: id, tick: 0)
         }
     }
+    /// Cache snapshots live outside the diary, exports and iCloud. Each checked pair/account
+    /// gets a separate encrypted file; the cache key has a distinct HKDF domain from wire chat.
+    struct History: Codable, Sendable {
+        var messages: [Message] = []
+        var cursor: Int64 { messages.last?.seq ?? 0 }
+    }
+
+    actor HistoryDisk {
+        static let shared = HistoryDisk()
+        private let directory: URL?
+        init(directory: URL? = nil) { self.directory = directory }
+
+        private func file(_ scope: Scope) throws -> URL {
+            let root: URL
+            if let directory { root = directory }
+            else {
+                root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                   appropriateFor: nil, create: true)
+                    .appendingPathComponent("ChatHistory-v1", isDirectory: true)
+            }
+            let name = SHA256.hash(data: context(scope)).map { String(format: "%02x", $0) }.joined()
+            return root.appendingPathComponent(name).appendingPathExtension("sealed")
+        }
+
+        private func context(_ scope: Scope) -> Data {
+            Data(["partner-local-chat-v1", scope.space, scope.actor, scope.peer].joined(separator: "\n").utf8)
+        }
+
+        private func key(_ scope: Scope) -> SymmetricKey {
+            HKDF<SHA256>.deriveKey(inputKeyMaterial: scope.key, salt: context(scope),
+                                  info: Data("history-at-rest".utf8), outputByteCount: 32)
+        }
+
+        func read(_ scope: Scope) -> History {
+            guard let url = try? file(scope),
+                  let count = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  count <= 135 * 1024 * 1024,
+                  let bytes = try? Data(contentsOf: url),
+                  let box = try? AES.GCM.SealedBox(combined: bytes),
+                  let json = try? AES.GCM.open(box, using: key(scope), authenticating: context(scope)),
+                  let saved = try? JSONDecoder().decode(History.self, from: json),
+                  saved.messages.count <= 10_000 else { return History() }
+            var last: Int64 = 0
+            for row in saved.messages {
+                guard row.seq > last, ContactChat.positive(row.seq), ContactChat.positive(row.sent),
+                      ContactChat.validID(row.id), row.sender == scope.actor || row.sender == scope.peer else { return History() }
+                last = row.seq
+            }
+            return saved
+        }
+
+        /// Persist only a contiguous poll result; never advance past a message that was only acknowledged.
+        func append(_ page: Page, after cursor: Int64, in scope: Scope) throws -> History {
+            var saved = read(scope)
+            if saved.cursor >= page.cursor { return saved }
+            guard saved.cursor == cursor, page.messages.last?.seq == page.cursor,
+                  saved.messages.count + page.messages.count <= 10_000 else { throw Failure.badResponse }
+            saved.messages.append(contentsOf: page.messages)
+            let url = try file(scope)
+            var folder = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var excluded = URLResourceValues()
+            excluded.isExcludedFromBackup = true
+            try folder.setResourceValues(excluded)
+            let payload = try JSONEncoder().encode(saved)
+            guard let bytes = try AES.GCM.seal(payload, using: key(scope), authenticating: context(scope)).combined else {
+                throw Failure.invalidCipher
+            }
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            return saved
+        }
+
+        func remove(_ scope: Scope) {
+            if let url = try? file(scope) { try? FileManager.default.removeItem(at: url) }
+        }
+    }
+
     struct Pending: Codable, Sendable, Equatable {
         let space: String
         let sender: String
@@ -62,7 +139,7 @@ enum ContactChat {
         let cipher: String
     }
     struct Receipt: Decodable, Sendable { let space: String; let id: String; let seq: Int64; let sent: Int64 }
-    struct Message: Sendable, Identifiable, Equatable {
+    struct Message: Codable, Sendable, Identifiable, Equatable {
         let id: String
         let seq: Int64
         let sender: String

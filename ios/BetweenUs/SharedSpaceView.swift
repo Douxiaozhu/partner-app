@@ -37,7 +37,7 @@ enum SharedKeychain {
         guard status==errSecSuccess,let records=raw as? [[String:Any]] else{throw SharedCipher.Failure(reason:"无法确认本机密钥已清除。")}
         for row in records {
             if let k=row[kSecAttrAccount as String],let n=k as? String,
-               n=="session" || n=="account:"+user || n.hasPrefix("circle:"+user+":") || n.hasPrefix("edit:"+user+":") || n.hasPrefix("journal-consent:"+user+":") || n.hasPrefix("journal-seeded:"+user+":") {
+               n=="session" || n=="chat-scope-v1:"+user || n=="account:"+user || n.hasPrefix("circle:"+user+":") || n.hasPrefix("edit:"+user+":") || n.hasPrefix("journal-consent:"+user+":") || n.hasPrefix("journal-seeded:"+user+":") {
                 try put(n,nil)
             }
         }

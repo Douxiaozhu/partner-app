@@ -52,7 +52,9 @@ for key in ('Rose', 'Indigo', 'Pearl', 'Mint', 'Night', 'Apricot'):
             assert len(set((folder / name).read_bytes() for name in filenames)) == (1 if key == "Rose" else 2)
 for item in (root / 'BetweenUs.xcodeproj').glob('project.pbxproj'):
     pbx = item.read_text()
-    assert pbx.count('MARKETING_VERSION = "2.6.1";') == 2
+    versions = re.findall(r'MARKETING_VERSION = "([0-9.]+)";', pbx)
+    assert len(versions) == 2 and versions[0] == versions[1]
+    assert any((root / f"RELEASE-{versions[0]}.{ext}").exists() for ext in ("md", "txt"))
     assert pbx.count('PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";') == 2
 print('PASS: one color entry, separate profile edits, translations, 12 launcher icons, 12 icon previews, production app ID.')
 

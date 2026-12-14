@@ -194,7 +194,6 @@ struct RootView: View {
     @State private var route: DateAlertRoute?
     private enum MainTab: Hashable { case home, plans, chat, memories, us }
     @State private var activeTab: MainTab = .home
-    @State private var tabBeforeChat: MainTab = .home
 
     var body: some View {
         Group {
@@ -206,11 +205,11 @@ struct RootView: View {
                         Tab(L("首页"), systemImage: "house", value:MainTab.home) { NavigationStack { HomeView() } }
                         Tab(L("计划"), systemImage: "calendar", value:MainTab.plans) { NavigationStack { PlansView() } }
                         Tab(L("聊天"), systemImage: "bubble.left.and.bubble.right", value:MainTab.chat) {
-                            NavigationStack { ContactFeatureView(mode:.chat,leaveChat:{ activeTab=tabBeforeChat }) }
+                            NavigationStack { PartnerChatHub() }
                         }
                         Tab(L("回忆"), systemImage: "photo.on.rectangle", value:MainTab.memories) { NavigationStack { MemoriesAndPlacesView() } }
                         Tab(L("我们"), systemImage: "heart", value:MainTab.us) { NavigationStack { SettingsView() } }
-                    }.onChange(of:activeTab) { _, next in if next != .chat { tabBeforeChat=next } }
+                    }
                 }
             } else {
                 ContentUnavailableView {

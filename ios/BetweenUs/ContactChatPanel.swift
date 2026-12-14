@@ -1,12 +1,16 @@
 import SwiftUI
 
-/// Paired foreground chat. No notification delivery or disk persistence.
+/// Paired chat with encrypted on-device history and foreground catch-up.
 struct ContactChatPanel: View {
     let client: ContactChat.Client
     let selfID: String
+    let invalidated: () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var messages:[ContactChat.Message]=[]
     @State private var cursor:Int64=0
+    @State private var shownCount=100
+    @State private var hydrated=false
+    @State private var shouldKeepBottom=true
     @State private var draft=""
     @State private var pending:ContactChat.Pending?
     @State private var busy=false
@@ -27,7 +31,15 @@ struct ContactChatPanel: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing:12) {
-                            ForEach(messages,id:\.seq) { row in
+                            if messages.count > shownCount {
+                                Button(L("查看更早的消息")) {
+                                    let first = messages.suffix(shownCount).first?.seq
+                                    shouldKeepBottom = false
+                                    shownCount += 100
+                                    if let first { proxy.scrollTo(first, anchor: .top) }
+                                }.font(.footnote)
+                            }
+                            ForEach(messages.suffix(shownCount),id:\.seq) { row in
                                 VStack(alignment:row.sender==selfID ? .trailing : .leading,spacing:3) {
                                     HStack(alignment:.top) {
                                         if row.sender == selfID { Spacer(minLength:36) }
@@ -43,13 +55,17 @@ struct ContactChatPanel: View {
                                     }
                                 }.id(row.seq)
                             }
-                            if messages.isEmpty { Text("还没有消息").foregroundStyle(.secondary).padding(.top,28) }
+                            if hydrated && messages.isEmpty { Text("还没有消息").foregroundStyle(.secondary).padding(.top,28) }
                         }.scrollTargetLayout().padding()
                     }
+                    .defaultScrollAnchor(.bottom)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { typing = false })
                     .scrollDismissesKeyboard(.interactively)
                     .onScrollTargetVisibilityChange(idType:Int64.self,threshold:0.20) { visibleRows=Set($0) }
                     .onChange(of:messages.last?.seq){old,last in
-                        if let last, old==nil || old.map(visibleRows.contains)==true || messages.last?.sender==selfID {
+                        if let last, old==nil || (shouldKeepBottom && visibleRows.isEmpty)
+                                    || old.map(visibleRows.contains)==true || messages.last?.sender==selfID {
                             proxy.scrollTo(last,anchor:.bottom)
                         }
                     }
@@ -64,7 +80,7 @@ struct ContactChatPanel: View {
                 HStack {
                     TextField("输入消息",text:$draft,axis:.vertical).lineLimit(1...4)
                         .focused($typing).disabled(pending != nil)
-                    Button("发送"){send()}.disabled(busy || pending != nil || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    Button("发送"){send()}.disabled(!hydrated || busy || pending != nil || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }.padding()
             } else {
                 Color.clear
@@ -84,10 +100,13 @@ struct ContactChatPanel: View {
         }
         .task(id: phase == .active ? viewID : nil) {
             guard phase == .active, let id=viewID else {return}
+            let saved = await ContactChat.HistoryDisk.shared.read(client.scope)
+            guard !Task.isCancelled, viewID == id, phase == .active else { return }
+            if !hydrated { messages = saved.messages; cursor = saved.cursor; hydrated = true }
             while !Task.isCancelled {
                 let more=await refresh(id)
                 if !more {await receipts(id)}
-                try? await Task.sleep(for:more ? .milliseconds(350) : .seconds(5))
+                try? await Task.sleep(for:more ? .milliseconds(30) : .seconds(5))
             }
         }
     }
@@ -96,7 +115,7 @@ struct ContactChatPanel: View {
         pollID=nil;readOperation=nil;lastReadRequest=nil;typing=false
         visibleRows=[];pendingSeen=[];recordedSeen=[];readByPeer=[]
         messages=[]
-        cursor=0
+        cursor=0;shownCount=100;hydrated=false;shouldKeepBottom=true
         draft=""
         pending=nil
         busy=false
@@ -104,7 +123,7 @@ struct ContactChatPanel: View {
     }
 
     private func send(){
-        guard let id=viewID, phase == .active, !busy else {return}
+        guard let id=viewID, phase == .active, hydrated, !busy else {return}
         do {
             let item=try pending ?? client.prepare(draft)
             pending=item
@@ -136,14 +155,16 @@ struct ContactChatPanel: View {
         do{
             let page=try await client.poll(after:from)
             guard !Task.isCancelled, phase == .active, viewID==id, cursor==from else {return false}
-            messages.append(contentsOf:page.messages)
-            if messages.count>250 {
-                messages.removeFirst(messages.count-250)
-                let retained=Set(messages.map(\.seq))
-                readByPeer.formIntersection(retained); recordedSeen.formIntersection(retained)
-                pendingSeen.formIntersection(retained)
+            if !page.messages.isEmpty {
+                let saved = try await ContactChat.HistoryDisk.shared.append(page, after: from, in: client.scope)
+                guard !Task.isCancelled, phase == .active, viewID == id, cursor == from else { return false }
+                if let last = messages.last?.seq, !visibleRows.contains(last), !visibleRows.isEmpty {
+                    // Keep the rows being read mounted when new messages arrive above the live edge.
+                    shownCount += saved.messages.count - messages.count
+                }
+                messages = saved.messages
+                cursor = saved.cursor
             }
-            cursor=page.cursor
             if pending==nil {error=""}
             return page.more
         } catch {
@@ -181,10 +202,12 @@ struct ContactChatPanel: View {
     }
 
     private func handle(_ issue: Error) {
-        if let err=issue as? SyncPilotWire.Problem, err.status==401 || err.status==403 || err.code=="space_changed" {
+        let rejected = (issue as? ContactChat.Failure)?.invalidatesScope == true
+        let wire = issue as? SyncPilotWire.Problem
+        if rejected || wire.map({ [401,403].contains($0.status) || ["space_changed","pair_required","login_required"].contains($0.code) }) == true {
             viewID=nil
             clearSession()
-            error="登录或绑定已变化，请重新打开聊天。"
+            invalidated()
         } else {
             error=pending == nil ? "连接不稳定，稍后重试。" : "还没收到发送确认，可以重试。"
         }
