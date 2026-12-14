@@ -6,6 +6,8 @@ import MapKit
 struct ContactChatPanel: View {
     let client: ContactChat.Client
     let selfID: String
+    let draftMemory: ContactChat.ComposerMemory
+    let composerLease: ContactChat.ComposerMemory.Lease
     let invalidated: (Int, String) -> Void
     @Environment(\.scenePhase) private var phase
     @State private var messages:[ContactChat.Message]=[]
@@ -13,24 +15,23 @@ struct ContactChatPanel: View {
     @State private var shownCount=100
     @State private var hydrated=false
     @State private var shouldKeepBottom=true
-    @State private var draft=""
-    private struct Sending {
-        let wire:ContactChat.Pending
-        let text:String
-        let clearsDraft:Bool
-        let draft:String
-        let quoteID:String?
+    private typealias Sending = ContactChat.ComposerMemory.Sending
+    private var composerSnapshot: ContactChat.ComposerMemory.Snapshot { draftMemory.read(composerLease) }
+    private var draft: String { composerSnapshot.draft }
+    private var replyTo: ContactChat.Message? { composerSnapshot.quote }
+    private var pending: Sending? { composerSnapshot.pending }
+    private var busy: Bool { composerSnapshot.busy }
+    private var draftBinding: Binding<String> {
+        Binding(get: { draft }, set: { draftMemory.edit($0, in: composerLease) })
     }
     private struct Confirmed: Identifiable {
         let id:String
         let text:String
         let seq:Int64
     }
-    @State private var pending:Sending?
     @State private var confirmed:[Confirmed]=[]
     @State private var pendingRefresh = false
     @State private var pollDelay:Task<Void,Error>?
-    @State private var busy=false
     @State private var error=""
     @State private var reconnecting=false
     @State private var viewID:UUID?
@@ -47,7 +48,6 @@ struct ContactChatPanel: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var replyTo: ContactChat.Message?
     @State private var showSearch = false
     @State private var query = ""
     @State private var jumpTo: Int64?
@@ -120,7 +120,7 @@ struct ContactChatPanel: View {
             Task {await receipts(id)}
         }
         .onAppear {viewID=UUID()}
-        .onDisappear {viewID=nil;clearSession()}
+        .onDisappear {viewID=nil;clearPresentation()}
         .onChange(of:phase){_,current in
             if current != .active {pollDelay?.cancel()}
         }
@@ -255,7 +255,7 @@ struct ContactChatPanel: View {
                     Spacer()
                     Button(L("重试")) { if let pending { transmit(pending) } }.font(.footnote.weight(.semibold))
                     Button(L("放弃"), role:.cancel) {
-                        pending=nil
+                        draftMemory.abandonPending(in:composerLease)
                         error="已停止重试。若对方已经收到，不会撤回该消息。"
                     }.font(.footnote)
                 }
@@ -267,7 +267,7 @@ struct ContactChatPanel: View {
                         Text(ContactChat.QuoteText.excerpt(replyTo.text)).font(.footnote)
                             .foregroundStyle(.secondary).lineLimit(2)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Button(L("取消引用"), systemImage: "xmark") { self.replyTo = nil }
+                    Button(L("取消引用"), systemImage: "xmark") { draftMemory.quote(nil, in: composerLease) }
                         .font(.footnote).labelStyle(.iconOnly).padding(5).disabled(pending != nil)
                 }.padding(8).background(.quaternary.opacity(0.45), in: .rect(cornerRadius: 12))
             }
@@ -285,7 +285,7 @@ struct ContactChatPanel: View {
                 }
                 .disabled(!hydrated || busy || pending != nil || showSearch)
                 .accessibilityLabel(L("添加附件"))
-                TextField(L("输入消息"), text: $draft, axis: .vertical)
+                TextField(L("输入消息"), text: draftBinding, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($typing)
                     .padding(.horizontal, 14).padding(.vertical, 9)
@@ -373,7 +373,7 @@ struct ContactChatPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .background(own ? outgoing : incoming, in: .rect(cornerRadius: 13))
                 .contextMenu {
-                    Button(L("回复"), systemImage: "arrowshape.turn.up.left") { replyTo = item; typing = true }
+                    Button(L("回复"), systemImage: "arrowshape.turn.up.left") { draftMemory.quote(item, in: composerLease); typing = true }
                         .disabled(pending != nil)
                     Button(L("复制消息"), systemImage: "doc.on.doc") {
                         let copy=ContactChat.LocationText.parse(text.body)?.clipboardText(fallback:L("位置")) ?? text.body
@@ -432,20 +432,17 @@ struct ContactChatPanel: View {
         if selectedLocation == nil { locationSession = nil } else { confirmLocation = true }
     }
 
-    private func clearSession(){
+    private func clearPresentation(){
         selectedLocation=nil;showLocationPicker=false;confirmLocation=false;mapOpenFailed=false;locationSession=nil
         pollID=nil;readOperation=nil;lastReadRequest=nil;typing=false
         visibleRows=[];pendingSeen=[];recordedSeen=[];readByPeer=[]
         messages=[]
         cursor=0;shownCount=100;hydrated=false;shouldKeepBottom=true
-        draft=""
-        replyTo=nil;showSearch=false;query="";jumpTo=nil
-        pending=nil
+        showSearch=false;query="";jumpTo=nil
         confirmed=[]
         pendingRefresh=false
         pollDelay?.cancel()
         pollDelay=nil
-        busy=false
         error=""
         reconnecting=false
     }
@@ -456,38 +453,33 @@ struct ContactChatPanel: View {
         guard viewID != nil,phase == .active,hydrated,!busy,pending==nil else {return}
         do {
             let outgoing=ContactChat.QuoteText.compose(payload,quoting:quoted)
-            let operation=Sending(wire:try client.prepare(outgoing),text:outgoing,clearsDraft:clearsDraft,draft:draft,quoteID:replyTo?.id)
-            pending=operation
-            transmit(operation)
+            let wire=try client.prepare(outgoing)
+            if let operation=draftMemory.enqueue(wire,text:outgoing,clearsDraft:clearsDraft,in:composerLease) {
+                transmit(operation)
+            }
         } catch {self.error=error.localizedDescription}
     }
 
-    private func clearAcceptedDraft(_ item:Sending) {
-        if item.clearsDraft,draft==item.draft,replyTo?.id==item.quoteID {
-            draft="";replyTo=nil
-        }
-        pending=nil
-        busy=false
-        error=""
-    }
-
     private func transmit(_ item:Sending) {
-        guard let id=viewID,phase == .active,!busy,pending?.wire.id == item.wire.id else {return}
-        busy=true;error=""
+        guard let id=viewID,phase == .active,draftMemory.begin(item,in:composerLease) else {return}
+        error=""
         Task {
             do {
                 let ack=try await client.send(item.wire)
-                guard id==viewID,pending?.wire.id==item.wire.id else {return}
+                guard draftMemory.accepted(item,in:composerLease),id==viewID else {return}
                 if !messages.contains(where:{ContactChat.usesPendingID($0,item.wire)}) {
                     confirmed.append(.init(id:ack.id,text:item.text,seq:ack.seq))
                 }
-                clearAcceptedDraft(item)
                 requestRefresh()
             } catch {
-                guard id==viewID,pending?.wire.id==item.wire.id else {return}
-                busy=false
-                handle(error,sending:true)
-                requestRefresh()
+                let failure=error as? ContactChat.Failure
+                guard draftMemory.failed(item,terminal:failure?.terminalSend==true,in:composerLease) else {return}
+                if id==viewID {
+                    handle(error,sending:true)
+                    requestRefresh()
+                } else if case let .rejected(status,code)?=failure,failure?.invalidatesScope==true {
+                    invalidated(status,code)
+                }
             }
         }
     }
@@ -510,9 +502,8 @@ struct ContactChatPanel: View {
         pendingSeen.formIntersection(retained)
         pendingSeen.subtract(recordedSeen)
         confirmed.removeAll { $0.seq <= saved.cursor }
-        if let pending,saved.messages.contains(where:{ContactChat.usesPendingID($0,pending.wire)}) {
-            clearAcceptedDraft(pending)
-        }
+        if let pending,saved.messages.contains(where:{ContactChat.usesPendingID($0,pending.wire)}),
+           draftMemory.accepted(pending,in:composerLease) { error="" }
     }
 
     private func refresh(_ id: UUID) async -> Bool {
@@ -580,10 +571,9 @@ struct ContactChatPanel: View {
         let contact=issue as? ContactChat.Failure
         if case let .rejected(status,code)?=contact,contact?.invalidatesScope==true {
             viewID=nil
-            clearSession()
+            clearPresentation()
             invalidated(status,code)
         } else if sending,contact?.terminalSend==true {
-            pending=nil
             error=issue.localizedDescription
         } else if sending {
             error=(contact == nil ? nil : contact?.errorDescription) ?? "还没收到发送确认，可以重试。"

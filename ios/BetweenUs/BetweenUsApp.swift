@@ -234,6 +234,7 @@ struct RootView: View {
     @Environment(DiaryStore.self) private var store
     @Environment(DiaryWorkspace.self) private var workspace
     @EnvironmentObject private var journal: WholeDiaryCoordinator
+    @EnvironmentObject private var account: PartnerAccount
     private var isLocked: Bool { workspace.device.locked }
     private var unlocked:Bool { workspace.device.unlocked }
     @Environment(\.scenePhase) private var scene
@@ -280,7 +281,7 @@ struct RootView: View {
         .task { store.syncLocalAlerts(); openExpenseAlert() }
         .task(id: (scene == .active && (!isLocked || unlocked)) ? journal.generation : nil) {
             guard scene == .active, !isLocked || unlocked else {return}
-            await journal.foreground(workspace:workspace)
+            await journal.foreground(workspace:workspace,account:account)
         }
         .onChange(of: store.nativeRevision) { _, _ in journal.wakeForBinding();openExpenseAlert() }
         .onChange(of:ObjectIdentifier(store)) { _,_ in openExpenseAlert() }

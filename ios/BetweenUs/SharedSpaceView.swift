@@ -324,6 +324,9 @@ struct PartnerBindingView: View {
         guard !Task.isCancelled,token==requestedToken,epoch==bindingEpoch,statusCheck==request,(!background || !busy) else {return}
         if let inviteExpires,inviteExpires<=Date() {clearInvite()}
         guard let paired=r.bound else {throw Wire.Problem(status:200,code:"unexpected_response")}
+        if !paired || r.space.map(SharedCipher.isID) == true {
+            onlineAccount.observeChatBinding(username:account,token:requestedToken,space:paired ? r.space : nil)
+        }
         let changed=space != r.space || bound != paired
         if bound && (!paired || space != r.space) {journal.authChanged(workspace:workspace)}
         if paired && !bound {journal.wakeForBinding()}
@@ -387,17 +390,28 @@ struct PartnerBindingView: View {
                 throw problem
             }
             guard r.space==b.space,account==owner,token==sessionToken else{throw Wire.Problem(status:200,code:"unexpected_response")}
+            onlineAccount.observeChatBinding(username:owner,token:sessionToken,space:b.space)
             incoming="";showBackup=""
             journal.wakeForBinding()
             try await refresh()
         }
     }
-    private func leave(){run{if let s=space{_ = try await rpc(.leave,JSONEncoder().encode(["space":s]))};showBackup="";try await refresh()}}
+    private func leave() {
+        run {
+            guard let s=space, let requestedToken=token else { return }
+            let owner=account
+            _ = try await rpc(.leave,JSONEncoder().encode(["space":s]))
+            onlineAccount.observeChatBinding(username:owner,token:requestedToken,space:nil,replacing:s)
+            showBackup="";try await refresh()
+        }
+    }
     private func block(_ category:String?){
         run{
-            guard let s=space else{return}
+            guard let s=space,let requestedToken=token else{return}
+            let owner=account
             let payload:[String:Any]=["space":s,"category":(category as Any?) ?? NSNull()]
             _ = try await rpc(.blockReport,JSONSerialization.data(withJSONObject:payload))
+            onlineAccount.observeChatBinding(username:owner,token:requestedToken,space:nil,replacing:s)
             showBackup="";try await refresh()
         }
     }
@@ -423,6 +437,7 @@ struct PartnerBindingView: View {
                 let r=try await Wire.shared(.deleteAccount,body:body)
                 guard r.deleted==true else{throw Wire.Problem(status:200,code:"unexpected_response")}
             }
+            onlineAccount.chatComposer.discardAccount(u)
             var local=true
             do{try SharedKeychain.forget(u)}catch{local=false}
             reset()

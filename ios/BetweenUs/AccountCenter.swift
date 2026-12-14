@@ -14,6 +14,7 @@ final class PartnerAccount: ObservableObject {
         let token: String
     }
 
+    let chatComposer = ContactChat.ComposerMemory()
     @Published private(set) var session: Session?
     @Published private(set) var profile: Wire.AccountProfile?
     @Published private(set) var loading = false
@@ -26,6 +27,7 @@ final class PartnerAccount: ObservableObject {
     func signOut() async throws -> Bool {
         guard let previous=session else {return true}
         try SharedKeychain.put("session",nil)
+        chatComposer.discardAccount(previous.username)
         try readStoredSession()
         return (try? await Wire.shared(.logout,body:Data("{}".utf8),token:previous.token)) != nil
     }
@@ -40,6 +42,7 @@ final class PartnerAccount: ObservableObject {
             }
             saved = current
         } else { saved = nil }
+        chatComposer.updateAccount(saved?.username)
         if session != saved {
             profile = nil
             passwordConfigured = nil
@@ -49,6 +52,11 @@ final class PartnerAccount: ObservableObject {
             arrival = false
             session = saved
         }
+    }
+
+    func observeChatBinding(username: String, token: String, space: String?, replacing former: String? = nil) {
+        guard session == Session(username: username, token: token) else { return }
+        chatComposer.observeBinding(owner: username, space: space, onlyIfSpace: former)
     }
 
     private struct PendingSignup: Codable {

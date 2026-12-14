@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Observation
 
 /// Pair-scoped encrypted text chat, intentionally separate from the diary, location and backups.
 /// Audience fields come from the authenticated /v6/contact/status reply, never the editor.
@@ -64,6 +65,136 @@ enum ContactChat {
             return try ContactChat.aad(.chat, space: space, sender: sender, id: id, tick: 0)
         }
     }
+
+    /// One process-local composer, outside view/UI restoration and encrypted history. A revoked
+    /// lease cannot mutate a newer conversation even if the same tuple is later authorized again.
+    @MainActor @Observable final class ComposerMemory {
+        struct Lease: Equatable {
+            fileprivate let owner: String
+            fileprivate let space: String
+            fileprivate let actor: String
+            fileprivate let peer: String
+            let identity = UUID()
+        }
+        struct Sending {
+            let wire: Pending
+            let text: String
+            fileprivate let clearsDraft: Bool
+            fileprivate let draft: String
+            fileprivate let quoteID: String?
+        }
+        struct Snapshot {
+            fileprivate(set) var draft = ""
+            fileprivate(set) var quote: Message?
+            fileprivate(set) var pending: Sending?
+            fileprivate(set) var busy = false
+        }
+
+        private var owner: String?
+        private var signedIn = false
+        private var bindingKnown = false
+        private var knownSpace: String?
+        private var lease: Lease?
+        private var snapshot = Snapshot()
+
+        func updateAccount(_ username: String?) {
+            if let username, username != owner {
+                discardCurrent()
+                bindingKnown = false
+                knownSpace = nil
+                owner = username
+            }
+            // A transient authentication expiry hides the composer without giving it to any other account.
+            signedIn = username != nil
+        }
+
+        func discardAccount(_ username: String) {
+            guard owner == username else { return }
+            discardCurrent()
+            bindingKnown = false
+            knownSpace = nil
+            owner = nil
+            signedIn = false
+        }
+
+        func observeBinding(owner username: String, space: String?, onlyIfSpace former: String? = nil) {
+            guard signedIn, owner == username else { return }
+            if let former, (knownSpace ?? lease?.space) != former { return }
+            bindingKnown = true
+            knownSpace = space
+            if lease?.space != space { discardCurrent() }
+        }
+
+        func resume(owner username: String, scope: Scope) -> Lease? {
+            guard signedIn, owner == username, !bindingKnown || knownSpace == scope.space else { return nil }
+            if let lease, lease.space == scope.space, lease.actor == scope.actor, lease.peer == scope.peer { return lease }
+            discardCurrent()
+            let new = Lease(owner: username, space: scope.space, actor: scope.actor, peer: scope.peer)
+            lease = new
+            return new
+        }
+
+        func isCurrent(_ access: Lease) -> Bool { signedIn && lease == access }
+
+        func read(_ access: Lease) -> Snapshot { isCurrent(access) ? snapshot : Snapshot() }
+
+        func edit(_ value: String, in access: Lease) {
+            guard isCurrent(access) else { return }
+            snapshot.draft = value
+        }
+
+        func quote(_ message: Message?, in access: Lease) {
+            guard isCurrent(access), snapshot.pending == nil else { return }
+            if let message, message.sender != access.actor && message.sender != access.peer { return }
+            snapshot.quote = message
+        }
+
+        func enqueue(_ wire: Pending, text: String, clearsDraft: Bool, in access: Lease) -> Sending? {
+            guard isCurrent(access), snapshot.pending == nil, !snapshot.busy,
+                  wire.space == access.space, wire.sender == access.actor else { return nil }
+            let item = Sending(wire: wire, text: text, clearsDraft: clearsDraft,
+                               draft: snapshot.draft, quoteID: snapshot.quote?.id)
+            snapshot.pending = item
+            return item
+        }
+
+        func begin(_ item: Sending, in access: Lease) -> Bool {
+            guard isCurrent(access), snapshot.pending?.wire == item.wire, !snapshot.busy else { return false }
+            snapshot.busy = true
+            return true
+        }
+
+        /// A verified acknowledgment can arrive after navigation or system auth expiry. It must
+        /// never clear a draft edited since send or a different lease's replacement draft.
+        func accepted(_ item: Sending, in access: Lease) -> Bool {
+            guard lease == access, snapshot.pending?.wire == item.wire else { return false }
+            if item.clearsDraft, snapshot.draft == item.draft, snapshot.quote?.id == item.quoteID {
+                snapshot.draft = ""
+                snapshot.quote = nil
+            }
+            snapshot.pending = nil
+            snapshot.busy = false
+            return true
+        }
+
+        func failed(_ item: Sending, terminal: Bool, in access: Lease) -> Bool {
+            guard lease == access, snapshot.pending?.wire == item.wire else { return false }
+            snapshot.busy = false
+            if terminal { snapshot.pending = nil }
+            return true
+        }
+
+        func abandonPending(in access: Lease) {
+            guard isCurrent(access), !snapshot.busy else { return }
+            snapshot.pending = nil
+        }
+
+        private func discardCurrent() {
+            lease = nil
+            snapshot = Snapshot()
+        }
+    }
+
     /// Cache snapshots live outside the diary, exports and iCloud. Each checked pair/account
     /// gets a separate encrypted file; the cache key has a distinct HKDF domain from wire chat.
     struct History: Codable, Sendable {

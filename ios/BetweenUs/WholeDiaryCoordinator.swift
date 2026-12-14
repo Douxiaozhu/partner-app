@@ -112,7 +112,7 @@ import Network
               try localIdentity(id.session,space:id.scope.space)==id,
               try SharedKeychain.get(id.consentSlot)==id.proof("local-consent-v4") else { throw CancellationError() }
     }
-    func foreground(workspace:DiaryWorkspace) async {
+    func foreground(workspace:DiaryWorkspace, account:PartnerAccount) async {
         let activation=generation
         let monitor=NWPathMonitor()
         let run=UUID();monitorRun=run;lastOnline=nil
@@ -138,7 +138,7 @@ import Network
                 checking=true
                 do {
                     pendingWork = false
-                    try await tick(workspace:workspace,activation:activation)
+                    try await tick(workspace:workspace,activation:activation,account:account)
                     if generation==activation && !Task.isCancelled { networkFailures=0;rateLimited=false }
                 }
                 catch is CancellationError { }
@@ -216,13 +216,18 @@ import Network
         }
         return folder
     }
-    private func tick(workspace:DiaryWorkspace, activation:UUID) async throws {
+    private func tick(workspace:DiaryWorkspace, activation:UUID, account:PartnerAccount) async throws {
         guard let saved=try session() else {
             checkpoint=nil;workspace.parkShared();mayConfirm=false;message="";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
         }
         let me=try await Wire.shared(.me,token:saved.token)
         try Task.checkCancellation()
         guard activation==generation, try session()==saved else { throw CancellationError() }
+        if me.bound == false {
+            account.observeChatBinding(username:saved.username,token:saved.token,space:nil)
+        } else if me.bound == true, let space=me.space, SharedCipher.isID(space) {
+            account.observeChatBinding(username:saved.username,token:saved.token,space:space)
+        }
         guard me.bound==true,let space=me.space else {
             checkpoint=nil;workspace.parkShared();mayConfirm=false;message="请先和另一半绑定。";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
         }

@@ -53,7 +53,7 @@ final class ContactChat {
                 status>=400&&status<500&&status!=408&&status!=425&&status!=429;
         }
         boolean invalidatesScope() {
-            return status == 401 || status == 403 || code.equals("login_required")
+            return status == 401 || code.equals("login_required")
                 || code.equals("pair_required") || code.equals("space_changed");
         }
     }
@@ -122,13 +122,15 @@ final class ContactChat {
         return encode(java.security.MessageDigest.getInstance("SHA-256").digest(utf8(text)));
     }
 
-    /** Private, backup-excluded history. A second derivation separates file and network encryption. */
+    /** Readable legacy snapshot plus independently authenticated private, append-only frames. */
     static final class HistoryDisk {
-        private static final int LIMIT=110*1024*1024;
+        private static final int LIMIT=110*1024*1024, MAX_FRAME=256*1024, MAX_MESSAGES=10_000;
         private final java.nio.file.Path root;
+        private Snapshot cache;
         HistoryDisk(java.nio.file.Path root){this.root=root;}
         private String context(Scope scope){return "partner-android-chat-history-v1\n"+scope.space+"\n"+scope.actor+"\n"+scope.peer;}
         private java.nio.file.Path file(Scope scope)throws Exception{return root.resolve(fingerprint(context(scope))+".sealed");}
+        private java.nio.file.Path frames(Scope scope)throws Exception{return root.resolve(fingerprint(context(scope))+".appended");}
         private SecretKeySpec keyFor(Scope scope)throws Exception{
             Mac mac=Mac.getInstance("HmacSHA256");
             byte[] wire=scope.key.getEncoded();
@@ -138,67 +140,162 @@ final class ContactChat {
             }finally{java.util.Arrays.fill(wire,(byte)0);}
         }
         private Cipher cipher(int mode,Scope scope,byte[] iv)throws Exception{
+            return cipher(mode,scope,iv,false);
+        }
+        private Cipher cipher(int mode,Scope scope,byte[] iv,boolean frame)throws Exception{
             Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
             c.init(mode,keyFor(scope),new GCMParameterSpec(128,iv));
-            c.updateAAD(utf8(context(scope)));
+            c.updateAAD(utf8(context(scope)+(frame?"\nappend-v1":"")));
             return c;
         }
-        synchronized List<Message> read(Scope scope){
-            try {
-                java.nio.file.Path p=file(scope);
-                long size=java.nio.file.Files.size(p);
-                if(size<29||size>LIMIT)return new ArrayList<>();
-                byte[] raw=java.nio.file.Files.readAllBytes(p);
-                if(raw.length<29||raw.length>LIMIT)return new ArrayList<>();
-                byte[] plain=cipher(Cipher.DECRYPT_MODE,scope,java.util.Arrays.copyOf(raw,12))
-                    .doFinal(raw,12,raw.length-12);
-                try{
-                    JSONArray rows=new JSONArray(decodeStrict(plain));
-                    if(rows.length()>10_000)throw local("bad_response");
-                    List<Message> saved=new ArrayList<>(rows.length());
-                    long prior=0;
-                    for(int i=0;i<rows.length();i++){
-                        JSONObject row=rows.getJSONObject(i);
-                        long seq=number(row,"seq",1),sent=number(row,"sent",1);
-                        String id=string(row,"id"),sender=string(row,"sender"),text=string(row,"text");
-                        if(!scope.member(sender)||!validID(id)||seq<=prior||blank(text))throw local("bad_response");
-                        saved.add(new Message(id,seq,sender,text,sent));prior=seq;
+        private static final class FileMark {
+            final Object identity;
+            final long size;
+            final java.nio.file.attribute.FileTime changed;
+            FileMark(Object identity,long size,java.nio.file.attribute.FileTime changed){this.identity=identity;this.size=size;this.changed=changed;}
+            boolean same(FileMark other){
+                return other!=null&&identity!=null&&identity.equals(other.identity)&&size==other.size&&
+                    java.util.Objects.equals(changed,other.changed);
+            }
+        }
+        private static FileMark mark(java.nio.file.Path path)throws java.io.IOException{
+            try{
+                java.nio.file.attribute.BasicFileAttributes a=java.nio.file.Files.readAttributes(path,
+                    java.nio.file.attribute.BasicFileAttributes.class,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                if(!a.isRegularFile()||a.isSymbolicLink())throw new java.io.IOException("invalid local history");
+                return new FileMark(a.fileKey(),a.size(),a.lastModifiedTime());
+            }catch(java.nio.file.NoSuchFileException missing){return new FileMark("missing",0,null);}
+        }
+        private static final class Snapshot{
+            final Scope scope;
+            final ArrayList<Message> rows;
+            final FileMark base,log;
+            final long verifiedLength;
+            Snapshot(Scope scope,ArrayList<Message> rows,FileMark base,FileMark log,long verifiedLength){
+                this.scope=scope;this.rows=rows;this.base=base;this.log=log;this.verifiedLength=verifiedLength;
+            }
+            long cursor(){return historyCursor(rows);}
+            boolean matches(Scope target,FileMark a,FileMark b){
+                return scope.space.equals(target.space)&&scope.actor.equals(target.actor)&&scope.peer.equals(target.peer)&&
+                    scope.key.equals(target.key)&&base.same(a)&&log.same(b);
+            }
+        }
+        static final class Gap extends java.io.IOException{
+            final List<Message> verified;
+            Gap(List<Message> verified){super("local chat cache requires resync");this.verified=new ArrayList<>(verified);}
+        }
+        private byte[] openLocal(Scope scope,byte[] raw,boolean frame)throws Exception{
+            return cipher(Cipher.DECRYPT_MODE,scope,java.util.Arrays.copyOf(raw,12),frame).doFinal(raw,12,raw.length-12);
+        }
+        private ArrayList<Message> decodeRows(Scope scope,JSONArray rows,long after,int cap)throws Exception{
+            if(rows.length()>cap)throw local("bad_response");
+            ArrayList<Message> saved=new ArrayList<>(rows.length());
+            long prior=after;
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                long seq=number(row,"seq",1),sent=number(row,"sent",1);
+                String id=string(row,"id"),sender=string(row,"sender"),text=string(row,"text");
+                if(!scope.member(sender)||!validID(id)||seq<=prior||blank(text)||utf8(text).length>Kind.CHAT.maxPlain)
+                    throw local("bad_response");
+                saved.add(new Message(id,seq,sender,text,sent));prior=seq;
+            }
+            return saved;
+        }
+        private ArrayList<Message> readOld(Scope scope,FileMark old){
+            if(old.size<29||old.size>LIMIT)return new ArrayList<>();
+            try{
+                byte[] raw=java.nio.file.Files.readAllBytes(file(scope));
+                if(raw.length<29||raw.length>LIMIT)throw local("bad_response");
+                byte[] clear=openLocal(scope,raw,false);
+                try{return decodeRows(scope,new JSONArray(decodeStrict(clear)),0,MAX_MESSAGES);}
+                finally{java.util.Arrays.fill(clear,(byte)0);}
+            }catch(Exception corrupt){return new ArrayList<>();}
+        }
+        private Snapshot load(Scope scope)throws Exception{
+            java.nio.file.Path stream=frames(scope);
+            FileMark old=mark(file(scope)), appended=mark(stream);
+            if(cache!=null&&cache.matches(scope,old,appended))return cache;
+            ArrayList<Message> rows=readOld(scope,old);
+            long complete=0;
+            if(appended.size>0&&appended.size<=LIMIT){
+                try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(stream)))){
+                    while(appended.size-complete>=4){
+                        int length=in.readInt();
+                        if(length<29||length>MAX_FRAME||appended.size-complete-4<length)break;
+                        byte[] raw=new byte[length];in.readFully(raw);
+                        try{
+                            byte[] clear=openLocal(scope,raw,true);
+                            try{
+                                JSONObject frame=new JSONObject(decodeStrict(clear));
+                                long before=historyCursor(rows);
+                                if(frame.length()!=2||number(frame,"after",0)!=before)break;
+                                ArrayList<Message> page=decodeRows(scope,frame.getJSONArray("rows"),before,32);
+                                if(page.isEmpty()||rows.size()+page.size()>MAX_MESSAGES)break;
+                                rows.addAll(page);
+                            }finally{java.util.Arrays.fill(clear,(byte)0);}
+                        }catch(Exception corrupt){break;}
+                        complete+=4L+length;
                     }
-                    return saved;
-                }finally{java.util.Arrays.fill(plain,(byte)0);}
-            }catch(Exception empty){return new ArrayList<>();}
+                }catch(java.io.EOFException partial){/* Only the authenticated prefix is visible. */}
+            }
+            cache=new Snapshot(scope,rows,old,appended,complete);
+            return cache;
+        }
+        synchronized List<Message> read(Scope scope){
+            try{return new ArrayList<>(load(scope).rows);}
+            catch(Exception unavailable){cache=null;return new ArrayList<>();}
+        }
+        synchronized void requireCursor(Scope scope,long after)throws Exception{
+            Snapshot persisted=load(scope);
+            if(persisted.cursor()!=after)throw new Gap(persisted.rows);
         }
         synchronized List<Message> append(Scope scope,Page page,long after)throws Exception{
-            List<Message> saved=read(scope);
-            long cursor=saved.isEmpty()?0:saved.get(saved.size()-1).seq;
-            if(cursor>=page.cursor)return saved;
-            if(cursor!=after||page.messages.isEmpty()||page.messages.get(page.messages.size()-1).seq!=page.cursor
-                ||saved.size()+page.messages.size()>10_000)throw local("bad_response");
-            for(Message item:page.messages){
-                if(item.seq<=cursor||!scope.member(item.sender)||!validID(item.id)||item.sent<1||blank(item.text))
-                    throw local("bad_response");
-                cursor=item.seq;
-                saved.add(item);
+            Snapshot saved=load(scope);
+            long cursor=saved.cursor();
+            if(cursor>=page.cursor)return new ArrayList<>(saved.rows);
+            if(cursor<after)throw new Gap(saved.rows);
+            if(page.messages.isEmpty()||page.messages.size()>32||page.messages.get(page.messages.size()-1).seq!=page.cursor)
+                throw local("bad_response");
+            JSONArray changes=new JSONArray();
+            long prior=after;
+            for(Message row:page.messages){
+                if(row.seq<=prior||!scope.member(row.sender)||!validID(row.id)||row.sent<1||blank(row.text)||
+                    utf8(row.text).length>Kind.CHAT.maxPlain)throw local("bad_response");
+                prior=row.seq;
+                if(row.seq>cursor)changes.put(new JSONObject().put("id",row.id).put("seq",row.seq)
+                    .put("sender",row.sender).put("text",row.text).put("sent",row.sent));
             }
-            JSONArray json=new JSONArray();
-            for(Message row:saved)json.put(new JSONObject().put("id",row.id).put("seq",row.seq)
-                .put("sender",row.sender).put("text",row.text).put("sent",row.sent));
+            if(changes.length()==0||saved.rows.size()+changes.length()>MAX_MESSAGES)throw local("bad_response");
             byte[] iv=new byte[12];RANDOM.nextBytes(iv);
-            byte[] clear=utf8(json.toString()), sealed;
-            try{sealed=cipher(Cipher.ENCRYPT_MODE,scope,iv).doFinal(clear);}
+            byte[] clear=utf8(new JSONObject().put("after",cursor).put("rows",changes).toString()), sealed;
+            try{sealed=cipher(Cipher.ENCRYPT_MODE,scope,iv,true).doFinal(clear);}
             finally{java.util.Arrays.fill(clear,(byte)0);}
+            int length=iv.length+sealed.length;
+            long baseBytes=saved.base.size>LIMIT?0:saved.base.size;
+            if(length>MAX_FRAME||baseBytes+saved.verifiedLength+4L+length>LIMIT)throw local("bad_response");
             java.nio.file.Files.createDirectories(root);
-            java.nio.file.Path tmp=java.nio.file.Files.createTempFile(root,"chat-",".pending");
-            try{
-                try(java.io.FileOutputStream out=new java.io.FileOutputStream(tmp.toFile())){
-                    out.write(iv);out.write(sealed);out.getFD().sync();
-                }
-                java.nio.file.Files.move(tmp,file(scope),java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                return saved;
-            }finally{java.nio.file.Files.deleteIfExists(tmp);}
+            java.nio.file.Path output=frames(scope);
+            // Any interrupted tail is outside verifiedLength. Repair only after an authenticated
+            // server replacement is ready; legacy data and all verified frames remain untouched.
+            try(java.io.RandomAccessFile out=new java.io.RandomAccessFile(output.toFile(),"rw")){
+                if(out.length()<saved.verifiedLength)throw new Gap(saved.rows);
+                out.setLength(saved.verifiedLength);
+                out.seek(saved.verifiedLength);
+                out.writeInt(length);out.write(iv);out.write(sealed);out.getFD().sync();
+            }catch(Exception failure){cache=null;throw failure;}
+            ArrayList<Message> merged=new ArrayList<>(saved.rows);
+            for(Message row:page.messages)if(row.seq>cursor)merged.add(row);
+            cache=new Snapshot(scope,merged,saved.base,mark(output),saved.verifiedLength+4L+length);
+            return new ArrayList<>(merged);
         }
-        synchronized void remove(Scope scope){try{java.nio.file.Files.deleteIfExists(file(scope));}catch(Exception ignored){}}
+        synchronized void remove(Scope scope){
+            cache=null;
+            try{java.nio.file.Files.deleteIfExists(file(scope));}catch(Exception ignored){}
+            try{java.nio.file.Files.deleteIfExists(frames(scope));}catch(Exception ignored){}
+        }
+    }
+    static long historyCursor(List<Message> history){
+        return history.isEmpty()?0:history.get(history.size()-1).seq;
     }
 
     static final class Receipt {

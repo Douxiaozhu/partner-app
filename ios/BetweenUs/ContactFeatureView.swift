@@ -13,6 +13,7 @@ struct ContactFeatureView: View {
         let token: String
         let scope: ContactLocationWire.Scope
         let circle: String
+        let composerLease: ContactChat.ComposerMemory.Lease?
     }
     private struct CachedScope: Codable {
         let sessionHash: String
@@ -35,7 +36,8 @@ struct ContactFeatureView: View {
 
     var body: some View {
         Group {
-            if let ready, ready.token == account.session?.token {
+            if let ready, ready.token == account.session?.token,
+               ready.composerLease.map(account.chatComposer.isCurrent) != false {
                 content(ready)
             } else if loading {
                 ProgressView(L("正在连接…"))
@@ -66,15 +68,18 @@ struct ContactFeatureView: View {
 
     @ViewBuilder private func content(_ context: Ready) -> some View {
         if mode == .chat {
-            if let scope = try? ContactChat.Scope(space: context.scope.space, actor: context.scope.actor,
-                                                   peer: context.scope.peer, circle: context.circle) {
+            if let lease = context.composerLease,
+               let scope = try? ContactChat.Scope(space: context.scope.space, actor: context.scope.actor,
+                                                  peer: context.scope.peer, circle: context.circle) {
                 ContactChatPanel(client: .init(scope: scope, request: { path, data in
                     do { return (200, try await SyncPilotWire.contact(path, body: data, token: context.token)) }
                     catch let problem as SyncPilotWire.Problem { throw ContactChat.Failure.rejected(problem.status, problem.code) }
-                }), selfID: context.scope.actor, invalidated: { status, code in
-                    guard let saved=account.session, saved.token==context.token else {return}
-                    invalidate(saved,status:status,code:code)
-                }).id([context.scope.space, context.scope.actor, context.scope.peer].joined(separator: ":"))
+                }), selfID: context.scope.actor, draftMemory: account.chatComposer,
+                    composerLease: lease, invalidated: { status, code in
+                    guard let saved=account.session, saved.token==context.token,
+                          account.chatComposer.isCurrent(lease) else {return}
+                    invalidate(saved,status:status,code:code,space:context.scope.space)
+                }).id(lease.identity)
             }
         } else {
             MeetLocationPanel(wire: ContactLocationWire(scope: context.scope, request: { path, data in
@@ -83,7 +88,14 @@ struct ContactFeatureView: View {
         }
     }
 
+    // Release view/network state when navigating, not the account-scoped composer.
     private func clear() { runID = nil; loading = false; ready = nil; issue = "" }
+
+    private func chatReady(_ saved: PartnerAccount.Session, scope: ContactLocationWire.Scope, circle: String) -> Ready? {
+        guard let checked = try? ContactChat.Scope(space: scope.space, actor: scope.actor, peer: scope.peer, circle: circle),
+              let lease = account.chatComposer.resume(owner: saved.username, scope: checked) else { return nil }
+        return Ready(token: saved.token, scope: scope, circle: circle, composerLease: lease)
+    }
 
     private func load() async {
         guard !Task.isCancelled, phase == .active, let saved = account.session else { return }
@@ -92,9 +104,8 @@ struct ContactFeatureView: View {
            let cached = try? JSONDecoder().decode(CachedScope.self, from: Data(raw.utf8)),
            cached.sessionHash == digest(saved.token),
            let circle = try? SharedKeychain.get("circle:" + saved.username + ":" + cached.scope.space),
-           (try? ContactChat.Scope(space: cached.scope.space, actor: cached.scope.actor,
-                                   peer: cached.scope.peer, circle: circle)) != nil {
-            ready = Ready(token: saved.token, scope: cached.scope, circle: circle)
+           let cachedReady = chatReady(saved, scope: cached.scope, circle: circle) {
+            ready = cachedReady
         } else if ready?.token != saved.token { ready = nil }
         let run = UUID()
         runID = run
@@ -103,11 +114,14 @@ struct ContactFeatureView: View {
         defer { if runID == run { loading = false } }
         do {
             let reply = try await SyncPilotWire.shared(.me, token: saved.token)
-            guard runID == run, account.session?.token == saved.token, phase == .active else { return }
-            guard reply.bound == true, let space = reply.space, SharedCipher.isID(space) else {
+            guard !Task.isCancelled, runID == run, account.session?.token == saved.token, phase == .active else { return }
+            if reply.bound == false {
+                account.observeChatBinding(username:saved.username,token:saved.token,space:nil)
                 forgetCachedScope(saved.username, discardHistory:true)
                 issue = "绑定另一半后才能使用。"; return
             }
+            guard reply.bound == true, let space = reply.space, SharedCipher.isID(space) else { throw ContactChat.Failure.badResponse }
+            account.observeChatBinding(username:saved.username,token:saved.token,space:space)
             guard let circle = try SharedKeychain.get("circle:" + saved.username + ":" + space) else {
                 forgetCachedScope(saved.username)
                 issue = "这台手机需要先恢复手帐同步密钥。"; return
@@ -119,11 +133,15 @@ struct ContactFeatureView: View {
             guard scope.space == space else { throw ContactChat.Failure.badScope }
             _ = try ContactChat.Scope(space: scope.space, actor: scope.actor, peer: scope.peer, circle: circle)
             guard !Task.isCancelled, runID == run, account.session?.token == saved.token, phase == .active else { return }
-            if mode == .chat,
-               let bytes = try? JSONEncoder().encode(CachedScope(sessionHash: digest(saved.token), scope: scope)) {
-                try? SharedKeychain.put(cacheSlot(saved.username), String(decoding: bytes, as: UTF8.self))
+            if mode == .chat {
+                guard let refreshed = chatReady(saved, scope: scope, circle: circle) else { return }
+                if let bytes = try? JSONEncoder().encode(CachedScope(sessionHash: digest(saved.token), scope: scope)) {
+                    try? SharedKeychain.put(cacheSlot(saved.username), String(decoding: bytes, as: UTF8.self))
+                }
+                ready = refreshed
+            } else {
+                ready = Ready(token: saved.token, scope: scope, circle: circle, composerLease: nil)
             }
-            ready = Ready(token: saved.token, scope: scope, circle: circle)
         } catch {
             guard !Task.isCancelled, runID == run else { return }
             if let problem = error as? SyncPilotWire.Problem {
@@ -134,9 +152,13 @@ struct ContactFeatureView: View {
         }
     }
 
-    private func invalidate(_ saved: PartnerAccount.Session, status: Int, code: String) {
+    private func invalidate(_ saved: PartnerAccount.Session, status: Int, code: String, space: String? = nil) {
         guard account.session==saved else {return}
-        forgetCachedScope(saved.username,discardHistory:["space_changed","pair_required"].contains(code))
+        let bindingLost = ["space_changed","pair_required"].contains(code)
+        if bindingLost {
+            account.observeChatBinding(username:saved.username,token:saved.token,space:nil,replacing:space ?? ready?.scope.space)
+        }
+        forgetCachedScope(saved.username,discardHistory:bindingLost)
         runID=nil;loading=false
         if status==401 && code=="login_required",
            let raw=try? SharedKeychain.get("session"),
