@@ -33,7 +33,9 @@ if [[ "$PACKAGE" == app.betweenus.diary.preview || "$PACKAGE" == app.betweenus.d
     done
     if [[ "$PACKAGE" == app.betweenus.diary.polishpreview ]]; then
         for name in "$RES"/values*/app_name.xml "$RES"/values/themes.xml; do
-            sed -e 's/伴侣·预览/伴侣·体验/g' -e 's/伴侶·預覽/伴侶·體驗/g'                 -e 's/Partner Preview/Partner UI Preview/g' "$name" > "$TMP/names.xml"
+            sed -e 's/伴侣·预览/伴侣·体验/g' -e 's/伴侶·預覽/伴侶·體驗/g'                 -e 's/Partner Preview/Partner UI Preview/g' \
+                -e 's/パートナー 体験版/パートナー UI 体験版/g' \
+                -e 's/연인 미리보기/연인 UI 체험판/g' "$name" > "$TMP/names.xml"
             mv "$TMP/names.xml" "$name"
         done
     fi
@@ -61,7 +63,7 @@ else
     PASS="pass:android"
 fi
 if [[ "$PACKAGE" == "$STORE_PACKAGE" && -z "${BETWEEN_KEYSTORE:-}" ]]; then
-    echo "正式包不允许使用测试签名；使用 build-bundle.sh 生成待签名 AAB，或明确提供正式签名。" >&2; exit 2
+    echo "正式包不允许使用测试签名；在仓库根目录执行 bash android/build-bundle.sh 生成待签名 AAB，或明确提供正式签名。" >&2; exit 2
 fi
 if [ ! -f "$KS" ]; then
     if [ -n "${BETWEEN_KEYSTORE:-}" ]; then
