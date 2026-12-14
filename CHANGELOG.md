@@ -88,12 +88,12 @@
 
 | 版本 | 变化 |
 | --- | --- |
-| **2.6.8** | iPhone 保存加密的本机聊天历史、返回聊天入口，并增加共享相册。 |
+| **[2.6.8](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.8-ios-preview)** | iPhone 保存加密的本机聊天历史、返回聊天入口，并增加共享相册。 |
 | **2.6.9** | 双端共享歌单识别部分音乐链接，提取歌曲、演唱者和版本。歌曲不会上传或转播。见 [独立源码包](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)。 |
 | **2.7.0** | 双端调整聊天气泡、分组、引用、本地搜索、回执与返回路径。见 [原发行版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.0-preview) 的具名附件。 |
-| **2.7.1** | 聊天支持发送用户明确选定的地点，带地图入口；不是实时跟踪。 |
-| **2.7.2** | 优化地点卡片、已读判断与安卓手动输入坐标，不依赖 Google Play 推送。 |
-| **2.7.3** | 五阶段修复：同步与恢复、聊天定位、iPhone 隐私与备份、安卓表单与账本、五语文案。见 [iPhone](ios/RELEASE-2.7.3.md) · [Android](android/RELEASE-2.7.3.md)。 |
+| **[2.7.1](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.1-preview)** | 聊天支持发送用户明确选定的地点，带地图入口；不是实时跟踪。 |
+| **[2.7.2](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.2-preview)** | 优化地点卡片、已读判断与安卓手动输入坐标，不依赖 Google Play 推送。 |
+| **[2.7.3](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.3-preview)** | 五阶段修复：同步与恢复、聊天定位、iPhone 隐私与备份、安卓表单与账本、五语文案。见 [iPhone](ios/RELEASE-2.7.3.md) · [Android](android/RELEASE-2.7.3.md)。 |
 
 2.7.3 的两端自动回归和备份往返通过，iPhone 模拟器构建成功，Android 体验版签名校验通过。同一对 iPhone 和 Android 真机的同步还未验证，未接入推送或开启后台定位。安装文件见 [Releases](https://github.com/Douxiaozhu/partner-app/releases)。
 
