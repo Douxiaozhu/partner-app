@@ -4,7 +4,20 @@
 
 [维护与贡献 / Contributing](CONTRIBUTING.md) · [软件许可 / MIT](LICENSE) · [授权范围 / Licensing scope](LICENSING.md)
 
+> **最新公开源码包 / Latest public source archive:** [2.6.9 · 共享歌单 / Shared Playlist](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)  
+> 请在发行页选择 `Partner-2.6.9-Source.zip`；主分支是较早的源码快照。  
+> Choose the named attachment, not GitHub’s auto-generated snapshot.
+
+| 想找什么 / Start here | 入口 / Link |
+| --- | --- |
+| 项目界面 / Screenshots | [iPhone 2.6.8 · 三张演示截图](docs/screenshots/ios-2.6.8/README.md) |
+| 完整版本史 / Changelog | [CHANGELOG.md](CHANGELOG.md) |
+| 独立发行版 / Releases | [GitHub Releases](https://github.com/Douxiaozhu/partner-app/releases) |
+| 维护、构建与贡献 / Contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
 ## 简体中文
+
+**版本与截图：** [2.6.9 共享歌单源码](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source) 通过发行附件公开，主分支不是这一版本。2.7.0 两端均已构建，尚未公开发行，双机真机同步未验证。
 
 **两个人的日常，记在同一本手帐里。**
 
@@ -47,13 +60,15 @@
 | Android | [android/](android/)：原生 Java，最低 API 26。可用 Android Studio 或项目的 [构建脚本](android/build-apk.sh)。历史包有多个应用 ID 和签名渠道，不能只凭版本号覆盖。升级前先导出备份。 |
 | 服务端 | [server/](server/)：包含账号、绑定和手帐同步历史源码归档，以及聊天／碰面定位 Worker 快照。历史归档不等于对当前线上环境做了镜像，也不含线上数据库。 |
 
-iOS 和 Android 子目录里较旧的 README 是历史构建说明；日常行为以 2.6.7 发布说明为准。公开仓库不等于 App Store 或 Google Play 上架。历史安卓安装包放在 Releases，不在主分支；真实手帐、个人开发签名 IPA 和签名私钥不在公开下载中。
+iOS 和 Android 子目录里较旧的 README 是历史构建说明；主分支里的 2.6.7 说明是历史文档；更新版请用对应的发行附件。公开仓库不等于 App Store 或 Google Play 上架。历史安卓安装包放在 Releases，不在主分支；真实手帐、个人开发签名 IPA 和签名私钥不在公开下载中。
 
 **验证边界：**版本史区分了源码、构建、模拟器与真机。2.6.7 交付时构建、签名和回归检查通过；两台真实手机之间的完整同步未验证。原创客户端代码按 MIT 授权；图标、第三方文件和历史包不随之重新授权，详见[授权范围](LICENSING.md)。
 
 ---
 
 ## 繁體中文
+
+**版本與截圖：** [2.6.9 共享歌單原始碼](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source) 隨獨立附件公開，主分支不代表這個版本。2.7.0 兩端已完成建置；尚未公開發行，未驗證兩部實機同步。
 
 ### 伴侶：兩個人的生活手帳
 
@@ -88,6 +103,8 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 
 ## English
 
+**Versions and screenshots:** The [2.6.9 source archive](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source) is a separate release attachment, not the current main branch. Both 2.7.0 clients were built; they are not publicly released and paired-device sync has not been verified on physical devices.
+
 ### Partner: a journal for two
 
 Partner is a native iPhone and Android app for recording your relationship as it happens. Keep photos and practical details from a date, plan your next outing, and see the places you’ve visited over time. Once you pair your accounts, read and edit the shared journal in the same screens you already use. There’s no separate shared workspace to keep opening.
@@ -121,6 +138,8 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 ## 日本語
 
+**バージョンと画面例：** [2.6.9 のソース](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)はリリースの添付ファイルです。main ブランチの内容とは異なります。2.7.0 は両 OS でビルド済みですが、未公開で、実機間の同期は未検証です。
+
 ### パートナー：ふたりの日々を残す記録アプリ
 
 「パートナー」は iPhone と Android 向けのネイティブアプリです。デートの写真や行き先、その日の出来事を残し、次に会う予定を立てられます。アカウントを連携したあとは、別の共有スペースに切り替えず、いつもの画面で記録を見たり編集したりできます。
@@ -153,6 +172,8 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 ---
 
 ## 한국어
+
+**버전과 화면 예시:** [2.6.9 소스](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)는 별도 릴리스 첨부 파일이며 main 브랜치와는 다릅니다. 2.7.0은 두 플랫폼에서 빌드했지만 공개되지 않았으며 실제 기기 간 동기화는 검증하지 않았습니다.
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 
