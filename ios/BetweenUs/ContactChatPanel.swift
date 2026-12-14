@@ -1,6 +1,8 @@
 import SwiftUI
 import UIKit
 import MapKit
+import PhotosUI
+import AVFoundation
 
 /// Paired chat with encrypted on-device history and foreground catch-up.
 struct ContactChatPanel: View {
@@ -8,11 +10,13 @@ struct ContactChatPanel: View {
     let selfID: String
     let draftMemory: ContactChat.ComposerMemory
     let composerLease: ContactChat.ComposerMemory.Lease
+    let media: ChatMediaTransport?
+    let authorizeMedia: @MainActor () -> Bool
     let invalidated: (Int, String) -> Void
     @Environment(\.scenePhase) private var phase
     @State private var messages:[ContactChat.Message]=[]
     @State private var cursor:Int64=0
-    @State private var shownCount=100
+    @State private var shownCount=ContactChat.ConversationViewport.batchSize
     @State private var hydrated=false
     @State private var shouldKeepBottom=true
     private typealias Sending = ContactChat.ComposerMemory.Sending
@@ -50,12 +54,33 @@ struct ContactChatPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSearch = false
     @State private var query = ""
+    @State private var rememberedViewport: ContactChat.ConversationViewport?
+    @State private var stableViewport: ContactChat.ConversationViewport?
+    @State private var restoreAnchor: Int64?
     @State private var jumpTo: Int64?
     @State private var showLocationPicker = false
     @State private var selectedLocation: MapPlaceChoice?
     @State private var confirmLocation = false
     @State private var mapOpenFailed = false
     @State private var locationSession: UUID?
+    @State private var mediaCaps: ChatMediaCodec.Capabilities?
+    @State private var capFinished=false
+    @State private var mediaCache=ChatMediaCodec.Cache()
+    @State private var mediaDraft: ChatMediaCodec.Draft?
+    @State private var mediaWork: UUID?
+    @State private var mediaTask: Task<Void,Never>?
+    @State private var albumOpen=false
+    @State private var selectedPhotos:[PhotosPickerItem]=[]
+    @State private var cameraOpen=false
+    @State private var cameraPin: UUID?
+    @State private var gallery: ChatMediaGallery.Selection?
+    @State private var voice=ChatVoiceSession()
+    @State private var quoteUnavailable=false
+    @State private var dismissedPreview:URL?
+    @State private var richPreview:ContactChat.LinkCard?
+    @State private var linkJob:Task<Void,Never>?
+    @State private var linkRun:UUID?
+    @Environment(\.openURL) private var openURL
 
     private var outgoing: Color { scheme == .dark ? Color(red: 0.13, green: 0.30, blue: 0.24) : Color(red: 0.85, green: 0.96, blue: 0.82) }
     private var incoming: Color { Color(uiColor: .secondarySystemGroupedBackground) }
@@ -66,20 +91,19 @@ struct ContactChatPanel: View {
     }
     private var chattingUnobscured: Bool {
         phase == .active && !showSearch && !showLocationPicker && !confirmLocation && !mapOpenFailed
+            && !albumOpen && !cameraOpen && gallery==nil
     }
     private var canSend: Bool {
-        hydrated && !busy && pending == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        hydrated && !busy && pending == nil && mediaWork==nil && voice.state != .recording && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && outgoingBytes <= ContactChat.messageByteLimit
     }
     private var outgoingBytes:Int {
-        ContactChat.messageBytes(ContactChat.QuoteText.compose(draft,quoting:replyTo?.text))
+        ContactChat.messageBytes(ContactChat.QuoteText.compose(wireDraft,quoting:replyTo.map{displayText($0.text)}))
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            conversation
-            composer
-        }
+        conversation
+        .safeAreaInset(edge:.bottom,spacing:0) { composer }
         .background(chatBackground)
         .overlay { if phase != .active { chatBackground.ignoresSafeArea() } }
         .accessibilityHidden(phase != .active)
@@ -87,12 +111,52 @@ struct ContactChatPanel: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(L("搜索聊天记录"), systemImage: "magnifyingglass") {
-                    typing = false; query = ""; showSearch = true
+                    typing = false; showSearch = true
                 }.labelStyle(.iconOnly).disabled(messages.isEmpty)
                     .accessibilityIdentifier("partner.chat.search")
             }
         }
         .sheet(isPresented: $showSearch) { searchSheet }
+        .photosPicker(isPresented:$albumOpen,selection:$selectedPhotos,maxSelectionCount:mediaCaps?.maxPhotos ?? 1,
+                      selectionBehavior:.ordered,matching:.images,preferredItemEncoding:.current)
+        .onChange(of:selectedPhotos) { _,items in
+            guard !items.isEmpty else {return}
+            selectedPhotos=[]
+            importChatPhotos(items)
+        }
+        .fullScreenCover(isPresented:$cameraOpen,onDismiss:{cameraPin=nil}) {
+            GiftCamera { result in
+                let pin=cameraPin
+                cameraOpen=false
+                guard let pin,mediaAllowed(pin) else {return}
+                switch result {
+                case .cancelled: break
+                case .failed: error="无法读取拍摄的照片。"
+                case .photo(let image): importChatCapture(image,pin:pin)
+                }
+            }.ignoresSafeArea()
+        }
+        .fullScreenCover(item:$gallery) { selection in
+            if let media {
+                ChatMediaGallery(selection:selection,transport:media,cache:mediaCache,
+                                 authorized:{mediaAllowed(selection.pin)})
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { _ in
+            voice.cancel()
+        }
+        .onChange(of:voice.failed) { _,failed in if failed {error="无法完成语音录制。"} }
+        .task(id:phase == .active ? viewID : nil) {
+            guard !capFinished,let id=viewID,let media,phase == .active,authorizeMedia() else {return}
+            do {
+                let value=try await media.capabilities()
+                guard !Task.isCancelled,mediaAllowed(id) else {return}
+                mediaCaps=value;capFinished=true
+            } catch let failure as ChatMediaTransport.Problem {
+                if failure.status==404,mediaAllowed(id) {capFinished=true}
+            } catch { /* Down-level servers or temporary outages retain ordinary chat. */ }
+        }
+
         .sheet(isPresented: $showLocationPicker, onDismiss: confirmSelectedLocation) {
             MapSearchPicker { choice in
                 guard viewID == locationSession, phase == .active, choice.valid else { return }
@@ -111,6 +175,9 @@ struct ContactChatPanel: View {
         } message: { choice in
             Text(choice.name + "\n" + L("对方将能查看这个位置，位置会保留在聊天记录中。"))
         }
+        .alert(L("原消息不在当前聊天记录中，或有多条内容相同。"),isPresented:$quoteUnavailable) {
+            Button(L("关闭"),role:.cancel) {}
+        }
         .alert(L("无法打开地图"), isPresented: $mapOpenFailed) {
             Button(L("关闭"), role: .cancel) {}
         }
@@ -119,10 +186,30 @@ struct ContactChatPanel: View {
             queueVisible()
             Task {await receipts(id)}
         }
-        .onAppear {viewID=UUID()}
-        .onDisappear {viewID=nil;clearPresentation()}
+        .onChange(of:draft) { _,text in
+            if richPreview?.url != text.trimmingCharacters(in:.whitespacesAndNewlines) {richPreview=nil}
+            if linkRun != nil {cancelLinkPreview()}
+        }
+        .onAppear {
+            guard viewID==nil else {return}
+            viewID=UUID()
+            let resume=draftMemory.presentation(for:composerLease)
+            query=resume.search
+            rememberedViewport=resume.viewport
+        }
+        .onDisappear {
+            guard !cameraOpen,gallery==nil,!albumOpen else {return}
+            rememberPosition()
+            viewID=nil
+            clearPresentation()
+        }
         .onChange(of:phase){_,current in
-            if current != .active {pollDelay?.cancel()}
+            if current != .active {
+                pollDelay?.cancel()
+                if voice.state == .recording {voice.cancel()}
+                else {voice.stopPlayer()}
+            }
+            if current == .background {rememberPosition();resetMedia(keepCapabilities:true);cancelLinkPreview();richPreview=nil}
         }
         .task(id:visibleRows) {
             guard let id=viewID, chattingUnobscured else {return}
@@ -135,7 +222,17 @@ struct ContactChatPanel: View {
             guard phase == .active, let id=viewID else {return}
             let saved = await ContactChat.HistoryDisk.shared.read(client.scope)
             guard !Task.isCancelled, viewID == id, phase == .active else { return }
-            if !hydrated || saved.cursor > cursor { acceptHistory(saved) }
+            if !hydrated || saved.cursor > cursor {
+                if !hydrated, let rememberedViewport {
+                    let next=rememberedViewport.fitting(saved.messages)
+                    shownCount=next.revealedCount
+                    restoreAnchor=next.anchor
+                    stableViewport=saved.messages.isEmpty ? nil : next
+                    shouldKeepBottom=next.anchor==nil
+                    self.rememberedViewport=nil
+                }
+                acceptHistory(saved)
+            }
             while !Task.isCancelled,viewID==id,phase == .active {
                 pendingRefresh=false
                 let more=await refresh(id)
@@ -156,7 +253,7 @@ struct ContactChatPanel: View {
                         Button(L("查看更早的消息")) {
                             let first = messages.suffix(shownCount).first?.seq
                             shouldKeepBottom = false
-                            shownCount += 100
+                            shownCount += ContactChat.ConversationViewport.batchSize
                             if let first { jumpTo = first }
                         }.font(.footnote).padding(.bottom, 4)
                     }
@@ -195,8 +292,13 @@ struct ContactChatPanel: View {
                         .buttonBorderShape(.circle).padding(10)
                 }
             }
-            .onScrollTargetVisibilityChange(idType: Int64.self, threshold: 0.20) { visibleRows = Set($0) }
+            .onScrollTargetVisibilityChange(idType:Int64.self,threshold:0.20) { rows in
+                visibleRows=Set(rows)
+                if restoreAnchor==nil, let viewport=ContactChat.ConversationViewport.capture(
+                    messages:messages,visible:visibleRows,revealedCount:shownCount) { stableViewport=viewport }
+            }
             .onChange(of: messages.last?.seq) { old, last in
+                guard restoreAnchor==nil else {return}
                 if let last, old == nil || (shouldKeepBottom && visibleRows.isEmpty)
                             || old.map(visibleRows.contains) == true || messages.last?.sender == selfID {
                     proxy.scrollTo(last, anchor: .bottom)
@@ -207,6 +309,14 @@ struct ContactChatPanel: View {
             }
             .onChange(of: typing) { _, value in
                 if value {proxy.scrollTo("live-chat-edge",anchor:.bottom)}
+            }
+            .task(id: restoreAnchor) {
+                guard let seq=restoreAnchor else {return}
+                await Task.yield()
+                guard !Task.isCancelled,restoreAnchor==seq,viewID != nil else {return}
+                proxy.scrollTo(seq,anchor:.top)
+                await Task.yield()
+                if restoreAnchor==seq { restoreAnchor=nil }
             }
             .task(id: jumpTo) {
                 guard let id = jumpTo else { return }
@@ -232,7 +342,7 @@ struct ContactChatPanel: View {
     private func statusBubble(_ message:String,caption:String) -> some View {
         let body=ContactChat.QuoteText.split(message).body
         return VStack(alignment:.trailing,spacing:4) {
-            Text(ContactChat.LocationText.summary(body).map { location in location == "位置" ? L(location) : location } ?? body)
+            Text(displayText(body))
             Text(L(caption)).font(.caption2).foregroundStyle(.secondary)
         }.padding(.horizontal,11).padding(.vertical,8).background(outgoing,in:.rect(cornerRadius:13))
             .frame(maxWidth:.infinity,alignment:.trailing)
@@ -240,6 +350,7 @@ struct ContactChatPanel: View {
 
     private var composer: some View {
         VStack(spacing: 7) {
+            mediaDraftControls
             if outgoingBytes >= 3_650, !draft.isEmpty {
                 Text("\(outgoingBytes) / \(ContactChat.messageByteLimit) B")
                     .font(.caption2).foregroundStyle(outgoingBytes > ContactChat.messageByteLimit ? Color.red : Color.secondary)
@@ -260,53 +371,356 @@ struct ContactChatPanel: View {
                     }.font(.footnote)
                 }
             }
+            if let preview=ContactChat.WebLink.first(in:draft),preview.url != dismissedPreview {
+                VStack(alignment:.leading,spacing:4) {
+                    HStack(alignment:.top,spacing:8) {
+                        if let richPreview,richPreview.url==preview.raw {
+                            richLinkLabel(richPreview,link:preview)
+                        } else {
+                            linkLabel(preview)
+                        }
+                        Spacer(minLength:5)
+                        Button(L("关闭链接预览"),systemImage:"xmark") {
+                            dismissedPreview=preview.url;richPreview=nil;cancelLinkPreview()
+                        }.labelStyle(.iconOnly).frame(width:44,height:44)
+                    }
+                    if let working=linkRun {
+                        ProgressView(L("正在生成链接预览…")).font(.caption).id(working)
+                    } else if richPreview==nil,preview.raw==draft.trimmingCharacters(in:.whitespacesAndNewlines),
+                              ContactChat.LinkCard.mayPreview(preview) {
+                        Button(L("生成预览")) {prepareLinkPreview(preview)}.font(.caption.weight(.medium))
+                    }
+                }.padding(8).background(.quaternary.opacity(0.37),in:.rect(cornerRadius:12))
+            }
             if let replyTo {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("引用消息")).font(.caption.weight(.semibold))
-                        Text(ContactChat.QuoteText.excerpt(replyTo.text)).font(.footnote)
+                        Text(ContactChat.QuoteText.excerpt(displayText(replyTo.text))).font(.footnote)
                             .foregroundStyle(.secondary).lineLimit(2)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Button(L("取消引用"), systemImage: "xmark") { draftMemory.quote(nil, in: composerLease) }
                         .font(.footnote).labelStyle(.iconOnly).padding(5).disabled(pending != nil)
                 }.padding(8).background(.quaternary.opacity(0.45), in: .rect(cornerRadius: 12))
             }
-            HStack(alignment: .bottom, spacing: 9) {
-                Menu {
-                    Button(L("位置"), systemImage: "mappin.and.ellipse") {
-                        typing = false
-                        locationSession = viewID
-                        showLocationPicker = true
-                    }
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 19, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .background(.quaternary, in: Circle())
-                }
-                .disabled(!hydrated || busy || pending != nil || showSearch)
-                .accessibilityLabel(L("添加附件"))
-                TextField(L("输入消息"), text: draftBinding, axis: .vertical)
-                    .lineLimit(1...5)
-                    .focused($typing)
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .frame(minHeight: 44)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-                    .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.quaternary) }
-                    .accessibilityIdentifier("partner.chat.composer")
-                Button(action: send) {
-                    Group {
-                        if busy { ProgressView().tint(.white) }
-                        else { Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)) }
-                    }
-                    .frame(width: 44, height: 44)
-                    .foregroundStyle(.white)
-                    .background(canSend ? Color.accentColor : Color.secondary.opacity(0.34), in: Circle())
-                }.buttonStyle(.plain).disabled(!canSend).accessibilityLabel(L("发送"))
-                    .accessibilityIdentifier("partner.chat.send")
+            HStack(alignment:.bottom,spacing:9) {
+                attachmentMenu
+                messageInput.layoutPriority(1)
+                composerAccessories
             }
         }.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 5)
             .background(.bar)
             .overlay(alignment: .top) { Divider() }
+    }
+
+    private var attachmentMenu: some View {
+        Menu {
+            if mediaCaps != nil {
+                Button(L("从相册选图"),systemImage:"photo.on.rectangle") {
+                    typing=false
+                    voice.stopPlayer()
+                    albumOpen=true
+                }.disabled(!canStartMedia)
+            }
+            Button(L("位置"),systemImage:"mappin.and.ellipse") {
+                typing=false
+                locationSession=viewID
+                showLocationPicker=true
+            }
+        } label: {
+            Image(systemName:"plus").font(.system(size:19,weight:.medium))
+                .frame(width:44,height:44)
+                .background(.quaternary,in:Circle())
+        }
+        .disabled(!hydrated || busy || pending != nil || showSearch || mediaWork != nil || voice.state == .recording)
+        .accessibilityLabel(L("添加附件"))
+        .accessibilityIdentifier("partner.chat.attachments")
+    }
+
+    private var messageInput: some View {
+        TextField(L("输入消息"),text:draftBinding,axis:.vertical)
+            .lineLimit(1...5)
+            .focused($typing)
+            .padding(.horizontal,14).padding(.vertical,9)
+            .frame(minHeight:44)
+            .background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:20))
+            .overlay { RoundedRectangle(cornerRadius:20).strokeBorder(.quaternary) }
+            .accessibilityIdentifier("partner.chat.composer")
+    }
+
+    private var composerAccessories: some View {
+        // The trailing accessory area can add real camera/voice actions without changing typing or attachment layout.
+        HStack(spacing:6) {
+            if mediaCaps != nil {
+                Button(action:openChatCamera) {
+                    Image(systemName:"camera").frame(width:44,height:44)
+                }.buttonStyle(.plain).accessibilityLabel(L("拍照")).disabled(!canStartMedia)
+            }
+            Button(action:send) {
+                Group {
+                    if busy { ProgressView().tint(.white) }
+                    else { Image(systemName:"arrow.up").font(.system(size:17,weight:.bold)) }
+                }
+                .frame(width:44,height:44)
+                .foregroundStyle(.white)
+                .background(canSend ? Color.accentColor : Color.secondary.opacity(0.34),in:Circle())
+            }
+            .buttonStyle(.plain).disabled(!canSend).accessibilityLabel(L("发送"))
+            .accessibilityIdentifier("partner.chat.send")
+            if mediaCaps != nil {
+                Button(action:startVoice) {
+                    Image(systemName:"mic").frame(width:44,height:44)
+                }.buttonStyle(.plain).accessibilityLabel(L("录制语音")).disabled(!canStartMedia)
+            }
+        }
+    }
+
+
+    private var canStartMedia:Bool {
+        mediaCaps != nil && authorizeMedia() && hydrated && !busy && pending==nil
+            && mediaWork==nil && mediaDraft==nil && voice.state == .idle
+    }
+
+    @ViewBuilder private var mediaDraftControls:some View {
+        if mediaWork != nil {
+            HStack {
+                ProgressView(L("正在处理聊天附件…"))
+                Spacer()
+                Button(L("取消"),role:.cancel) {cancelMediaWork()}
+            }.font(.footnote)
+        } else if let mediaDraft {
+            HStack {
+                Text(mediaDraft.manifest.type == .photos
+                     ? LF("待发送 {0} 张照片","\(mediaDraft.manifest.items.count)") : L("待发送语音"))
+                Spacer()
+                Button(L("取消"),role:.cancel) {self.mediaDraft=nil}
+                Button(L("发送")) {uploadMedia(mediaDraft)}.disabled(busy || pending != nil)
+            }.font(.footnote)
+        } else if voice.state == .recording {
+            HStack {
+                Image(systemName:"record.circle").foregroundStyle(.red)
+                Text(L("正在录制语音…"))
+                Text("\(voice.seconds) s").monospacedDigit()
+                Spacer()
+                Button(L("取消"),role:.cancel) {voice.cancel()}
+                Button(L("停止录制")) {voice.stop()}
+            }.font(.footnote)
+        } else if case .preview(let ms)=voice.state {
+            HStack {
+                Button(L(voice.playing=="preview" ? "停止播放" : "试听语音"),systemImage:voice.playing=="preview" ? "stop.fill" : "play.fill") {
+                    do { try voice.preview() } catch { self.error="无法播放语音。" }
+                }
+                Text(voiceDuration(ms)).monospacedDigit()
+                Spacer()
+                Button(L("取消"),role:.cancel) {voice.cancel()}
+                Button(L("发送")) {prepareVoice(ms)}.disabled(busy || pending != nil)
+            }.font(.footnote)
+        }
+    }
+
+    private func displayText(_ text:String) -> String {
+        let body=ContactChat.QuoteText.split(text).body
+        if let manifest=ChatMediaCodec.Manifest.parse(body) {
+            return manifest.type == .photos ? LF("{0} 张照片","\(manifest.items.count)") : L("语音消息")
+        }
+        if let card=ContactChat.LinkCard.parse(body) { return card.url }
+        if let location=ContactChat.LocationText.summary(body) {
+            return location=="位置" ? L(location) : location
+        }
+        return text
+    }
+
+    @ViewBuilder private func mediaBubble(_ manifest:ChatMediaCodec.Manifest,item:ContactChat.Message) -> some View {
+        if let transport=media,mediaCaps != nil,let pin=viewID,authorizeMedia() {
+            if manifest.type == .photos {
+                ChatMediaPhotoStack(items:manifest.items,sender:item.sender,transport:transport,cache:mediaCache,
+                                    authorized:{mediaAllowed(pin)}) { selected in
+                    guard mediaAllowed(pin) else {return}
+                    typing=false
+                    voice.stopPlayer()
+                    gallery = .init(id:item.id,pin:pin,items:manifest.items,first:selected,sender:item.sender)
+                }
+            } else if let asset=manifest.items.first,let duration=manifest.durationMs {
+                Button {
+                    if voice.playing==item.id { voice.stopPlayer();return }
+                    beginMediaWork(pin:pin) { run in
+                        let clear=try await transport.read(asset,sender:item.sender,cache:mediaCache)
+                        guard mediaAllowed(pin,run:run) else {return}
+                        try voice.play(clear,id:item.id,advertised:duration)
+                    }
+                } label: {
+                    Label(voiceDuration(duration),systemImage:voice.playing==item.id ? "stop.circle.fill" : "play.circle.fill")
+                        .frame(minWidth:92,minHeight:44,alignment:.leading)
+                }.buttonStyle(.plain)
+                    .disabled(mediaWork != nil || voice.state == .recording)
+                    .accessibilityLabel(L(voice.playing==item.id ? "停止播放" : "播放语音"))
+            }
+        } else {
+            Label(displayText(item.text),systemImage:manifest.type == .photos ? "photo.on.rectangle" : "waveform")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func voiceDuration(_ ms:Int) -> String { String(format:"%d:%02d",ms/60_000,(ms/1_000)%60) }
+
+    private func mediaAllowed(_ pin:UUID,run:UUID?=nil) -> Bool {
+        !Task.isCancelled && viewID==pin && authorizeMedia()
+            && UIApplication.shared.applicationState == .active && (run==nil || mediaWork==run)
+    }
+
+    private func waitForForeground(_ pin:UUID,run:UUID) async -> Bool {
+        // Camera/mic prompts can call back just before UIKit reports .active again.
+        for _ in 0..<12 {
+            if mediaAllowed(pin,run:run) {return true}
+            guard !Task.isCancelled,viewID==pin,authorizeMedia(),mediaWork==run else {return false}
+            do { try await Task.sleep(for:.milliseconds(50)) } catch {return false}
+        }
+        return false
+    }
+
+    private func beginMediaWork(pin:UUID,operation:@escaping @MainActor (UUID) async throws -> Void) {
+        guard mediaAllowed(pin),mediaWork==nil else {return}
+        let run=UUID()
+        mediaWork=run;error=""
+        mediaTask=Task { @MainActor in
+            defer { if mediaWork==run {mediaWork=nil;mediaTask=nil} }
+            do {try await operation(run)}
+            catch {
+                guard mediaAllowed(pin,run:run) else {return}
+                if let issue=error as? ChatMediaTransport.Problem {
+                    if issue.invalidatesScope {
+                        handle(ContactChat.Failure.rejected(issue.status,issue.code))
+                    } else if issue.status==404 || issue.status==410 {
+                        self.error="这条聊天附件已过期或暂不可用。"
+                    } else if issue.status==429 {
+                        self.error="附件发送或读取过于频繁，请稍后再试。"
+                    } else {
+                        self.error="无法处理聊天附件，请重试。"
+                    }
+                } else if error as? ChatMediaCodec.Failure == .tooLarge {
+                    self.error="聊天附件超出大小限制。"
+                } else {self.error="无法处理聊天附件，请重试。"}
+            }
+        }
+    }
+
+    private func cancelMediaWork() {
+        mediaTask?.cancel()
+        mediaTask=nil;mediaWork=nil
+    }
+
+    private func resetMedia(keepCapabilities:Bool) {
+        cancelMediaWork()
+        voice.cancel()
+        albumOpen=false;selectedPhotos=[]
+        cameraOpen=false;cameraPin=nil;gallery=nil;mediaDraft=nil
+        let old=mediaCache
+        mediaCache=ChatMediaCodec.Cache()
+        Task {await old.clear()}
+        if !keepCapabilities {mediaCaps=nil;capFinished=false}
+    }
+
+    private func importChatPhotos(_ items:[PhotosPickerItem]) {
+        guard let id=viewID,let media,let caps=mediaCaps,canStartMedia,(1...caps.maxPhotos).contains(items.count) else {return}
+        beginMediaWork(pin:id) { run in
+            var originals:[Data]=[]
+            for item in items {
+                guard await waitForForeground(id,run:run),
+                      let image=try await item.loadTransferable(type:ChatPickerPhoto.self) else {throw ChatMediaCodec.Failure.format}
+                guard mediaAllowed(id,run:run) else {return}
+                originals.append(image.jpeg)
+            }
+            try await prepareMedia(originals,type:.photos,duration:nil,media:media,caps:caps,pin:id,run:run)
+        }
+    }
+
+    private func openChatCamera() {
+        guard canStartMedia,let pin=viewID else {return}
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            error="此设备没有可用的相机，请从相册选图。";return
+        }
+        typing=false
+        beginMediaWork(pin:pin) { run in
+            let allowed:Bool
+            switch AVCaptureDevice.authorizationStatus(for:.video) {
+            case .authorized: allowed=true
+            case .notDetermined: allowed=await AVCaptureDevice.requestAccess(for:.video)
+            default: allowed=false
+            }
+            guard await waitForForeground(pin,run:run) else {return}
+            guard allowed else {error="相机权限未开启，请从相册选图或在系统设置中允许相机访问。";return}
+            cameraPin=pin;cameraOpen=true
+        }
+    }
+
+    private func importChatCapture(_ image:UIImage,pin:UUID) {
+        guard let media,let caps=mediaCaps,mediaAllowed(pin) else {return}
+        beginMediaWork(pin:pin) { run in
+            guard let raw=await CapturedPhotoJPEG.convert(image),mediaAllowed(pin,run:run) else {throw ChatMediaCodec.Failure.format}
+            let jpeg=try await Task.detached(priority:.userInitiated) { try ChatMediaPhoto.fromData(raw) }.value
+            guard mediaAllowed(pin,run:run) else {return}
+            try await prepareMedia([jpeg],type:.photos,duration:nil,media:media,caps:caps,pin:pin,run:run)
+        }
+    }
+
+    private func startVoice() {
+        guard canStartMedia,let pin=viewID,let caps=mediaCaps else {return}
+        typing=false
+        beginMediaWork(pin:pin) { run in
+            let allowed=await AVAudioApplication.requestRecordPermission()
+            guard await waitForForeground(pin,run:run) else {return}
+            guard allowed else {error="麦克风权限未开启，请在系统设置中允许访问。";return}
+            do {try voice.start(maximum:caps.maxVoiceMs)}
+            catch {self.error="无法完成语音录制。"}
+        }
+    }
+
+    private func prepareVoice(_ duration:Int) {
+        guard let pin=viewID,let media,let caps=mediaCaps,let url=voice.sampleFile() else {return}
+        voice.stopPlayer()
+        beginMediaWork(pin:pin) { run in
+            let bytes=try await Task.detached(priority:.userInitiated) {
+                let stat=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
+                guard stat.isRegularFile==true,let size=stat.fileSize,(1...min(2*1024*1024,caps.maxObjectBytes-28)).contains(size)
+                else {throw ChatMediaCodec.Failure.tooLarge}
+                let bytes=try Data(contentsOf:url)
+                guard ChatVoiceSession.m4a(bytes) else {throw ChatMediaCodec.Failure.format}
+                return bytes
+            }.value
+            guard mediaAllowed(pin,run:run) else {return}
+            try await prepareMedia([bytes],type:.voice,duration:duration,media:media,caps:caps,pin:pin,run:run)
+            if mediaAllowed(pin,run:run),let mediaDraft {voice.cancel(); beginMediaUploadAfterPreview(mediaDraft,pin:pin,run:run)}
+        }
+    }
+
+    private func beginMediaUploadAfterPreview(_ staged:ChatMediaCodec.Draft,pin:UUID,run:UUID) {
+        // The user pressed Send on the preview; reuse the already sealed draft if uploading fails.
+        guard mediaAllowed(pin,run:run) else {return}
+        mediaWork=nil;mediaTask=nil
+        uploadMedia(staged)
+    }
+
+    private func prepareMedia(_ data:[Data],type:ChatMediaCodec.Kind,duration:Int?,media:ChatMediaTransport,
+                              caps:ChatMediaCodec.Capabilities,pin:UUID,run:UUID) async throws {
+        guard mediaAllowed(pin,run:run) else {return}
+        let staged=try await Task.detached(priority:.userInitiated) {
+            try media.audience.prepare(data,type:type,durationMs:duration,limits:caps)
+        }.value
+        guard mediaAllowed(pin,run:run) else {return}
+        mediaDraft=staged
+    }
+
+    private func uploadMedia(_ staged:ChatMediaCodec.Draft) {
+        guard let pin=viewID,let media,!busy,pending==nil,mediaCaps != nil else {return}
+        beginMediaWork(pin:pin) { run in
+            for file in staged.objects {
+                guard mediaAllowed(pin,run:run) else {return}
+                try await media.upload(file)
+                guard mediaAllowed(pin,run:run) else {return}
+            }
+            let text=try staged.manifest.text()
+            if sendPayload(text,quoted:nil,clearsDraft:false) {mediaDraft=nil}
+        }
     }
 
     private func timeGroup(_ ms: Int64) -> some View {
@@ -326,15 +740,24 @@ struct ContactChatPanel: View {
         return HStack(alignment: .bottom) {
             if own { Spacer(minLength: 36) }
             VStack(alignment: own ? .trailing : .leading, spacing: 5) {
-                if let quote = text.quote {
-                    HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 3)
-                        Text(quote).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-                    }.fixedSize(horizontal: false, vertical: true)
-                        .padding(7)
-                        .background(.black.opacity(scheme == .dark ? 0.18 : 0.04), in: .rect(cornerRadius: 7))
+                if let quote=text.quote {
+                    Button { jumpToQuote(quote,before:item.seq) } label:{
+                        HStack(spacing:6) {
+                            RoundedRectangle(cornerRadius:1.5).fill(Color.accentColor).frame(width:3)
+                            Text(quote).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        }.fixedSize(horizontal:false,vertical:true)
+                            .padding(7)
+                            .background(.black.opacity(scheme == .dark ? 0.18 : 0.04),in:.rect(cornerRadius:7))
+                    }.buttonStyle(.plain).accessibilityHint(L("尝试查看被引用的消息"))
                 }
-                if let location = ContactChat.LocationText.parse(text.body) {
+                if let manifest=ChatMediaCodec.Manifest.parse(text.body) {
+                    mediaBubble(manifest,item:item)
+                } else if let card=ContactChat.LinkCard.parse(text.body),let link=card.link {
+                    Button {openURL(link.url)} label:{richLinkLabel(card,link:link)}
+                        .buttonStyle(.plain).padding(8)
+                        .background(.primary.opacity(0.07),in:.rect(cornerRadius:10))
+                        .accessibilityLabel(LF("打开链接：{0}",link.host))
+                } else if let location = ContactChat.LocationText.parse(text.body) {
                     Button {
                         typing = false
                         let point = CLLocation(latitude: location.latitude, longitude: location.longitude)
@@ -359,7 +782,13 @@ struct ContactChatPanel: View {
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 } else {
-                    Text(text.body).font(.body).fixedSize(horizontal: false, vertical: true)
+                    Text(text.body).font(.body).fixedSize(horizontal:false,vertical:true)
+                    if let link=ContactChat.WebLink.first(in:text.body) {
+                        Button {openURL(link.url)} label:{linkLabel(link)}
+                            .buttonStyle(.plain).padding(6)
+                            .background(.primary.opacity(0.06),in:.rect(cornerRadius:8))
+                            .accessibilityLabel(LF("打开链接：{0}",link.host))
+                    }
                 }
                 HStack(spacing: 4) {
                     Text(date.formatted(.dateTime.hour().minute().locale(locale)))
@@ -372,17 +801,91 @@ struct ContactChatPanel: View {
             }.padding(.horizontal, 11).padding(.vertical, 8)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(own ? outgoing : incoming, in: .rect(cornerRadius: 13))
+                .simultaneousGesture(DragGesture(minimumDistance:18,coordinateSpace:.global).onEnded { value in
+                    let delta=value.translation
+                    if ContactChat.QuoteText.acceptsSwipe(horizontal:Double(delta.width),
+                         vertical:Double(delta.height),startsAt:Double(value.startLocation.x)) { reply(item) }
+                })
                 .contextMenu {
-                    Button(L("回复"), systemImage: "arrowshape.turn.up.left") { draftMemory.quote(item, in: composerLease); typing = true }
+                    Button(L("回复"), systemImage: "arrowshape.turn.up.left") { reply(item) }
                         .disabled(pending != nil)
                     Button(L("复制消息"), systemImage: "doc.on.doc") {
-                        let copy=ContactChat.LocationText.parse(text.body)?.clipboardText(fallback:L("位置")) ?? text.body
+                        let copy=ContactChat.LocationText.parse(text.body)?.clipboardText(fallback:L("位置")) ?? displayText(text.body)
                         UIPasteboard.general.setItems([["public.utf8-plain-text":copy]],
                             options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(90)])
                     }
                 }
             if !own { Spacer(minLength: 36) }
         }.frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
+    }
+
+    private func reply(_ item:ContactChat.Message) {
+        guard viewID != nil,phase == .active,authorizeMedia(),pending==nil,mediaWork==nil,voice.state != .recording else {return}
+        draftMemory.quote(item,in:composerLease)
+        typing=true
+    }
+
+    private func jumpToQuote(_ quote:String,before seq:Int64) {
+        guard let target=ContactChat.QuoteText.target(for:quote,before:seq,in:messages,presentation:displayText),
+              let index=messages.firstIndex(where:{$0.seq==target}) else {quoteUnavailable=true;return}
+        typing=false
+        shouldKeepBottom=false
+        shownCount=max(shownCount,messages.count-index)
+        jumpTo=target
+    }
+
+    private func linkLabel(_ preview:ContactChat.WebLink) -> some View {
+        Label {
+            VStack(alignment:.leading,spacing:2) {
+                Text(preview.host).font(.footnote.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
+                Text(preview.path).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .accessibilityElement(children:.combine)
+        } icon:{Image(systemName:"link").foregroundStyle(Color.accentColor)}
+    }
+
+    private var wireDraft:String {
+        let exact=draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        if let richPreview,richPreview.url==exact,let payload=richPreview.payload() {return payload}
+        return draft
+    }
+
+    private func richLinkLabel(_ card:ContactChat.LinkCard,link:ContactChat.WebLink) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(card.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+            if !card.summary.isEmpty {
+                Text(card.summary).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Label(link.host,systemImage:"link")
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .fixedSize(horizontal:false,vertical:true)
+        }.frame(maxWidth:236,alignment:.leading).accessibilityElement(children:.combine)
+    }
+
+    private func prepareLinkPreview(_ preview:ContactChat.WebLink) {
+        guard let pin=viewID,mediaAllowed(pin),linkRun==nil,ContactChat.LinkCard.mayPreview(preview),
+              draft.trimmingCharacters(in:.whitespacesAndNewlines)==preview.raw else {return}
+        let run=UUID()
+        linkRun=run;error=""
+        linkJob=Task { @MainActor in
+            defer { if linkRun==run {linkRun=nil;linkJob=nil} }
+            do {
+                let source=try await SyncPilotWire.publicChatLinkHTML(preview.url,
+                    hosts:ContactChat.LinkCard.previewHosts,limit:ContactChat.LinkCard.maxHTML)
+                guard mediaAllowed(pin),linkRun==run else {return}
+                let info=await Task.detached(priority:.utility) {ContactChat.LinkCard.fromHTML(source,link:preview)}.value
+                guard mediaAllowed(pin),linkRun==run,draft.trimmingCharacters(in:.whitespacesAndNewlines)==preview.raw else {return}
+                richPreview=info
+                if info==nil {error="没有可用的网页摘要，仍可照常发送链接。"}
+            } catch {
+                if mediaAllowed(pin),linkRun==run {self.error="没有可用的网页摘要，仍可照常发送链接。"}
+            }
+        }
+    }
+
+    private func cancelLinkPreview() {
+        linkJob?.cancel()
+        linkJob=nil;linkRun=nil
     }
 
     private var searchSheet: some View {
@@ -418,18 +921,26 @@ struct ContactChatPanel: View {
             }.overlay { if phase != .active { chatBackground.ignoresSafeArea() } }
                 .accessibilityHidden(phase != .active)
                 .navigationTitle(L("搜索聊天记录")).navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $query, prompt: Text(L("搜索聊天记录")))
+                .searchable(text: Binding(get:{query},set:{ value in
+                    query=value
+                    draftMemory.rememberSearch(value,in:composerLease)
+                }), prompt: Text(L("搜索聊天记录")))
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("关闭")) { showSearch = false } } }
         }
     }
 
     private func searchBody(_ item: ContactChat.Message) -> String {
         let body = ContactChat.QuoteText.split(item.text).body
-        return ContactChat.LocationText.summary(body) ?? body
+        return displayText(body)
     }
 
     private func confirmSelectedLocation() {
         if selectedLocation == nil { locationSession = nil } else { confirmLocation = true }
+    }
+
+    private func rememberPosition() {
+        guard hydrated,let stableViewport else {return}
+        draftMemory.rememberViewport(stableViewport,in:composerLease)
     }
 
     private func clearPresentation(){
@@ -437,8 +948,10 @@ struct ContactChatPanel: View {
         pollID=nil;readOperation=nil;lastReadRequest=nil;typing=false
         visibleRows=[];pendingSeen=[];recordedSeen=[];readByPeer=[]
         messages=[]
-        cursor=0;shownCount=100;hydrated=false;shouldKeepBottom=true
-        showSearch=false;query="";jumpTo=nil
+        cursor=0;shownCount=ContactChat.ConversationViewport.batchSize;hydrated=false;shouldKeepBottom=true
+        showSearch=false;query="";jumpTo=nil;restoreAnchor=nil;stableViewport=nil;rememberedViewport=nil
+        quoteUnavailable=false;dismissedPreview=nil;richPreview=nil;cancelLinkPreview()
+        resetMedia(keepCapabilities:false)
         confirmed=[]
         pendingRefresh=false
         pollDelay?.cancel()
@@ -447,17 +960,19 @@ struct ContactChatPanel: View {
         reconnecting=false
     }
 
-    private func send() { sendPayload(draft,quoted:replyTo?.text,clearsDraft:true) }
+    private func send() { cancelLinkPreview();sendPayload(wireDraft,quoted:replyTo.map{displayText($0.text)},clearsDraft:true) }
 
-    private func sendPayload(_ payload:String,quoted:String?,clearsDraft:Bool) {
-        guard viewID != nil,phase == .active,hydrated,!busy,pending==nil else {return}
+    @discardableResult private func sendPayload(_ payload:String,quoted:String?,clearsDraft:Bool) -> Bool {
+        guard viewID != nil,phase == .active,hydrated,!busy,pending==nil else {return false}
         do {
             let outgoing=ContactChat.QuoteText.compose(payload,quoting:quoted)
             let wire=try client.prepare(outgoing)
             if let operation=draftMemory.enqueue(wire,text:outgoing,clearsDraft:clearsDraft,in:composerLease) {
                 transmit(operation)
+                return true
             }
         } catch {self.error=error.localizedDescription}
+        return false
     }
 
     private func transmit(_ item:Sending) {

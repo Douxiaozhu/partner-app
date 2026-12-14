@@ -5,7 +5,7 @@ plutil -lint BetweenUs/PrivacyInfo.xcprivacy
 for locale in en ja ko zh-Hans zh-Hant; do
   file="BetweenUs/$locale.lproj/InfoPlist.strings"
   plutil -lint "$file"
-  for key in NSFaceIDUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription NSCameraUsageDescription; do
+  for key in NSFaceIDUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription NSCameraUsageDescription NSMicrophoneUsageDescription; do
     grep -Eq "^\"$key\" = \".+\";" "$file"
   done
 done

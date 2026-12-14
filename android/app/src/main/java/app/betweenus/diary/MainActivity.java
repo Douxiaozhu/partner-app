@@ -252,7 +252,7 @@ public final class MainActivity extends Activity {
     }
     private static final int JOURNAL_SETTINGS_RESULT=764, ACCOUNT_RESULT=765, WELCOME_RESULT=766, FOOTPRINT_RESULT=767, CONTACT_RESULT=768;
     private boolean contactInFlight;
-    private int pendingDock=-1;
+    private boolean contactFromChat,returnToChatHub;
     private DiaryStore footprintSource;
     private String footprintDate;
     private void launchFootprint(String date) {
@@ -466,7 +466,7 @@ public final class MainActivity extends Activity {
                     for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
                     for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
                     scrollPositions.clear();photoCache.evictAll();afterUnlock=null;writeSuccess=null;
-                    disk=chosen;model=loaded;personalExpenses=own;mirrorStamp=r==null?null:r.stamp;bootError=null;if(!sameScope){tab=0;planMode=0;memoriesMode=0;}
+                    disk=chosen;model=loaded;personalExpenses=own;mirrorStamp=r==null?null:r.stamp;bootError=null;if(!sameScope){if(tab!=ConversationLayout.CHAT_HUB)tab=0;planMode=0;memoriesMode=0;}
                     redraw();shown.run();openFromNotification(getIntent());
                 });
             }catch(Exception e){runOnUiThread(()->{busy=false;receivingMirror=false;deferredMirrorStatus=null;if(alive()&&disk==before)showWhenUnlocked(()->error(message(e)));});}
@@ -488,6 +488,7 @@ public final class MainActivity extends Activity {
                 Runnable pending=afterLoad;afterLoad=null;
                 if(pending!=null)pending.run();
                 if(restoreSettings){restoreSettings=false;showWhenUnlocked(this::showSettings);}
+                returnFromContactWhenReady();
                 openFromNotification(getIntent());
             }); }
             catch(Exception e) { runOnUiThread(()->{if(alive()){bootError=message(e);redraw();}}); }
@@ -1029,10 +1030,9 @@ public final class MainActivity extends Activity {
     private void openContact(boolean chat){
         if(!alive()||!started||model==null||model.archived()||isLocked()||contactInFlight)return;
         Intent route=new Intent(this,PartnerContactActivity.class).putExtra("chat",chat).putExtra("language",appLanguage);
-        if(chat)route.putExtra("language",appLanguage).putExtra("dockPalette",dockPalette());
-        contactInFlight=true;
+        contactInFlight=true;contactFromChat=chat;
         try{launchPrivateChild(route,CONTACT_RESULT);}
-        catch(RuntimeException failed){contactInFlight=false;throw failed;}
+        catch(RuntimeException failed){contactInFlight=false;contactFromChat=false;throw failed;}
     }
     private void segments(LinearLayout target,String[] titles,int selected,java.util.function.IntConsumer change){
         segments(target,titles,selected,change,false);
@@ -3678,11 +3678,14 @@ public final class MainActivity extends Activity {
         restoreExternalWindows();
         Runnable pending=afterUnlock;afterUnlock=null;
         if(pending!=null)pending.run();
-        if(pendingDock!=-1&&model!=null){
-            int dest=pendingDock;pendingDock=-1;
-            if(!model.archived()&&!onboardingRequired)switchMainTab(dest);
-        }
+        returnFromContactWhenReady();
         openFromNotification(getIntent());
+    }
+    private void returnFromContactWhenReady(){
+        if(!returnToChatHub||!started||isLocked()||model==null||checkingAccount)return;
+        returnToChatHub=false;
+        if(!model.archived()&&!onboardingRequired&&tab!=ConversationLayout.CHAT_HUB)
+            switchMainTab(ConversationLayout.CHAT_HUB);
     }
     private Runnable verifiedAction;
     private void authenticate(boolean toggle){authenticate(toggle,null);}
@@ -4104,8 +4107,9 @@ public final class MainActivity extends Activity {
         }
         if(request==CONTACT_RESULT){
             contactInFlight=false;
-            int dest=data==null?-1:data.getIntExtra("dockDestination",-1);
-            if(result==RESULT_OK&&PartnerDock.diaryPage(dest))pendingDock=dest;
+            returnToChatHub=ConversationLayout.returnToHub(contactFromChat,result==RESULT_OK&&data!=null&&
+                data.getBooleanExtra(ConversationLayout.RETURN_TO_HUB,false));
+            contactFromChat=false;
             return;
         }
         if(request==FOOTPRINT_RESULT){receiveFootprint(result,data);return;}

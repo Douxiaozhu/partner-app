@@ -15,14 +15,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.function.IntConsumer;
 
-/** Shared dock for diary pages and the secured chat activity. */
+/** Permanent tab bar for the diary and chat hub, never the pushed conversation. */
 final class PartnerDock {
     private static final int[] PAGES={0,1,5,3,4};
     private static final String[] LABELS={"首页","计划","聊天","回忆","我们"};
     private static final int[] ICONS={R.drawable.tab_home,R.drawable.tab_plans,R.drawable.tab_chat,R.drawable.tab_memories,R.drawable.tab_us};
     private static final int[] FILLED={R.drawable.tab_home_filled,R.drawable.tab_plans_filled,R.drawable.tab_chat,R.drawable.tab_memories_filled,R.drawable.tab_us_filled};
     private PartnerDock(){}
-    static boolean diaryPage(int page){return page==0||page==1||page==3||page==4;}
     static String contactText(String language,int index) {
         String lang=language==null?"":language;
         switch(lang){

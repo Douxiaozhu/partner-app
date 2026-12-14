@@ -23,19 +23,34 @@ import Foundation
         memory.edit(text,in:session)
         memory.quote(quote,in:session)
 
+        let history=(1...225).map { ContactChat.Message(id:UUID().uuidString.lowercased(),seq:Int64($0),sender:bob,text:"Fixture \($0)",sent:Int64($0)) }
+        guard let older=ContactChat.ConversationViewport.capture(messages:history,visible:[7,8,9],revealedCount:100) else {
+            preconditionFailure("old viewport")
+        }
+        precondition(older.anchor==7 && older.fitting(history).revealedCount==219)
+        precondition(older.fitting(Array(history.suffix(100))).anchor==nil)
+        let latest=ContactChat.ConversationViewport.capture(messages:history,visible:[224,225],revealedCount:200)
+        precondition(latest?.anchor==nil && latest?.revealedCount==200)
+        precondition(ContactChat.ConversationViewport.capture(messages:history,visible:[],revealedCount:100)==nil)
+        memory.rememberSearch("test search",in:session)
+        memory.rememberViewport(older,in:session)
+
         // A new presentation (tab, back navigation or unlock) keeps the same handle and content.
         precondition(memory.resume(owner:"account-a",scope:checked)==session)
         precondition(memory.read(session).draft==text && memory.read(session).quote==quote)
+        precondition(memory.presentation(for:session).search=="test search" && memory.presentation(for:session).viewport==older)
         memory.observeBinding(owner:"account-a",space:nil,onlyIfSpace:nextSpace)
         precondition(memory.read(session).draft==text)
         // Expiry hides the compose data. A fresh session for the same account can restore it.
         memory.updateAccount(nil)
         precondition(memory.read(session).draft.isEmpty && memory.read(session).quote==nil)
+        precondition(memory.presentation(for:session).search.isEmpty && memory.presentation(for:session).viewport==nil)
         precondition(memory.resume(owner:"account-a",scope:checked)==nil)
         memory.edit("forbidden",in:session)
         memory.updateAccount("account-a")
         precondition(memory.resume(owner:"account-a",scope:checked)==session)
         precondition(memory.read(session).draft==text && memory.read(session).quote==quote)
+        precondition(memory.presentation(for:session).search=="test search" && memory.presentation(for:session).viewport==older)
 
         let payload=ContactChat.QuoteText.compose(text,quoting:quote.text)
         let wire=try client.prepare(payload)
@@ -84,6 +99,10 @@ import Foundation
         memory.observeBinding(owner:"account-a",space:space)
         guard let rebound=memory.resume(owner:"account-a",scope:checked) else { preconditionFailure("missing rebound scope") }
         precondition(rebound != session && memory.read(rebound).draft.isEmpty)
+        precondition(memory.presentation(for:rebound).search.isEmpty && memory.presentation(for:rebound).viewport==nil)
+        memory.rememberSearch("stale scope",in:session)
+        memory.rememberViewport(older,in:session)
+        precondition(memory.presentation(for:rebound).search.isEmpty && memory.presentation(for:rebound).viewport==nil)
         memory.edit("Rebound draft",in:rebound)
         precondition(!memory.accepted(late,in:session) && !memory.failed(late,terminal:true,in:session))
         precondition(memory.read(rebound).draft=="Rebound draft")
@@ -107,7 +126,7 @@ import Foundation
         memory.updateAccount("account-b")
         guard let signedBackIn=memory.resume(owner:"account-b",scope:changedSpace) else { preconditionFailure("after sign-out") }
         precondition(signedBackIn != other && memory.read(signedBackIn).draft.isEmpty)
-        print("PASS: scoped in-memory chat drafts/quotes survive view re-mounts and temporary auth expiration")
+        print("PASS: scoped chat drafts, quotes, search and chronological position survive remount and temporary auth expiry without crossing accounts")
         print("PASS: verified chat send/retry preserves newer edits and rejects stale binding/account callbacks")
     }
 }

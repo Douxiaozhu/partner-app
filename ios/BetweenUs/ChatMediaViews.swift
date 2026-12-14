@@ -1,0 +1,154 @@
+import SwiftUI
+import PhotosUI
+import CoreTransferable
+import UniformTypeIdentifiers
+import UIKit
+
+struct ChatPickerPhoto: Transferable {
+    let jpeg:Data
+    static var transferRepresentation:some TransferRepresentation {
+        FileRepresentation(importedContentType:.image) { received in
+            let jpeg=try await Task.detached(priority:.userInitiated) {try ChatMediaPhoto.fromFile(received.file)}.value
+            return Self(jpeg:jpeg)
+        }
+    }
+}
+
+struct ChatMediaPhotoStack: View {
+    let items:[ChatMediaCodec.Pointer]
+    let sender:String
+    let transport:ChatMediaTransport
+    let cache:ChatMediaCodec.Cache
+    let authorized:@MainActor () -> Bool
+    let selected:(String)->Void
+
+    var body:some View {
+        let active=items.last?.id
+        VStack(spacing:8) {
+            ZStack(alignment:.topLeading) {
+                ForEach(Array(items.enumerated()),id:\.element.id) { index,pointer in
+                    Button {selected(pointer.id)} label: {
+                        Group {
+                            if pointer.id==active {
+                                ChatMediaFrame(pointer:pointer,sender:sender,transport:transport,cache:cache,
+                                               display:true,authorized:authorized,thumbnail:true)
+                            } else {
+                                Color.secondary.opacity(0.25)
+                                    .overlay {Image(systemName:"photo").foregroundStyle(.secondary)}
+                            }
+                        }
+                        .frame(width:155,height:111)
+                        .clipShape(.rect(cornerRadius:12))
+                        .overlay {RoundedRectangle(cornerRadius:12).strokeBorder(.white.opacity(0.55),lineWidth:2)}
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).offset(x:CGFloat(index*13),y:CGFloat(index*6))
+                    .accessibilityLabel(LF("聊天照片 {0}","\(index+1)"))
+                }
+            }
+            .frame(width:155+CGFloat(max(0,items.count-1)*13),height:111+CGFloat(max(0,items.count-1)*6),alignment:.topLeading)
+            if items.count>1 {
+                HStack(spacing:7) {
+                    ForEach(Array(items.enumerated()),id:\.element.id) { index,pointer in
+                        Button {selected(pointer.id)} label: {
+                            Text(String(index+1)).font(.caption.weight(.semibold))
+                                .frame(minWidth:42,minHeight:44)
+                                .background(.thinMaterial,in:Capsule())
+                        }.buttonStyle(.plain).accessibilityLabel(LF("聊天照片 {0}","\(index+1)"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ChatMediaGallery: View {
+    struct Selection:Identifiable {
+        let id:String
+        let pin:UUID
+        let items:[ChatMediaCodec.Pointer]
+        let first:String
+        let sender:String
+    }
+    let selection:Selection
+    let transport:ChatMediaTransport
+    let cache:ChatMediaCodec.Cache
+    let authorized:@MainActor () -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var page:String
+
+    init(selection:Selection,transport:ChatMediaTransport,cache:ChatMediaCodec.Cache,authorized:@escaping @MainActor ()->Bool) {
+        self.selection=selection;self.transport=transport;self.cache=cache;self.authorized=authorized
+        _page=State(initialValue:selection.first)
+    }
+
+    var body:some View {
+        NavigationStack {
+            TabView(selection:$page) {
+                ForEach(selection.items,id:\.id) { pointer in
+                    ChatMediaFrame(pointer:pointer,sender:selection.sender,transport:transport,cache:cache,
+                                   display:page==pointer.id,authorized:authorized,thumbnail:false)
+                        .tag(pointer.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode:selection.items.count>1 ? .automatic : .never))
+            .background(.black)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("\((selection.items.firstIndex{$0.id==page} ?? 0)+1) / \(selection.items.count)")
+            .toolbarColorScheme(.dark,for:.navigationBar)
+            .toolbarBackground(Color.black,for:.navigationBar)
+            .toolbarBackground(.visible,for:.navigationBar)
+            .toolbar { ToolbarItem(placement:.confirmationAction) {Button(L("关闭")){dismiss()}} }
+        }
+    }
+}
+
+private struct ChatMediaFrame: View {
+    let pointer:ChatMediaCodec.Pointer
+    let sender:String
+    let transport:ChatMediaTransport
+    let cache:ChatMediaCodec.Cache
+    let display:Bool
+    let authorized:@MainActor ()->Bool
+    let thumbnail:Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var image:UIImage?
+    @State private var failed=false
+    @State private var loading=false
+    @State private var retry=UUID()
+
+    var body:some View {
+        Group {
+            if let image,phase == .active,display,authorized() {
+                if thumbnail {Image(uiImage:image).resizable().scaledToFill()}
+                else {Image(uiImage:image).resizable().scaledToFit()}
+            } else if failed && !thumbnail {
+                ContentUnavailableView {
+                    Label(L("这条聊天附件已过期或暂不可用。"),systemImage:"photo")
+                } actions:{
+                    Button(L("重试")){retry=UUID()}
+                }.foregroundStyle(.white)
+            } else {
+                (thumbnail ? Color.secondary.opacity(0.18) : Color.black)
+                    .overlay {if loading {ProgressView().tint(thumbnail ? .secondary : .white)} else {Image(systemName:"photo").foregroundStyle(.secondary)}}
+            }
+        }
+        .task(id:display && phase == .active ? retry : nil) {
+            image=nil;failed=false;loading=false
+            guard display,phase == .active,authorized() else {return}
+            loading=true
+            defer {loading=false}
+            do {
+                let data=try await transport.read(pointer,sender:sender,cache:cache)
+                guard !Task.isCancelled,authorized() else {return}
+                let pixels=try await Task.detached(priority:.userInitiated) {
+                    try ChatMediaPhoto.image(data,pixels:thumbnail ? 480 : 2_400)
+                }.value
+                guard !Task.isCancelled,authorized() else {return}
+                image=UIImage(cgImage:pixels)
+            } catch {if !Task.isCancelled,authorized(){failed=true}}
+        }
+        .onDisappear {image=nil}
+        .accessibilityHidden(phase != .active || !authorized())
+    }
+}

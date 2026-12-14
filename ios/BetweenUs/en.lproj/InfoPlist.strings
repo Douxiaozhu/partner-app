@@ -1,6 +1,7 @@
 /* Localized label displayed on the iPhone Home Screen. */
 "CFBundleDisplayName" = "Partner";
-"NSCameraUsageDescription" = "Partner uses the camera only when you choose to take a photo for a date, journal entry, gift, or profile.";
+"NSCameraUsageDescription" = "Partner uses the camera only when you take a photo for chat, a date, a journal entry, a gift, or your profile.";
+"NSMicrophoneUsageDescription" = "Partner uses the microphone only when you choose to record a voice message.";
 
 "NSLocationWhenInUseUsageDescription" = "Partner uses your location only while you use the app, after you explicitly start a meetup or private date footprints.";
 "NSFaceIDUsageDescription" = "Use Face ID to unlock Partner or change the app lock.";

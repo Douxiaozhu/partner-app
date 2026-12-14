@@ -136,7 +136,7 @@ scope_stems = {"DiaryStore","DiaryModel","DiaryBackup","BackupCipher","SyncPilot
 key_use = re.compile(r"\b(?:t|tr|tf|format|reportFormat)\(\s*("+literal+r")")
 sink_call = re.compile(r"\b("+"|".join(direct_sinks)+r")\(")
 surfaces = {"MainActivity","AccountActivity","SharedSpaceActivity","DateFootprintActivity","PartnerContactActivity",
-            "PrivatePartnerActivity","ReminderReceiver"}
+            "PrivatePartnerActivity","ReminderReceiver","ContactMediaUi"}
 for path in app.glob("*.java"):
     text = path.read_text(encoding="utf-8")
     for m in key_use.finditer(text):
@@ -158,6 +158,9 @@ for path in app.glob("*.java"):
                 if m[2]=="+":
                     errors.append(f"{path.name}:{text.count(chr(10),0,m.start())+1}: use static or typed error copy instead of concatenation")
                 missing(path,text,m,m[1],"user-safe exception")
+    if path.stem in {"ContactMediaUi","PartnerContactActivity"}:
+        for m in re.finditer(r"\b(?:mediaFormat|show|composerIcon)\(\s*(?:R\.drawable\.[a-z_]+,)?("+literal+r")",text):
+            missing(path,text,m,m[1],"native media UI")
     if path.stem in surfaces:
         for m in sink_call.finditer(text):
             for word in unwrapped_literals(text,m.end(),direct_sinks[m[1]]):

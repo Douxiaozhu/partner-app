@@ -1,0 +1,28 @@
+"""Source-level navigation contracts; the real edge swipe is a separate device check."""
+from pathlib import Path
+import re
+
+app = Path(__file__).resolve().parents[1] / "BetweenUs"
+route = (app / "ContactFeatureView.swift").read_text()
+panel = (app / "ContactChatPanel.swift").read_text()
+root = (app / "BetweenUsApp.swift").read_text()
+hub = route.split("struct PartnerChatHub:",1)[1].split("private struct PartnerSharedAlbum:",1)[0]
+assert re.search(r"NavigationLink\s*\{\s*ContactFeatureView\(mode: \.chat\)\s*\.toolbarVisibility\(\.hidden,for:\.tabBar\)",hub)
+assert hub.count(".toolbarVisibility(") == 1 and ".navigationBarBackButtonHidden" not in hub
+assert "NavigationStack { PartnerChatHub() }" in root
+assert ".toolbarVisibility(" not in root
+assert "NavigationLink { PartnerSharedMusic() }" in hub and "PartnerSharedAlbum()" in hub
+assert ".safeAreaInset(edge:.bottom,spacing:0) { composer }" in panel
+assert re.search(r"HStack\(alignment:\.bottom,spacing:9\)\s*\{\s*attachmentMenu\s*messageInput\.layoutPriority\(1\)\s*composerAccessories",panel)
+assert 'accessibilityIdentifier("partner.chat.attachments")' in panel and "Button(action:send)" in panel
+assert ".onDisappear" in panel and "rememberPosition()" in panel and "proxy.scrollTo(seq,anchor:.top)" in panel
+assert ".navigationBarBackButtonHidden" not in panel
+print("PASS: source routes only conversation to hidden native tabs; chat hub and its album/playlist retain native navigation and the attachment/input/accessory layout")
+
+media=(app / "ChatMediaViews.swift").read_text()
+assert panel.count("publicChatLinkHTML(")==1 and "publicChatLinkHTML(" not in media
+assert 'Button(L("生成预览")) {prepareLinkPreview(preview)}' in panel
+assert "ContactChat.LinkCard.parse(text.body)" in panel and "Button {openURL(link.url)}" in panel
+assert "guard !cameraOpen,gallery==nil,!albumOpen" in panel
+assert ".sweep" not in media and "PhotosPicker" not in media.split("struct ChatMediaGallery",1)[1]
+print("PASS: rich-link fetch has only explicit compose action; receiving tiles and viewer never preview pages")

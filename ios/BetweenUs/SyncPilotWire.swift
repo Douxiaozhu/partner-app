@@ -301,7 +301,7 @@ enum SyncPilotWire {
         let result = try await transport(host,"/api/" + route.rawValue,body:body,token:token)
         return try JSONDecoder().decode(Reply.self, from: result)
     }
-    private static func boundedData(for request:URLRequest,limit:Int,acceptPrefix:Bool=false) async throws -> (Data,URLResponse) {
+    static func boundedData(for request:URLRequest,limit:Int,acceptPrefix:Bool=false) async throws -> (Data,URLResponse) {
         let flight=InFlight()
         return try await withTaskCancellationHandler(operation:{
             try Task.checkCancellation()
@@ -311,6 +311,25 @@ enum SyncPilotWire {
                 flight.start(task)
             }
         },onCancel:{ flight.cancel() })
+    }
+
+    /// Explicit sender action only. Fixed public hosts, no cookies/auth/referer, no redirects, bounded HTML.
+    static func publicChatLinkHTML(_ url:URL,hosts:Set<String>,limit:Int) async throws -> Data {
+        // This helper admits only the app's fixed default set even if a caller passes a broader set.
+        let recognized:Set<String>=["www.apple.com","apple.com","support.apple.com","developer.apple.com","music.apple.com",
+            "github.com","docs.github.com","youtube.com","www.youtube.com","en.wikipedia.org","zh.wikipedia.org","ja.wikipedia.org","ko.wikipedia.org"]
+        guard let checked=URLComponents(url:url,resolvingAgainstBaseURL:false),
+              checked.scheme?.lowercased()=="https",checked.user==nil,checked.password==nil,
+              checked.port==nil || checked.port==443,let host=url.host(percentEncoded:true)?.lowercased(),
+              recognized.contains(host),hosts.contains(host),(1...96*1024).contains(limit)
+        else {throw URLError(.badURL)}
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
+        request.httpShouldHandleCookies=false
+        request.setValue("text/html",forHTTPHeaderField:"Accept")
+        let (html,response)=try await boundedData(for:request,limit:limit,acceptPrefix:true)
+        guard let http=response as? HTTPURLResponse,http.url==url,http.statusCode==200,
+              http.mimeType?.lowercased()=="text/html" else {throw URLError(.badServerResponse)}
+        return html
     }
 
     /// Public track metadata only. No login headers, cookies, redirects or app content.

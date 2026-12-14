@@ -68,6 +68,32 @@ enum ContactChat {
         }
     }
 
+    /// A chronological anchor, not a pixel position or a copy of message contents.
+    struct ConversationViewport: Equatable {
+        static let batchSize=100
+        let anchor: Int64? // nil means follow the newest message
+        let revealedCount: Int
+
+        static func capture(messages:[Message],visible:Set<Int64>,revealedCount:Int) -> Self? {
+            guard let oldest=messages.first?.seq, let newest=messages.last?.seq,
+                  let first=visible.min(), (oldest...newest).contains(first) else { return nil }
+            return .init(anchor:visible.contains(newest) ? nil : first,revealedCount:revealedCount)
+        }
+
+        func fitting(_ messages:[Message]) -> Self {
+            let count=max(Self.batchSize,min(10_000,revealedCount))
+            guard let anchor, let index=messages.firstIndex(where:{$0.seq==anchor}) else {
+                return .init(anchor:nil,revealedCount:count)
+            }
+            return .init(anchor:anchor,revealedCount:max(count,messages.count-index))
+        }
+    }
+
+    struct ConversationPresentation {
+        var search=""
+        var viewport: ConversationViewport?
+    }
+
     /// One process-local composer, outside view/UI restoration and encrypted history. A revoked
     /// lease cannot mutate a newer conversation even if the same tuple is later authorized again.
     @MainActor @Observable final class ComposerMemory {
@@ -98,6 +124,7 @@ enum ContactChat {
         private var knownSpace: String?
         private var lease: Lease?
         private var snapshot = Snapshot()
+        @ObservationIgnored private var presentation = ConversationPresentation()
 
         func updateAccount(_ username: String?) {
             if let username, username != owner {
@@ -139,6 +166,20 @@ enum ContactChat {
         func isCurrent(_ access: Lease) -> Bool { signedIn && lease == access }
 
         func read(_ access: Lease) -> Snapshot { isCurrent(access) ? snapshot : Snapshot() }
+
+        func presentation(for access: Lease) -> ConversationPresentation {
+            isCurrent(access) ? presentation : ConversationPresentation()
+        }
+
+        func rememberSearch(_ value:String, in access: Lease) {
+            guard isCurrent(access) else {return}
+            presentation.search=String(value.prefix(4_000))
+        }
+
+        func rememberViewport(_ viewport:ConversationViewport, in access:Lease) {
+            guard isCurrent(access) else {return}
+            presentation.viewport=viewport
+        }
 
         func edit(_ value: String, in access: Lease) {
             guard isCurrent(access) else { return }
@@ -194,6 +235,7 @@ enum ContactChat {
         private func discardCurrent() {
             lease = nil
             snapshot = Snapshot()
+            presentation = ConversationPresentation()
         }
     }
 
@@ -377,9 +419,164 @@ enum ContactChat {
             return value.count <= 80 ? value : String(value.prefix(79)) + "…"
         }
 
+        // Legacy wire is exactly {"text":...}. Resolve a jump only when the local earlier
+        // history contains one unambiguous match rather than inventing a server reference.
+        static func target(for quote:String,before seq:Int64,in history:[Message],presentation:(String)->String) -> Int64? {
+            var match:Int64?
+            for row in history where row.seq<seq {
+                let candidate=excerpt(presentation(row.text))
+                guard candidate==quote else {continue}
+                guard match==nil else {return nil}
+                match=row.seq
+            }
+            return match
+        }
+
+        static func acceptsSwipe(horizontal:Double,vertical:Double,startsAt:Double) -> Bool {
+            startsAt>=44 && horizontal>=52 && horizontal>abs(vertical)*1.8
+        }
+
         static func compose(_ text: String, quoting quote: String?) -> String {
             guard let quote, !quote.isEmpty else { return text }
             return prefix + excerpt(quote) + "\n\n" + text
+        }
+    }
+
+    /// Local inspection only: no previews are fetched from the network or attached to messages.
+    struct WebLink: Equatable {
+        let url: URL
+        let raw: String
+        let host: String
+        let path: String
+        static func first(in text:String) -> Self? {
+            let bounded=String(text.prefix(4_096))
+            // Prose punctuation remains in the unmodified original message.
+            let pattern=#"(?i)(?<![\w:/])https://[^\s<>"“”]+"#
+            guard let scan=try? NSRegularExpression(pattern:pattern) else {return nil}
+            for candidate in scan.matches(in:bounded,range:NSRange(bounded.startIndex...,in:bounded)) {
+                guard let range=Range(candidate.range,in:bounded) else {continue}
+                var raw=String(bounded[range])
+                while let last=raw.last,".,!?。！？、，;；".contains(last) {raw.removeLast()}
+                for (end,start) in [(")","("),("]","[")] {
+                    while raw.hasSuffix(end),raw.filter({String($0)==end}).count>raw.filter({String($0)==start}).count {raw.removeLast()}
+                }
+                guard raw.utf8.count<=2_048,!raw.contains("\\"),
+                      !raw.unicodeScalars.contains(where:{[.control,.format,.lineSeparator,.paragraphSeparator].contains($0.properties.generalCategory)}),
+                      let components=URLComponents(string:raw),components.scheme?.lowercased()=="https",
+                      components.user==nil,components.password==nil,
+                      let url=components.url,let domain=url.host(percentEncoded:true)?.lowercased(),
+                      domain.range(of:#"\A(?=.{1,253}\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z"#,options:.regularExpression) != nil,
+                      components.port.map({(1...65_535).contains($0)}) ?? true else {continue}
+                let path=components.percentEncodedPath
+                let suffix=path.isEmpty ? "/" : path
+                let display=suffix.count>80 ? String(suffix.prefix(79))+"…" : suffix
+                let host=components.port.map{"\(domain):\($0)"} ?? domain
+                return .init(url:url,raw:raw,host:host,path:display)
+            }
+            return nil
+        }
+    }
+
+
+    struct LinkCard: Equatable, Codable {
+        static let prefix="[partner:link:v1]\n"
+        static let maxHTML=96*1024
+        static let previewHosts:Set<String>=["www.apple.com","apple.com","support.apple.com","developer.apple.com","music.apple.com",
+            "github.com","docs.github.com","youtube.com","www.youtube.com","en.wikipedia.org","zh.wikipedia.org","ja.wikipedia.org","ko.wikipedia.org"]
+        let url:String
+        let title:String
+        let summary:String
+
+        var link:WebLink? {
+            guard let value=WebLink.first(in:url),value.raw==url else {return nil}
+            return value
+        }
+
+        var valid:Bool {
+            link.map(Self.mayPreview)==true && !title.isEmpty && title==Self.clean(title,limit:180)
+                && summary==Self.clean(summary,limit:520)
+        }
+
+        static func mayPreview(_ link:WebLink) -> Bool {
+            guard let host=link.url.host(percentEncoded:true)?.lowercased(),
+                  link.url.port==nil || link.url.port==443 else {return false}
+            return previewHosts.contains(host)
+        }
+
+        func payload() -> String? {
+            guard valid,let data=try? JSONEncoder().encode(self),let raw=String(data:data,encoding:.utf8) else {return nil}
+            return Self.prefix+raw
+        }
+
+        static func parse(_ text:String) -> Self? {
+            guard text.hasPrefix(prefix),text.utf8.count<=3_500 else {return nil}
+            let raw=Data(text.dropFirst(prefix.count).utf8)
+            guard let shape=(try? JSONSerialization.jsonObject(with:raw)) as? [String:Any],
+                  Set(shape.keys)==["url","title","summary"],
+                  let result=try? JSONDecoder().decode(Self.self,from:raw),result.valid else {return nil}
+            return result
+        }
+
+        static func fromHTML(_ data:Data, link:WebLink) -> Self? {
+            guard data.count<=maxHTML,mayPreview(link) else {return nil}
+            let html=String(decoding:data,as:UTF8.self)
+            let head=html.range(of:"</head>",options:.caseInsensitive).map {String(html[..<$0.lowerBound])} ?? html
+            let tag=try! NSRegularExpression(pattern:#"<meta\b[^>]{0,2500}>"#,options:.caseInsensitive)
+            let attribute=try! NSRegularExpression(pattern:#"([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
+            var title="",summary=""
+            for match in tag.matches(in:head,range:NSRange(head.startIndex...,in:head)).prefix(180) {
+                guard let position=Range(match.range,in:head) else {continue}
+                let text=String(head[position])
+                var fields:[String:String]=[:]
+                for field in attribute.matches(in:text,range:NSRange(text.startIndex...,in:text)) {
+                    guard let keyRange=Range(field.range(at:1),in:text),
+                          let content=Range(field.range(at:2),in:text) ?? Range(field.range(at:3),in:text) else {continue}
+                    fields[String(text[keyRange]).lowercased()]=String(text[content])
+                }
+                let key=(fields["property"] ?? fields["name"])?.lowercased()
+                if key=="og:title",title.isEmpty {title=clean(unescape(fields["content"] ?? ""),limit:180)}
+                if key=="og:description",summary.isEmpty {summary=clean(unescape(fields["content"] ?? ""),limit:520)}
+            }
+            if title.isEmpty,let titleExpr=try? NSRegularExpression(pattern:#"<title[^>]*>([^<]{1,500})</title>"#,options:.caseInsensitive),
+               let first=titleExpr.firstMatch(in:head,range:NSRange(head.startIndex...,in:head)),let text=Range(first.range(at:1),in:head) {
+                title=clean(unescape(String(head[text])),limit:180)
+            }
+            let result=Self(url:link.raw,title:title,summary:summary)
+            return result.valid ? result : nil
+        }
+
+        private static func unescape(_ value:String) -> String {
+            let basic=["&amp;":"&","&quot;":"\"","&#39;":"'","&apos;":"'","&lt;":"<","&gt;":">","&nbsp;":" "]
+            let entity=try! NSRegularExpression(pattern:#"&(?:#x[0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z]{2,8});"#)
+            var result="", cursor=value.startIndex
+            for found in entity.matches(in:value,range:NSRange(value.startIndex...,in:value)) {
+                guard let range=Range(found.range,in:value) else {continue}
+                result+=value[cursor..<range.lowerBound]
+                let token=String(value[range])
+                if let decoded=basic[token]{result+=decoded}
+                else if token.hasPrefix("&#") {
+                    let hex=token.hasPrefix("&#x"),n=token.dropFirst(hex ? 3 : 2).dropLast()
+                    if let number=UInt32(n,radix:hex ? 16 : 10),let scalar=Unicode.Scalar(number) {result.unicodeScalars.append(scalar)}
+                } else {result+=token}
+                cursor=range.upperBound
+            }
+            result+=value[cursor...]
+            return result
+        }
+
+        private static func clean(_ value:String,limit:Int) -> String {
+            let scalars=value.unicodeScalars.filter { scalar in
+                ![.control,.format,.surrogate].contains(scalar.properties.generalCategory)
+                || CharacterSet.whitespacesAndNewlines.contains(scalar)
+            }
+            let wrapped=String(String.UnicodeScalarView(scalars)).split(whereSeparator:\.isWhitespace).joined(separator:" ")
+            var bytes=0,result=""
+            for character in wrapped {
+                let piece=String(character),size=piece.utf8.count
+                if bytes+size>limit {break}
+                bytes+=size;result+=piece
+            }
+            return result.trimmingCharacters(in:.whitespacesAndNewlines)
         }
     }
 

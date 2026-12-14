@@ -5,7 +5,7 @@ import java.io.IOException;
 /** Local state policies. No storage, transport, or Android lifecycle dependencies. */
 final class ContactResumePolicy {
     static final class OneDraft<T>{
-        private static final long TTL=15L*60*1000;
+        static final long TTL=15L*60*1000;
         private String scope;
         private T value;
         private long saved;
@@ -15,6 +15,7 @@ final class ContactResumePolicy {
             clear();
             return result;
         }
+        synchronized void expire(long now){if(now<saved||now-saved>=TTL)clear();}
         synchronized void clear(){scope=null;value=null;saved=0;}
     }
     static final class FixRetry {

@@ -1,6 +1,7 @@
 /* Localized label displayed on the iPhone Home Screen. */
 "CFBundleDisplayName" = "伴侶";
-"NSCameraUsageDescription" = "只有點拍照時才會用相機，供你拍攝約會、日記、禮物或頭像照片。";
+"NSCameraUsageDescription" = "僅在你點選拍照時使用相機，以拍攝聊天、約會、日記、禮物或頭像照片。";
+"NSMicrophoneUsageDescription" = "僅在你主動錄製聊天語音時使用麥克風。";
 
 "NSLocationWhenInUseUsageDescription" = "只在你主動開啟約會見面或私密足跡時，使用 App 期間讀取位置。";
 "NSFaceIDUsageDescription" = "使用 Face ID 驗證身分，以解鎖伴侶或更改 App 鎖。";

@@ -1,6 +1,7 @@
 /* Localized label displayed on the iPhone Home Screen. */
 "CFBundleDisplayName" = "パートナー";
-"NSCameraUsageDescription" = "デート、日記、ギフト、プロフィールの写真を撮るときに限り、カメラを使用します。";
+"NSCameraUsageDescription" = "チャット、デート、日記、ギフト、プロフィールの写真を撮るときに限り、カメラを使用します。";
+"NSMicrophoneUsageDescription" = "チャットで自分から音声メッセージを録音するときだけマイクを使用します。";
 
 "NSLocationWhenInUseUsageDescription" = "合流または非公開の行動記録を自分で開始した場合のみ、アプリ使用中の位置情報を使用します。";
 "NSFaceIDUsageDescription" = "アプリのロック解除やロック設定の変更時に、Face ID で本人確認を行います。";

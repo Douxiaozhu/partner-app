@@ -32,6 +32,8 @@ fi
 if [ "$(uname -s)" = Darwin ]; then
   "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/AccountLocalFiles.swift BetweenUs/ContactChat.swift Checks/ChatPresentationChecks.swift -o "$scratch/chat-presentation"
   "$scratch/chat-presentation"
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/SyncPilotWire.swift BetweenUs/AccountLocalFiles.swift BetweenUs/ContactChat.swift BetweenUs/ChatMediaCodec.swift BetweenUs/ChatMediaTransport.swift BetweenUs/ChatMediaPhoto.swift Checks/ChatMediaChecks.swift -o "$scratch/chat-media"
+  "$scratch/chat-media" Checks/Fixtures/chat-media-vector.json
   "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/AccountLocalFiles.swift BetweenUs/ContactChat.swift Checks/ChatHistoryChecks.swift -o "$scratch/chat-history"
   "$scratch/chat-history"
   "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/AccountLocalFiles.swift BetweenUs/ContactChat.swift Checks/ChatComposerChecks.swift -o "$scratch/chat-composer"
@@ -53,3 +55,4 @@ fi
 if [ "$(uname -s)" = Darwin ]; then sh Checks/check-privacy.sh; fi
 
 python3 Checks/check-localization.py
+python3 Checks/check-chat-navigation.py

@@ -67,7 +67,10 @@ struct ContactFeatureView: View {
             await load()
         }
         .onChange(of: phase) { _, value in if value == .background && mode == .meetup { clear() } }
-        .onDisappear { clear() }
+        .onDisappear {
+            if mode == .meetup {clear()}
+            else {runID=nil;loading=false} // A chat-owned camera/gallery cover is not a scope revocation.
+        }
     }
 
     @ViewBuilder private func content(_ context: Ready) -> some View {
@@ -79,7 +82,11 @@ struct ContactFeatureView: View {
                     do { return (200, try await SyncPilotWire.contact(path, body: data, token: context.token)) }
                     catch let problem as SyncPilotWire.Problem { throw ContactChat.Failure.rejected(problem.status, problem.code) }
                 }), selfID: context.scope.actor, draftMemory: account.chatComposer,
-                    composerLease: lease, invalidated: { status, code in
+                    composerLease: lease, media:(try? ChatMediaCodec.Audience(circle:context.circle,pair:scope.space,
+                        actor:scope.actor,peer:scope.peer)).map { ChatMediaTransport.live(audience:$0,token:context.token) },
+                    authorizeMedia:{
+                        account.session?.token==context.token && account.chatComposer.isCurrent(lease)
+                    }, invalidated: { status, code in
                     guard let saved=account.session, saved.token==context.token,
                           account.chatComposer.isCurrent(lease) else {return}
                     invalidate(saved,status:status,code:code,space:context.scope.space)
@@ -200,6 +207,7 @@ struct PartnerChatHub: View {
             Section {
                 NavigationLink {
                     ContactFeatureView(mode: .chat)
+                        .toolbarVisibility(.hidden,for:.tabBar)
                 } label: {
                     Label(L("两人聊天"), systemImage: "bubble.left.and.bubble.right")
                 }.accessibilityIdentifier("partner.chat.open")

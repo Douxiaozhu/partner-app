@@ -70,7 +70,9 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     private ContactChat.Client chat;
     private ContactChat.HistoryDisk history;
     static final Object HISTORY_IO = new Object();
-    private static final ContactResumePolicy.OneDraft<DraftReplay> EXPIRED_DRAFT=new ContactResumePolicy.OneDraft<>();
+    private static final ContactResumePolicy.OneDraft<DraftReplay> MEMORY_DRAFT=new ContactResumePolicy.OneDraft<>();
+    private static final Handler DRAFT_CLOCK=new Handler(Looper.getMainLooper());
+    private static final Runnable EXPIRE_DRAFT=()->MEMORY_DRAFT.expire(SystemClock.elapsedRealtime());
     private ContactChat.Message replying;
     private int shown = 100;
     private Button searchButton, latest, attachment, abandon;
@@ -78,7 +80,17 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     private LinearLayout optimistic;
     private View olderView, emptyView;
     private final Map<String,String> confirmedPreviews=new java.util.LinkedHashMap<>();
-    private TextView quoted;
+    private TextView quoted,linkCaption;
+    private LinearLayout linkBar;
+    private String dismissedLink;
+    private Button makePreview;
+    private ChatLinkMetadata.Card generatedLink;
+    private int previewGeneration;
+    private volatile String previewActiveURL;
+    private java.util.concurrent.Future<?> linkJob;
+    private final ExecutorService linkNetwork=Executors.newSingleThreadExecutor();
+    private final Map<String,String> quoteIDs=new java.util.LinkedHashMap<>();
+    private boolean suppressAutoThumbs;
     private LinearLayout quoteBar;
     private AlertDialog chatDialog;
     private String lang;
@@ -109,6 +121,13 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     private LinearLayout list;
     private ScrollView scroll;
     private Button send, start, stop, map;
+    private View camera,voice;
+    private ContactMediaUi nativeMedia;
+    private volatile boolean mediaResumed;
+    private boolean mediaProbeRunning;
+    private int mediaGeneration;
+    private long nextMediaProbe;
+    private int appliedSystemBottom=-1;
     private TextView state, peer, mine;
     private MeetLocationCollector sensor;
 
@@ -143,29 +162,14 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         vault=new SharedSecureStore(this);
         chatMode=getIntent().getBooleanExtra("chat",false);
         lang=getIntent().getStringExtra("language");
-        if(chatMode)history=new ContactChat.HistoryDisk(getNoBackupFilesDir().toPath().resolve("encrypted-chat-v1"));
-        LinearLayout root=secureColumn(this,chatMode?"两人聊天":"约会碰面");
+        if(chatMode){
+            history=new ContactChat.HistoryDisk(getNoBackupFilesDir().toPath().resolve("encrypted-chat-v1"));
+            nativeMedia=new ContactMediaUi(this);
+        }
+        LinearLayout root=chatMode?conversationRoot():secureColumn(this,"约会碰面");
         state=label(root,"正在确认绑定状态…");
         if(chatMode) {
             buildChat(root);
-            int[] palette=getIntent().getIntArrayExtra("dockPalette");
-            if(palette!=null&&palette.length==5){
-                View dock=PartnerDock.create(this,5,getIntent().getStringExtra("language"),palette,destination->{
-                    if(!PartnerDock.diaryPage(destination))return;
-                    setResult(RESULT_OK,new Intent().putExtra("dockDestination",destination));
-                    finish();
-                });
-                root.addView(dock,new LinearLayout.LayoutParams(-1,-2));
-                if(Build.VERSION.SDK_INT>=30){
-                    dock.setVisibility(View.VISIBLE);
-                    root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-                        WindowInsets insets=root.getRootWindowInsets();
-                        if(insets==null)return;
-                        int next=insets.isVisible(WindowInsets.Type.ime())?View.GONE:View.VISIBLE;
-                        if(dock.getVisibility()!=next)dock.setVisibility(next);
-                    });
-                }
-            }
         } else {
             label(root,"位置默认关闭，由你开启。只会共享给绑定的另一半，最多 30 分钟；退出页面、锁屏或到期停止，不保存轨迹。");
             peer=label(root,"对方暂无可用的实时位置。");
@@ -208,7 +212,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         if(valid&&scope!=null){
             if(chatMode){
                 boolean follow=nearBottom();renderMessages(follow,follow?null:firstVisible());
-                pendingRefresh=busy;
+                pendingRefresh=busy;if(nativeMedia!=null)nativeMedia.foregroundResumed();probeMedia(scope);
             }
             if(!chatMode)expirePeer();
             handler.removeCallbacks(heartbeat);handler.post(heartbeat);refresh();
@@ -244,7 +248,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                         if(cached!=null&&!sameConversation(cached,checked))eraseChat(cached,false);
                         if(cached==null||!samePair(cached,checked))openChat(checked,true);
                         else runOnUiThread(()->{if(visible&&valid&&scope!=null&&samePair(scope,checked)){
-                            restoreExpiredDraft(checked);
+                            restoreVerifiedDraft(checked);probeMedia(scope);
                             if(pending==null)state.setVisibility(View.GONE);
                             handler.removeCallbacks(heartbeat);handler.post(heartbeat);
                         }});
@@ -288,20 +292,20 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     private static String draftScope(Scope current)throws Exception{
         return ContactChat.fingerprint(current.name+"\n"+current.space+"\n"+current.actor+"\n"+current.peer+"\n"+current.circle);
     }
-    private void restoreExpiredDraft(Scope verified){
+    private void restoreVerifiedDraft(Scope verified){
         try{
-            DraftReplay saved=EXPIRED_DRAFT.takeVerified(draftScope(verified),SystemClock.elapsedRealtime());
+            DraftReplay saved=MEMORY_DRAFT.takeVerified(draftScope(verified),SystemClock.elapsedRealtime());
             if(saved==null||draft==null||pending!=null)return;
             String current=draft.getText().toString();
             if(!current.isEmpty()&&!current.equals(saved.text))return;
-            draft.setText(saved.text);replying=saved.reply;pending=saved.pending;
+            draft.setText(saved.text);draft.setSelection(draft.length());replying=saved.reply;pending=saved.pending;
             pendingPreview=saved.preview;pendingDraftSnapshot=saved.original;pendingReply=saved.originalReply;
             pendingKeepsDraft=saved.keepDraft;
             for(ContactChat.Message item:messages)if(ContactChat.isDelivery(pending,item)){completePending();break;}
             updateQuote();updateSend();
             if(pending!=null)showStatus(tr("发送未确认。可以重试同一条消息，不会重复发送。"));
             renderMessages(nearBottom(),null);
-        }catch(Exception stale){EXPIRED_DRAFT.clear();}
+        }catch(Exception stale){MEMORY_DRAFT.clear();}
     }
     private Scope serverScope(String name,String token)throws Exception {
         JSONObject me=SyncPilot.sharedCall("me",null,token);
@@ -342,8 +346,9 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         runOnUiThread(()->{
             if(!visible)return;
             if(scope!=null&&!sameConversation(scope,loaded)){
-                EXPIRED_DRAFT.clear();
-                clearPending();confirmedPreviews.clear();replying=null;
+                MEMORY_DRAFT.clear();
+                if(nativeMedia!=null)nativeMedia.pause();
+                clearPending();confirmedPreviews.clear();quoteIDs.clear();dismissedLink=null;replying=null;
                 list.removeAllViews();rowViews.clear();incomingViews.clear();outgoingLabels.clear();optimistic=null;olderView=null;emptyView=null;
                 if(chatDialog!=null)chatDialog.dismiss();
                 draft.setEnabled(true);draft.setText("");updateQuote();
@@ -353,7 +358,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             draft.setEnabled(true);state.setVisibility(View.GONE);
             messages.clear();messages.addAll(cached);
             cursor=ContactChat.historyCursor(cached);
-            if(online)restoreExpiredDraft(loaded);
+            if(online){restoreVerifiedDraft(loaded);probeMedia(loaded);}
             updateSend();renderMessages(true,null);
             handler.removeCallbacks(heartbeat);
             if(online)handler.post(heartbeat);
@@ -364,7 +369,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         @Override public void run(){
             if(!visible||!valid)return;
             if(!chatMode)expirePeer();
-            if(cycle++%5==0)refresh();
+            if(cycle++%5==0){refresh();if(chatMode)probeMedia(scope);}
             handler.postDelayed(this,1000);
         }
     };
@@ -478,11 +483,12 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         chatMuted=dark?0xffb5c1bd:0xff52645a;chatAccent=dark?0xff3aa982:0xff277553;
         root.setBackgroundColor(chatCanvas);root.setFocusableInTouchMode(true);
         LinearLayout top=new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL);
-        Button back=tool("‹",tr("返回"),this::finish);
+        Button back=tool("‹","返回",this::leaveConversation);
         top.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
         TextView name=textView(tr("两人聊天"),21,chatInk);name.setTypeface(null,Typeface.BOLD);
+        name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        searchButton=tool("⌕",tr("搜索聊天记录"),this::searchChat);searchButton.setEnabled(false);
+        searchButton=tool("⌕","搜索聊天记录",this::searchChat);searchButton.setEnabled(false);
         top.addView(searchButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
         root.addView(top,new LinearLayout.LayoutParams(-1,-2));
         root.addView(state,new LinearLayout.LayoutParams(-1,-2));
@@ -490,7 +496,15 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         FrameLayout timeline=new FrameLayout(this);
         scroll=new ScrollView(this);scroll.setSaveEnabled(false);scroll.setFillViewport(true);
         scroll.setOnClickListener(view->hideKeyboard());
-        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{queueChatScan();updateLatest();});
+        scroll.setOnTouchListener((view,event)->{
+            if(event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN||event.getActionMasked()==android.view.MotionEvent.ACTION_MOVE)suppressAutoThumbs=false;
+            return false;
+        });
+        if(Build.VERSION.SDK_INT<30)scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int prior=ob-ot;
+            if(visible&&prior>0&&prior!=b-t&&list!=null&&list.getHeight()-prior-scroll.getScrollY()<=dp(68))goLatest();
+        });
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{queueChatScan();updateLatest();if(nativeMedia!=null&&!suppressAutoThumbs)nativeMedia.visibleThumbnails();});
         list=column(this);list.setGravity(Gravity.BOTTOM);list.setOnClickListener(view->hideKeyboard());
         scroll.addView(list,new ScrollView.LayoutParams(-1,-2));
         timeline.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
@@ -499,45 +513,193 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         FrameLayout.LayoutParams floating=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);
         floating.setMargins(0,0,dp(7),dp(8));timeline.addView(latest,floating);
         root.addView(timeline,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout tray=column(this);
+        tray.setPadding(0,dp(3),0,dp(4));
+        root.addView(tray,new LinearLayout.LayoutParams(-1,-2));
         quoteBar=new LinearLayout(this);quoteBar.setGravity(Gravity.CENTER_VERTICAL);
         quoteBar.setBackground(surface(chatPaper,10));
         quoted=textView("",13,chatMuted);quoted.setMaxLines(2);quoted.setPadding(dp(10),dp(7),dp(3),dp(7));
         quoteBar.addView(quoted,new LinearLayout.LayoutParams(0,-2,1));
         quoteBar.addView(tool("×",tr("取消引用"),()->{if(pending==null){replying=null;updateQuote();}}),
             new LinearLayout.LayoutParams(dp(44),dp(44)));
-        root.addView(quoteBar,new LinearLayout.LayoutParams(-1,-2));quoteBar.setVisibility(View.GONE);
+        tray.addView(quoteBar,new LinearLayout.LayoutParams(-1,-2));quoteBar.setVisibility(View.GONE);
+        linkBar=new LinearLayout(this);linkBar.setGravity(Gravity.CENTER_VERTICAL);
+        linkBar.setBackground(surface(chatPaper,10));
+        linkCaption=textView("",13,chatMuted);linkCaption.setMaxLines(2);
+        linkCaption.setPadding(dp(12),dp(7),dp(3),dp(7));
+        linkBar.addView(linkCaption,new LinearLayout.LayoutParams(0,-2,1));
+        makePreview=tool("生成预览","生成预览",this::generateLinkCard);
+        linkBar.addView(makePreview,new LinearLayout.LayoutParams(-2,dp(48)));
+        linkBar.addView(tool("×","隐藏链接预览",()->{
+            ChatLinkPreview link=ChatLinkPreview.first(draft==null?null:draft.getText().toString());
+            dismissedLink=link==null?null:link.exact;generatedLink=null;cancelLinkLookup();updateLinkCard();
+        }),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        tray.addView(linkBar,new LinearLayout.LayoutParams(-1,-2));linkBar.setVisibility(View.GONE);
         LinearLayout composer=new LinearLayout(this);composer.setGravity(Gravity.BOTTOM);
-        composer.setPadding(0,dp(6),0,dp(4));
+        composer.setBaselineAligned(false);composer.setPadding(0,dp(6),0,dp(4));
         attachment=tool("+",tr("聊天附件"),this::chatAttachments);
         attachment.setTextSize(25);attachment.setTextColor(chatAccent);
         attachment.setBackground(surface(chatPaper,22));
-        LinearLayout.LayoutParams attach=new LinearLayout.LayoutParams(dp(44),dp(44));
+        LinearLayout.LayoutParams attach=new LinearLayout.LayoutParams(dp(48),dp(48));
         attach.setMarginEnd(dp(8));composer.addView(attachment,attach);
         draft=new EditText(this);draft.setHint(tr("输入消息"));draft.setTextColor(chatInk);draft.setHintTextColor(chatMuted);
         draft.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        draft.setMaxLines(5);draft.setMinHeight(dp(44));draft.setTextSize(16);
+        draft.setMaxLines(5);draft.setMinHeight(dp(48));draft.setEnabled(false);draft.setTextSize(16);
         draft.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});
         draft.setSaveEnabled(false);draft.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         draft.setPadding(dp(15),dp(9),dp(15),dp(9));draft.setBackground(surface(chatPaper,22));
         draft.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence t,int s,int c,int a){}
-            public void onTextChanged(CharSequence t,int s,int b,int c){updateSend();}
+            public void onTextChanged(CharSequence t,int s,int b,int c){updateSend();updateLinkCard();}
             public void afterTextChanged(Editable x){}
         });
         composer.addView(draft,new LinearLayout.LayoutParams(0,-2,1));
-        send=tool("↑",tr("发送"),this::sendChat);
-        send.setTextColor(Color.WHITE);send.setTextSize(18);
-        LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(dp(48),dp(44));action.setMarginStart(dp(8));
-        composer.addView(send,action);root.addView(composer,new LinearLayout.LayoutParams(-1,-2));
-        byteHint=textView("",12,chatMuted);root.addView(byteHint,new LinearLayout.LayoutParams(-1,-2));byteHint.setVisibility(View.GONE);
+        installTrailingComposer(composer,nativeMedia::takePhoto,nativeMedia::voice);
+        tray.addView(composer,new LinearLayout.LayoutParams(-1,-2));
+        byteHint=textView("",12,chatMuted);tray.addView(byteHint,new LinearLayout.LayoutParams(-1,-2));byteHint.setVisibility(View.GONE);
         abandon=tool("放弃发送","放弃发送",()->{
             if(sending||pending==null)return;
             clearPending();updateSend();renderMessages(nearBottom(),null);
             showStatus(tr("已取消本机重试，已到达对方的消息不会撤回。"));
             requestChatRefresh();
         });
-        root.addView(abandon,new LinearLayout.LayoutParams(-1,dp(44)));abandon.setVisibility(View.GONE);
+        tray.addView(abandon,new LinearLayout.LayoutParams(-1,dp(48)));abandon.setVisibility(View.GONE);
         updateSend();
+    }
+    private void installTrailingComposer(LinearLayout composer,Runnable openCamera,Runnable recordVoice){
+        camera=composerIcon(R.drawable.ic_chat_camera,"拍照",openCamera);
+        voice=composerIcon(R.drawable.ic_chat_microphone,"录制语音",recordVoice);
+        addTrailingTool(composer,camera);addTrailingTool(composer,voice);
+        send=tool("↑","发送",this::sendChat);
+        send.setTextColor(Color.WHITE);send.setTextSize(18);
+        addTrailingTool(composer,send);
+    }
+    private View composerIcon(int asset,String description,Runnable action){
+        android.widget.ImageButton button=new android.widget.ImageButton(this);
+        button.setImageResource(asset);button.setContentDescription(tr(description));
+        button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        button.setPadding(dp(13),dp(13),dp(13),dp(13));
+        button.setColorFilter(chatAccent);button.setBackground(surface(chatPaper,22));
+        button.setOnClickListener(v->action.run());button.setVisibility(View.GONE);return button;
+    }
+    private void addTrailingTool(LinearLayout composer,View button){
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(48),dp(48));
+        params.setMarginStart(dp(8));composer.addView(button,params);
+    }
+    private void probeMedia(Scope current){
+        if(nativeMedia==null||current==null||!mediaForeground()||nativeMedia.available()||mediaProbeRunning||
+            SystemClock.elapsedRealtime()<nextMediaProbe)return;
+        mediaProbeRunning=true;final int epoch=mediaGeneration;
+        requests.execute(()->{
+            ContactMediaUi.Session result=null;
+            try{
+                ContactMedia.Transport t=new ContactMediaTransport(current.space,current.token,()->{
+                    if(!mediaForeground()||scope!=current)throw new IOException("media scope changed");
+                    ensureCurrent(current);
+                },()->mediaForeground()&&scope==current);
+                ContactMedia.Caps caps=ContactMedia.probe(t);
+                result=new ContactMediaUi.Session(draftScope(current),current.space,current.actor,current.peer,current.circle,new ContactMedia.Client(caps,t));
+            }catch(Exception disabled){/* The stable text/location UI remains usable. */}
+            ContactMediaUi.Session accepted=result;
+            runOnUiThread(()->{
+                if(epoch!=mediaGeneration)return;
+                mediaProbeRunning=false;
+                nextMediaProbe=SystemClock.elapsedRealtime()+60_000L;
+                if(accepted!=null&&scope==current&&mediaForeground()&&isPrivateReady()){
+                    nativeMedia.resume(accepted);replaceMediaRows();
+                }
+            });
+        });
+    }
+    private void replaceMediaRows(){
+        if(list==null)return;
+        boolean follow=nearBottom();Long anchor=follow?null:firstVisible();
+        for(ContactChat.Message item:messages){
+            if(ContactMedia.parse(ContactChat.splitQuote(item.text).body)==null)continue;
+            View old=rowViews.remove(item.seq);if(old!=null)list.removeView(old);
+            incomingViews.remove(item.seq);outgoingLabels.remove(item.seq);
+        }
+        renderMessages(follow,anchor);
+    }
+    boolean mediaForeground(){return chatMode&&visible&&mediaResumed&&!isFinishing()&&!isDestroyed();}
+    boolean mediaAutoloadAllowed(){return !suppressAutoThumbs;}
+    boolean mediaCanStart(){return isPrivateReady()&&canAttach(scope);}
+    String mediaText(String key){return tr(key);}
+    String mediaFormat(String key,Object... values){return LocalCopy.format(lang,key,values);}
+    void mediaStatus(String local){showStatus(local);}
+    void mediaClearStatus(){if(state!=null&&visible&&pending==null)state.setVisibility(View.GONE);}
+    void mediaUpdate(){updateSend();}
+    void mediaSend(String body){
+        if(mediaCanStart())sendChatBody(body,true);
+    }
+    private void rememberDraft() {
+        if(!chatMode||!valid||scope==null||draft==null)return;
+        String value=draft.getText().toString();
+        if(value.isEmpty()&&replying==null&&pending==null)return;
+        try{
+            MEMORY_DRAFT.hold(draftScope(scope),new DraftReplay(value,replying,pending,
+                pendingPreview,pendingDraftSnapshot,pendingReply,pendingKeepsDraft),SystemClock.elapsedRealtime());
+            DRAFT_CLOCK.removeCallbacks(EXPIRE_DRAFT);
+            DRAFT_CLOCK.postDelayed(EXPIRE_DRAFT,ContactResumePolicy.OneDraft.TTL);
+        }catch(Exception noDraft){MEMORY_DRAFT.clear();}
+    }
+    private void leaveConversation(){
+        if(!chatMode){finish();return;}
+        if(isPrivateReady()){
+            rememberDraft();
+            hideKeyboard();
+            setResult(RESULT_OK,new Intent().putExtra(ConversationLayout.RETURN_TO_HUB,true));
+        }
+        finish();
+    }
+    @Override protected void privateBack(){
+        if(chatMode&&keyboardShown()){hideKeyboard();return;}
+        leaveConversation();
+    }
+    private boolean keyboardShown(){
+        if(Build.VERSION.SDK_INT<30||draft==null)return false;
+        WindowInsets current=draft.getRootWindowInsets();
+        return current!=null&&current.isVisible(WindowInsets.Type.ime());
+    }
+    private LinearLayout conversationRoot(){
+        LinearLayout root=column(this);root.setSaveEnabled(false);
+        int sides=dp(12),top=dp(3),bottom=dp(4);
+        root.setPadding(sides,top,sides,bottom);
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            root.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                android.graphics.Insets gesture=insets.getInsets(WindowInsets.Type.mandatorySystemGestures());
+                int ime=insets.getInsets(WindowInsets.Type.ime()).bottom;
+                int soft=ConversationLayout.bottomSpace(safe.bottom,gesture.bottom,ime);
+                if(soft!=appliedSystemBottom){
+                    appliedSystemBottom=soft;
+                    if(scroll!=null&&nearBottom())followNextViewport();
+                }
+                root.setPadding(sides+safe.left,top+safe.top,sides+safe.right,bottom+soft);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(root);
+        root.requestApplyInsets();
+        return root;
+    }
+    private View.OnLayoutChangeListener followViewport;
+    private void followNextViewport(){
+        if(followViewport!=null)return;
+        followViewport=(v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            scroll.removeOnLayoutChangeListener(followViewport);followViewport=null;
+            if(visible)goLatest();
+        };
+        scroll.addOnLayoutChangeListener(followViewport);
+    }
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(chatMode&&focus)
+            WindowChrome.appearance(getWindow(),(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
+        locationFocused=focus;if(focus)queueChatScan();if(sensor!=null)sensor.onHostWindowFocusChanged(focus);
     }
     private boolean nearBottom(){return list==null||list.getHeight()-scroll.getHeight()-scroll.getScrollY()<=dp(68);}
     private Long firstVisible(){
@@ -579,9 +741,15 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             byteHint.setText(bytes+" / 4000 "+tr("字节"));
             byteHint.setTextColor(bytes>4000?0xffbc3d42:chatMuted);
         }
-        boolean ready=valid&&!sending&&(pending!=null||!raw.trim().isEmpty()&&bytes<=ContactChat.Kind.CHAT.maxPlain);
+        boolean mediaReady=nativeMedia!=null&&nativeMedia.available();
+        boolean ready=valid&&!sending&&(nativeMedia==null||!nativeMedia.busy())&&(pending!=null||!raw.trim().isEmpty()&&bytes<=ContactChat.Kind.CHAT.maxPlain);
+        java.util.List<ConversationLayout.Trailing> tail=java.util.Arrays.asList(
+            ConversationLayout.trailing(!raw.trim().isEmpty(),pending!=null,mediaReady&&camera!=null,mediaReady&&voice!=null&&nativeMedia.voiceAvailable()));
+        send.setVisibility(tail.contains(ConversationLayout.Trailing.SEND)||tail.contains(ConversationLayout.Trailing.RETRY)?View.VISIBLE:View.GONE);
+        if(camera!=null){camera.setVisibility(tail.contains(ConversationLayout.Trailing.CAMERA)?View.VISIBLE:View.GONE);camera.setEnabled(canAttach(scope));}
+        if(voice!=null){voice.setVisibility(tail.contains(ConversationLayout.Trailing.VOICE)?View.VISIBLE:View.GONE);voice.setEnabled(canAttach(scope));}
         send.setEnabled(ready);send.setText(pending!=null?"↻":"↑");
-        if(attachment!=null)attachment.setEnabled(canAttach(scope));
+        if(attachment!=null)attachment.setEnabled(canAttach(scope)&&(nativeMedia==null||!nativeMedia.busy()));
         send.setContentDescription(tr(pending!=null?"重试":"发送"));
         if(abandon!=null)abandon.setVisibility(pending!=null&&!sending?View.VISIBLE:View.GONE);
         send.setBackground(surface(ready?chatAccent:0xff89938e,22));
@@ -631,11 +799,18 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             bubble.setPadding(dp(11),dp(7),dp(11),dp(5));bubble.setBackground(surface(self?chatMine:chatPaper,13));
             if(parsed.quote!=null){
                 TextView q=textView(parsed.quote,13,chatMuted);q.setMaxWidth(limit-dp(22));q.setMaxLines(2);
-                q.setPadding(dp(6),dp(3),dp(6),dp(3));q.setBackground(surface(chatCanvas,5));
+                q.setPadding(dp(6),dp(4),dp(6),dp(4));q.setBackground(surface(chatCanvas,5));
+                q.setOnClickListener(v->goToQuote(msg,parsed.quote));q.setFocusable(true);
+                q.setContentDescription(tr("查看原消息")+" · "+parsed.quote);
                 bubble.addView(q,new LinearLayout.LayoutParams(-2,-2));
             }
             ChatLocation place=ChatLocation.parse(parsed.body);
-            if(place==null){
+            ContactMedia.Message media=ContactMedia.parse(parsed.body);
+            ChatLinkMetadata.Card receivedLink=ChatLinkMetadata.parse(parsed.body);
+            if(receivedLink!=null){/* The nested link card below is the message. */}
+            else if(media!=null&&nativeMedia!=null){
+                nativeMedia.render(bubble,media,msg.sender,chatCanvas,chatPaper,chatInk);
+            }else if(place==null){
                 TextView line=textView(parsed.body,16,chatInk);line.setMaxWidth(limit-dp(22));
                 bubble.addView(line,new LinearLayout.LayoutParams(-2,-2));
             }else{
@@ -651,6 +826,10 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 mapAction.topMargin=dp(5);
                 bubble.addView(maps,mapAction);
             }
+            if(media==null&&place==null){
+                ChatLinkPreview link=receivedLink==null?ChatLinkPreview.first(parsed.body):receivedLink.link;
+                if(link!=null)bubble.addView(messageLink(link,receivedLink),new LinearLayout.LayoutParams(-2,-2));
+            }
             TextView receipt=textView("",11,chatMuted);
             updateReceipt(receipt,msg,self);
             LinearLayout.LayoutParams tail=new LinearLayout.LayoutParams(-2,-2);tail.gravity=Gravity.END;
@@ -658,7 +837,9 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             if(self)outgoingLabels.put(msg.seq,receipt);else incomingViews.put(msg.seq,bubble);
             bubble.setOnClickListener(w->hideKeyboard());
             bubble.setOnLongClickListener(w->{messageMenu(msg);return true;});
-            row.addView(bubble,new LinearLayout.LayoutParams(-2,-2));
+            ChatReplySwipe gesture=new ChatReplySwipe(this,()->beginReply(msg));
+            gesture.addView(bubble,new FrameLayout.LayoutParams(-2,-2));
+            row.addView(gesture,new LinearLayout.LayoutParams(-2,-2));
             row.setPadding(0,dp(3),0,dp(4));cell.addView(row,new LinearLayout.LayoutParams(-1,-2));
             list.addView(cell,position++,new LinearLayout.LayoutParams(-1,-2));
             rowViews.put(msg.seq,cell);
@@ -684,7 +865,10 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         LinearLayout bubble=column(this);bubble.setBackground(surface(chatMine,13));
         bubble.setPadding(dp(11),dp(7),dp(11),dp(6));
         ChatLocation place=ChatLocation.parse(ContactChat.splitQuote(body).body);
-        TextView content=textView(place==null?ContactChat.splitQuote(body).body:place.label.isEmpty()?tr("地点"):place.label,16,chatInk);
+        ContactMedia.Message media=ContactMedia.parse(ContactChat.splitQuote(body).body);
+        ChatLinkMetadata.Card link=ChatLinkMetadata.parse(ContactChat.splitQuote(body).body);
+        TextView content=textView(link!=null?link.link.domain:media==null?(place==null?ContactChat.splitQuote(body).body:place.label.isEmpty()?tr("地点"):place.label):
+            tr(media.voice()?"语音消息":"聊天照片"),16,chatInk);
         content.setMaxWidth(Math.min(dp(480),Math.round(getResources().getDisplayMetrics().widthPixels*.72f)));
         bubble.addView(content);TextView status=textView(delivery,11,chatMuted);status.setGravity(Gravity.END);bubble.addView(status);
         row.addView(bubble,new LinearLayout.LayoutParams(-2,-2));row.setPadding(0,dp(3),0,dp(4));
@@ -712,21 +896,151 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     }
     private void messageMenu(ContactChat.Message msg){
         hideKeyboard();
-        ChatLocation locationMessage=ChatLocation.parse(ContactChat.splitQuote(msg.text).body);
+        String body=ContactChat.splitQuote(msg.text).body;
+        ChatLocation locationMessage=ChatLocation.parse(body);
+        ContactMedia.Message mediaMessage=ContactMedia.parse(body);
         Scope captured=scope;
-        secureAlert(new AlertDialog.Builder(this).setItems(new String[]{tr("回复"),tr(locationMessage==null?"复制消息":"在地图中打开")},(d,n)->{
+        String[] actions=mediaMessage!=null?new String[]{tr("回复")}:new String[]{tr("回复"),tr(locationMessage==null?"复制消息":"在地图中打开")};
+        secureAlert(new AlertDialog.Builder(this).setItems(actions,(d,n)->{
             if(!visible||!valid)return;
             if(n==0&&pending==null){
-                replying=msg;updateQuote();draft.requestFocus();
-                draft.post(()->{InputMethodManager ime=getSystemService(InputMethodManager.class);if(ime!=null)ime.showSoftInput(draft,InputMethodManager.SHOW_IMPLICIT);});
+                beginReply(msg);
             }else if(n==1&&locationMessage!=null){
                 openChatMap(captured,locationMessage);
             }else if(n==1){
                 ClipboardManager clipboard=getSystemService(ClipboardManager.class);
-                if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText(tr("复制消息"),ContactChat.splitQuote(msg.text).body));
+                if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText(tr("复制消息"),(ChatLinkMetadata.parse(body)==null?body:ChatLinkMetadata.parse(body).link.exact)));
                 if(Build.VERSION.SDK_INT<33)Toast.makeText(this,tr("已复制"),Toast.LENGTH_SHORT).show();
             }
         }).setNegativeButton(tr("取消"),null).create());
+    }
+    private void beginReply(ContactChat.Message message){
+        if(!isPrivateReady()||!visible||!valid||draft==null||pending!=null||scope==null||!messages.contains(message))return;
+        replying=message;updateQuote();draft.requestFocus();
+        draft.post(()->{
+            if(!isPrivateReady()||replying!=message)return;
+            InputMethodManager ime=getSystemService(InputMethodManager.class);
+            if(ime!=null)ime.showSoftInput(draft,InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+    private void goToQuote(ContactChat.Message row,String snippet){
+        if(!isPrivateReady()||!valid||scope==null)return;
+        ContactChat.Message target=ChatReplyTarget.match(messages,row.seq,quoteIDs.get(row.id),snippet,item->excerpt(item.text));
+        int position=target==null?-1:messages.indexOf(target);
+        if(position<0||messages.size()-position>Math.max(800,shown)){
+            showStatus(tr("未找到原消息，请查看更早的消息。"));return;
+        }
+        hideKeyboard();
+        suppressAutoThumbs=true;
+        shown=Math.max(shown,messages.size()-position);
+        renderMessages(false,target.seq);
+    }
+    private void updateLinkCard(){
+        if(linkBar==null||draft==null)return;
+        String original=draft.getText().toString();
+        ChatLinkPreview value=ChatLinkPreview.first(original);
+        String onlyLink=value!=null&&value.exact.equals(original.trim())?value.exact:null;
+        if(!java.util.Objects.equals(onlyLink,previewActiveURL))cancelLinkLookup();
+        if(generatedLink!=null&&!generatedLink.link.exact.equals(onlyLink))generatedLink=null;
+        if(original.isEmpty())dismissedLink=null;
+        boolean show=value!=null&&!value.exact.equals(dismissedLink);
+        linkBar.setVisibility(show?View.VISIBLE:View.GONE);
+        makePreview.setVisibility(show&&onlyLink!=null&&generatedLink==null&&ChatLinkMetadata.publicLookup(value)!=null?View.VISIBLE:View.GONE);
+        makePreview.setEnabled(previewActiveURL==null);
+        String detail=value==null?"":value.domain+(value.path.isEmpty()?"":"\n"+value.path);
+        linkCaption.setText(!show?"":generatedLink==null?detail:(generatedLink.title.isEmpty()?generatedLink.link.domain:generatedLink.title)
+            +"\n"+generatedLink.link.domain);
+    }
+    private void cancelLinkLookup(){
+        previewGeneration++;previewActiveURL=null;
+        if(linkJob!=null){linkJob.cancel(true);linkJob=null;}
+    }
+    private void generateLinkCard(){
+        if(!isPrivateReady()||!mediaForeground()||!valid||linkNetwork.isShutdown()||draft==null)return;
+        ChatLinkPreview value=ChatLinkPreview.first(draft.getText().toString());
+        if(value==null||!value.exact.equals(draft.getText().toString().trim())||
+            ChatLinkMetadata.publicLookup(value)==null||value.exact.equals(dismissedLink))return;
+        cancelLinkLookup();previewActiveURL=value.exact;int epoch=previewGeneration;makePreview.setEnabled(false);
+        final Scope owner=scope;
+        linkJob=linkNetwork.submit(()->{
+            ChatLinkMetadata.Card reply=null;
+            try{reply=ChatLinkMetadata.lookup(value,()->mediaForeground()&&scope==owner&&value.exact.equals(previewActiveURL)&&
+                !Thread.currentThread().isInterrupted());}
+            catch(Exception ignored){}
+            ChatLinkMetadata.Card produced=reply;
+            runOnUiThread(()->{
+                if(epoch!=previewGeneration)return;
+                previewActiveURL=null;linkJob=null;
+                if(!isPrivateReady()||!mediaForeground()||scope!=owner)return;
+                generatedLink=produced;
+                if(produced==null)showStatus(tr("无法生成链接预览，将保留原链接。"));
+                else mediaClearStatus();
+                updateLinkCard();
+            });
+        });
+    }
+    private View messageLink(ChatLinkPreview link,ChatLinkMetadata.Card details){
+        LinearLayout card=column(this);
+        card.setPadding(dp(10),dp(8),dp(10),dp(8));card.setMinimumHeight(dp(48));card.setFocusable(true);
+        card.setBackground(surface(chatCanvas,10));
+        int width=Math.min(dp(250),getResources().getDisplayMetrics().widthPixels*58/100);
+        if(details!=null&&!details.title.isEmpty()){
+            TextView line=textView(details.title,15,chatInk);line.setTypeface(null,Typeface.BOLD);
+            line.setMaxLines(2);line.setEllipsize(android.text.TextUtils.TruncateAt.END);line.setMaxWidth(width);
+            card.addView(line,new LinearLayout.LayoutParams(-2,-2));
+        }
+        String detail=details==null?link.path:details.summary;
+        if(!detail.isEmpty()){
+            TextView summary=textView(detail,13,chatMuted);summary.setMaxLines(2);
+            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);summary.setMaxWidth(width);
+            card.addView(summary,new LinearLayout.LayoutParams(-2,-2));
+        }
+        TextView domain=textView(link.domain,13,chatAccent);
+        domain.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_chat_link,0,0,0);
+        android.graphics.drawable.Drawable[] icons=domain.getCompoundDrawablesRelative();
+        if(icons[0]!=null)icons[0].setTint(chatAccent);
+        domain.setCompoundDrawablePadding(dp(6));domain.setSingleLine(true);
+        domain.setEllipsize(android.text.TextUtils.TruncateAt.END);domain.setMaxWidth(width);
+        card.addView(domain,new LinearLayout.LayoutParams(-2,-2));
+        card.setContentDescription(tr("打开网页链接")+" · "+link.domain);
+        card.setOnClickListener(v->openChatLink(link));
+        return card;
+    }
+    private void openChatLink(ChatLinkPreview link){
+        if(!isPrivateReady()||!visible||!valid)return;
+        Scope owner=scope;
+        hideKeyboard();
+        privateDialog().setTitle(tr("打开网页链接？")).setMessage(link.domain+(link.path.isEmpty()?"":"\n"+link.path))
+            .setNegativeButton(tr("取消"),null).setPositiveButton(tr("打开网页链接"),(d,n)->{
+                if(!isPrivateReady()||!valid||scope!=owner)return;
+                try{launchPrivateExternal(browserFor(link));}
+                catch(ActivityNotFoundException|SecurityException failure){showStatus(tr("没有可用的浏览器。"));}
+            }).show();
+    }
+    private Intent browserFor(ChatLinkPreview link) {
+        // Query the package manager with a neutral HTTPS URI, without opening it.
+        Intent web=new Intent(Intent.ACTION_VIEW,Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE);
+        android.content.pm.PackageManager packages=getPackageManager();
+        int flags=android.content.pm.PackageManager.MATCH_DEFAULT_ONLY;
+        android.content.pm.ResolveInfo preferred=packages.resolveActivity(web,flags);
+        Intent actual=new Intent(Intent.ACTION_VIEW,Uri.parse(link.exact)).addCategory(Intent.CATEGORY_BROWSABLE);
+        Intent category=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER);
+        Set<String> browserPackages=new HashSet<>();
+        for(android.content.pm.ResolveInfo candidate:packages.queryIntentActivities(category,0)){
+            if(candidate.activityInfo!=null)browserPackages.add(candidate.activityInfo.packageName);
+        }
+        if(preferred!=null&&preferred.activityInfo!=null&&browserPackages.contains(preferred.activityInfo.packageName))
+            return actual.setPackage(preferred.activityInfo.packageName);
+        ArrayList<Intent> browsers=new ArrayList<>();HashSet<String> seen=new HashSet<>();
+        for(android.content.pm.ResolveInfo item:packages.queryIntentActivities(web,flags)){
+            if(item.activityInfo!=null&&browserPackages.contains(item.activityInfo.packageName)&&seen.add(item.activityInfo.packageName))
+                browsers.add(new Intent(actual).setPackage(item.activityInfo.packageName));
+            if(browsers.size()>=12)break;
+        }
+        if(browsers.isEmpty())throw new ActivityNotFoundException();
+        if(browsers.size()==1)return browsers.get(0);
+        return Intent.createChooser(browsers.get(0),tr("打开网页链接"))
+            .putExtra(Intent.EXTRA_INITIAL_INTENTS,browsers.subList(1,browsers.size()).toArray(new Intent[0]));
     }
     private void searchChat(){
         if(!visible||messages.isEmpty())return;
@@ -750,7 +1064,10 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 for(int i=messages.size()-1;i>=0&&matches<150;i--){
                     ContactChat.Message msg=messages.get(i);
                     String body=ContactChat.splitQuote(msg.text).body;
-                    if(!body.toLowerCase(Locale.ROOT).contains(filter))continue;
+                    ContactMedia.Message found=ContactMedia.parse(body);
+                    ChatLinkMetadata.Card card=ChatLinkMetadata.parse(body);
+                    String searchable=card!=null?card.link.domain+" "+card.title+" "+card.summary:found==null?body:tr(found.voice()?"语音消息":"聊天照片");
+                    if(!searchable.toLowerCase(Locale.ROOT).contains(filter))continue;
                     matches++;
                     TextView result=textView(excerpt(body)+" · "+stamp(msg.sent,true),15,chatInk);
                     result.setPadding(dp(8),dp(12),dp(8),dp(12));result.setFocusable(true);
@@ -832,15 +1149,32 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         return draft!=null&&expected!=null&&scope==expected&&visible&&!isFinishing()&&valid&&chat!=null&&!sending&&pending==null;
     }
     private String excerpt(String text){
-        ChatLocation item=ChatLocation.parse(ContactChat.splitQuote(text).body);
+        String contents=ContactChat.splitQuote(text).body;
+        ChatLinkMetadata.Card card=ChatLinkMetadata.parse(contents);
+        if(card!=null)return card.title.isEmpty()?card.link.domain:card.title;
+        ContactMedia.Message file=ContactMedia.parse(contents);
+        if(file!=null)return tr(file.voice()?"语音消息":"聊天照片");
+        ChatLocation item=ChatLocation.parse(contents);
         return item==null?ContactChat.excerpt(text):tr("地点")+(item.label.isEmpty()?"":" · "+item.label);
     }
     private void chatAttachments(){
         Scope captured=scope;
         if(!canAttach(captured))return;
         hideKeyboard();
+        ArrayList<String> labels=new ArrayList<>();
+        ArrayList<Runnable> actions=new ArrayList<>();
+        if(nativeMedia!=null&&nativeMedia.available()){
+            if(nativeMedia.canRetry()){
+                labels.add(tr("重试上传附件"));actions.add(nativeMedia::retry);
+                labels.add(tr("取消待上传附件"));actions.add(nativeMedia::discard);
+            }else{
+                labels.add(tr("从相册添加"));actions.add(nativeMedia::choosePhotos);
+                labels.add(tr("拍照"));actions.add(nativeMedia::takePhoto);
+            }
+        }
+        labels.add(tr("地点"));actions.add(()->showChatPlaceSearch(captured));
         secureAlert(new AlertDialog.Builder(this).setTitle(tr("聊天附件"))
-            .setItems(new String[]{tr("地点")},(d,n)->showChatPlaceSearch(captured))
+            .setItems(labels.toArray(new String[0]),(d,n)->{if(canAttach(captured))actions.get(n).run();})
             .setNegativeButton(tr("取消"),null).create());
     }
 
@@ -984,12 +1318,16 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         updateQuote();updateSend();
     }
     private void sendChatBody(String attachmentText,boolean keepDraft){
-        if(!visible||!valid||scope==null||chat==null||isFinishing()||sending)return;
+        if(!visible||!valid||scope==null||chat==null||isFinishing()||sending||nativeMedia!=null&&nativeMedia.busy())return;
         final Scope captured=scope;
         final ContactChat.Client client=chat;
         if(pending==null){
             final String original=draft.getText().toString();
-            final String text=attachmentText==null?original:attachmentText;
+            String text=attachmentText==null?original:attachmentText;
+            if(attachmentText==null&&generatedLink!=null&&generatedLink.link.exact.equals(original.trim())&&
+                !generatedLink.link.exact.equals(dismissedLink)){
+                try{text=generatedLink.body();}catch(Exception invalidPreview){text=original;}
+            }
             if(text.trim().isEmpty()){showStatus(tr("请输入较短的消息。"));return;}
             final String message=ContactChat.quoted(text,keepDraft||replying==null?null:excerpt(replying.text));
             try{
@@ -997,6 +1335,10 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                     showStatus(tr("消息和引用合计不能超过 4000 字节。"));return;
                 }
                 pending=client.prepare(message);
+                if(!keepDraft&&replying!=null){
+                    quoteIDs.put(pending.id,replying.id);
+                    if(quoteIDs.size()>256)quoteIDs.remove(quoteIDs.keySet().iterator().next());
+                }
             }catch(Exception invalid){showStatus(tr(problem(invalid)));return;}
             pendingKeepsDraft=keepDraft;pendingDraftSnapshot=original;pendingReply=replying;pendingPreview=message;
         }
@@ -1140,12 +1482,10 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
 
     private void invalidate(Exception e){
         boolean authExpired=chatMode&&loginExpired(e);
-        if(authExpired&&valid&&scope!=null&&draft!=null)try{
-            EXPIRED_DRAFT.hold(draftScope(scope),new DraftReplay(draft.getText().toString(),replying,pending,
-                pendingPreview,pendingDraftSnapshot,pendingReply,pendingKeepsDraft),SystemClock.elapsedRealtime());
-        }catch(Exception noDraft){EXPIRED_DRAFT.clear();}
-        if(pairGone(e))EXPIRED_DRAFT.clear();
-        valid=false;clearPending();confirmedPreviews.clear();messages.clear();
+        if(authExpired)rememberDraft();
+        if(pairGone(e))MEMORY_DRAFT.clear();
+        if(nativeMedia!=null)nativeMedia.invalidate();
+        valid=false;clearPending();confirmedPreviews.clear();quoteIDs.clear();messages.clear();
         if(list!=null){list.removeAllViews();optimistic=null;olderView=null;emptyView=null;rowViews.clear();incomingViews.clear();outgoingLabels.clear();}
         if(draft!=null){if(!authExpired)draft.setText("");draft.setEnabled(false);send.setEnabled(false);}
         if(peer!=null){stopShare("共享已停止。");peerPoint=null;expirePeer();start.setEnabled(false);}
@@ -1183,21 +1523,31 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         return "暂时无法连接，请检查网络。";
     }
 
-    @Override public void onWindowFocusChanged(boolean focus){
-        super.onWindowFocusChanged(focus);locationFocused=focus;if(focus)queueChatScan();if(sensor!=null)sensor.onHostWindowFocusChanged(focus);
+    @Override protected void onPostResume(){mediaResumed=true;super.onPostResume();}
+    @Override protected void onPause(){
+        mediaResumed=false;cancelLinkLookup();
+        if(nativeMedia!=null)nativeMedia.suspendAudio();
+        super.onPause();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(nativeMedia!=null)nativeMedia.activityResult(request,result,data);
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
         if(sensor!=null)sensor.onRequestPermissionsResult(request);
+        if(nativeMedia!=null)nativeMedia.permissionResult(request,grants);
     }
     @Override protected void onStop(){
         visible=false;locationFocused=false;handler.removeCallbacksAndMessages(null);receivingReceipts=false;cancelPlaceSearch();
+        mediaGeneration++;mediaProbeRunning=false;nextMediaProbe=0;
+        if(nativeMedia!=null)nativeMedia.pause();
         if(sensor!=null){sensor.onHostStopped();stopShare("已停止共享。");}
         if(chatDialog!=null)chatDialog.dismiss();
         peerPoint=null;peerUntil=0;
         super.onStop();
     }
-    @Override protected void onDestroy(){requests.shutdownNow();geocoding.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(nativeMedia!=null)nativeMedia.destroy();requests.shutdownNow();geocoding.shutdownNow();linkNetwork.shutdownNow();super.onDestroy();}
 
     static LinearLayout secureColumn(Activity host,String title){
         LinearLayout root=new LinearLayout(host);root.setOrientation(LinearLayout.VERTICAL);

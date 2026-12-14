@@ -6,6 +6,16 @@
 	objects = {
         B27040000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLocalFiles.swift; sourceTree = "<group>"; };
         B27040000000000000000002 = {isa = PBXBuildFile; fileRef = B27040000000000000000001; };
+        B27420000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMediaCodec.swift; sourceTree = "<group>"; };
+        B27420000000000000000002 = {isa = PBXBuildFile; fileRef = B27420000000000000000001; };
+        B27420000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMediaTransport.swift; sourceTree = "<group>"; };
+        B27420000000000000000004 = {isa = PBXBuildFile; fileRef = B27420000000000000000003; };
+        B27420000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMediaPhoto.swift; sourceTree = "<group>"; };
+        B27420000000000000000006 = {isa = PBXBuildFile; fileRef = B27420000000000000000005; };
+        B27420000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatVoiceSession.swift; sourceTree = "<group>"; };
+        B27420000000000000000008 = {isa = PBXBuildFile; fileRef = B27420000000000000000007; };
+        B27420000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMediaViews.swift; sourceTree = "<group>"; };
+        B2742000000000000000000A = {isa = PBXBuildFile; fileRef = B27420000000000000000009; };
         A10000000000000000000080 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactChat.swift; sourceTree = "<group>"; };
         A10000000000000000000081 = {isa = PBXBuildFile; fileRef = A10000000000000000000080; };
         A10000000000000000000082 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactChatPanel.swift; sourceTree = "<group>"; };
@@ -356,6 +366,11 @@
 				"A10000000000000000000067",
 				"A10000000000000000000070",
                 B27040000000000000000001,
+                B27420000000000000000001,
+                B27420000000000000000003,
+                B27420000000000000000005,
+                B27420000000000000000007,
+                B27420000000000000000009,
                 "A10000000000000000000080",
                 "A10000000000000000000082",
                 "A10000000000000000000084",
@@ -400,6 +415,11 @@
 			files = (
                 A10000000000000000000071,
                 B27040000000000000000002,
+                B27420000000000000000002,
+                B27420000000000000000004,
+                B27420000000000000000006,
+                B27420000000000000000008,
+                B2742000000000000000000A,
                 A10000000000000000000081,
                 A10000000000000000000083,
                 A10000000000000000000085,
@@ -453,13 +473,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "40";
+				CURRENT_PROJECT_VERSION = "41";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "只在你选择日历同步时，添加或更新本手帐关联的约会，不查看无关日程。";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "当你确认导出时，把这一项待办复制到你选的提醒事项列表。App 不读取现有提醒内容。";
-				INFOPLIST_KEY_NSCameraUsageDescription = "只有点拍照时才会用相机，供你拍摄约会、日记、礼物或头像照片。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "只在你主动录制聊天语音时使用麦克风。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "只有点拍照时才会用相机，供你拍摄聊天、约会、日记、礼物或头像照片。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "只在你主动开启约会碰面或私密足迹时，使用 App 期间读取位置。";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "使用面容 ID 验证身份，以解锁伴侣或更改应用锁。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
@@ -469,7 +490,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "2.7.4";
+				MARKETING_VERSION = "2.7.5";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -485,13 +506,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "40";
+				CURRENT_PROJECT_VERSION = "41";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "只在你选择日历同步时，添加或更新本手帐关联的约会，不查看无关日程。";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "当你确认导出时，把这一项待办复制到你选的提醒事项列表。App 不读取现有提醒内容。";
-				INFOPLIST_KEY_NSCameraUsageDescription = "只有点拍照时才会用相机，供你拍摄约会、日记、礼物或头像照片。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "只在你主动录制聊天语音时使用麦克风。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "只有点拍照时才会用相机，供你拍摄聊天、约会、日记、礼物或头像照片。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "只在你主动开启约会碰面或私密足迹时，使用 App 期间读取位置。";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "使用面容 ID 验证身份，以解锁伴侣或更改应用锁。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
@@ -501,7 +523,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "2.7.4";
+				MARKETING_VERSION = "2.7.5";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
