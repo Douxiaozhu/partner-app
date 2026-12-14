@@ -664,6 +664,10 @@ extension WholeDiaryCoordinator {
         try ensure(id,activation:activation)
         let references=Dictionary(uniqueKeysWithValues:candidate.snapshot.photoIDs.map { ($0,BackupTransfer.photoURL(in:candidate.folder.url,id:$0)) })
         let matched=try await project(candidate.snapshot,circle:id.circle,imageFiles:references)
+        for key in retaining where matched[key]?.plaintext != overlay[key]?.plaintext {
+            // An alias rewrite must not transform the conflicted local branch invisibly.
+            throw Pull.failure()
+        }
         try ensure(id,activation:activation)
         var applied:[String:WholeDiaryDelta.Applied]=[:]
         for key in Set(inbox.IDs()).union(retaining) {

@@ -6,7 +6,7 @@ import MapKit
 struct ContactChatPanel: View {
     let client: ContactChat.Client
     let selfID: String
-    let invalidated: () -> Void
+    let invalidated: (Int, String) -> Void
     @Environment(\.scenePhase) private var phase
     @State private var messages:[ContactChat.Message]=[]
     @State private var cursor:Int64=0
@@ -14,10 +14,25 @@ struct ContactChatPanel: View {
     @State private var hydrated=false
     @State private var shouldKeepBottom=true
     @State private var draft=""
-    @State private var pending:ContactChat.Pending?
-    @State private var pendingLocation = false
+    private struct Sending {
+        let wire:ContactChat.Pending
+        let text:String
+        let clearsDraft:Bool
+        let draft:String
+        let quoteID:String?
+    }
+    private struct Confirmed: Identifiable {
+        let id:String
+        let text:String
+        let seq:Int64
+    }
+    @State private var pending:Sending?
+    @State private var confirmed:[Confirmed]=[]
+    @State private var pendingRefresh = false
+    @State private var pollDelay:Task<Void,Error>?
     @State private var busy=false
     @State private var error=""
+    @State private var reconnecting=false
     @State private var viewID:UUID?
     @State private var pollID:UUID?
     @State private var readOperation:UUID?
@@ -54,18 +69,21 @@ struct ContactChatPanel: View {
     }
     private var canSend: Bool {
         hydrated && !busy && pending == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && outgoingBytes <= ContactChat.messageByteLimit
+    }
+    private var outgoingBytes:Int {
+        ContactChat.messageBytes(ContactChat.QuoteText.compose(draft,quoting:replyTo?.text))
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if phase == .active {
-                conversation
-                composer
-            } else {
-                chatBackground
-            }
+            conversation
+            composer
         }
         .background(chatBackground)
+        .overlay { if phase != .active { chatBackground.ignoresSafeArea() } }
+        .accessibilityHidden(phase != .active)
+        .allowsHitTesting(phase == .active)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(L("搜索聊天记录"), systemImage: "magnifyingglass") {
@@ -87,7 +105,7 @@ struct ContactChatPanel: View {
                       let payload = ContactChat.LocationText.compose(latitude: choice.latitude,
                           longitude: choice.longitude, name: choice.name) else { return }
                 selectedLocation = nil
-                sendPayload(payload, quoted: nil)
+                sendPayload(payload, quoted:nil, clearsDraft:false)
             }
             Button(L("取消"), role: .cancel) { selectedLocation = nil }
         } message: { choice in
@@ -96,11 +114,15 @@ struct ContactChatPanel: View {
         .alert(L("无法打开地图"), isPresented: $mapOpenFailed) {
             Button(L("关闭"), role: .cancel) {}
         }
-        .onChange(of: chattingUnobscured) { _, visible in if visible { queueVisible() } }
+        .onChange(of: chattingUnobscured) { _, visible in
+            guard visible,let id=viewID else {return}
+            queueVisible()
+            Task {await receipts(id)}
+        }
         .onAppear {viewID=UUID()}
         .onDisappear {viewID=nil;clearSession()}
         .onChange(of:phase){_,current in
-            if current == .background { viewID=UUID(); clearSession() }
+            if current != .active {pollDelay?.cancel()}
         }
         .task(id:visibleRows) {
             guard let id=viewID, chattingUnobscured else {return}
@@ -113,11 +135,15 @@ struct ContactChatPanel: View {
             guard phase == .active, let id=viewID else {return}
             let saved = await ContactChat.HistoryDisk.shared.read(client.scope)
             guard !Task.isCancelled, viewID == id, phase == .active else { return }
-            if !hydrated { messages = saved.messages; cursor = saved.cursor; hydrated = true }
-            while !Task.isCancelled {
+            if !hydrated || saved.cursor > cursor { acceptHistory(saved) }
+            while !Task.isCancelled,viewID==id,phase == .active {
+                pendingRefresh=false
                 let more=await refresh(id)
-                if !more {await receipts(id)}
-                try? await Task.sleep(for:more ? .milliseconds(30) : .seconds(5))
+                if !more { Task { await receipts(id) } }
+                if pendingRefresh {continue}
+                let delay=Task { try await Task.sleep(for:more ? .milliseconds(30) : .seconds(5)) }
+                pollDelay=delay
+                _ = await withTaskCancellationHandler(operation:{await delay.result},onCancel:{delay.cancel()})
             }
         }
     }
@@ -134,17 +160,20 @@ struct ContactChatPanel: View {
                             if let first { jumpTo = first }
                         }.font(.footnote).padding(.bottom, 4)
                     }
-                    ForEach(messages.suffix(shownCount).indices, id: \.self) { index in
-                        let item = messages[index]
+                    ForEach(visibleMessages, id: \.message.seq) { row in
                         VStack(spacing: 7) {
-                            if ContactChat.startsTimeGroup(item.sent,
-                                after: index > 0 ? messages[index - 1].sent : nil, calendar: calendar) {
-                                timeGroup(item.sent)
+                            if ContactChat.startsTimeGroup(row.message.sent,after:row.previous,calendar:calendar) {
+                                timeGroup(row.message.sent)
                             }
-                            bubble(item)
-                        }.id(item.seq)
+                            bubble(row.message)
+                        }.id(row.message.seq)
                     }
-                    if hydrated && messages.isEmpty {
+                    ForEach(confirmed) { item in statusBubble(item.text,caption:"已发送") }
+                    if let pending {
+                        statusBubble(pending.text,caption:busy ? "发送中…" : "未确认发送")
+                    }
+                    Color.clear.frame(height:1).id("live-chat-edge").accessibilityHidden(true)
+                    if hydrated && messages.isEmpty && pending == nil && confirmed.isEmpty {
                         ContentUnavailableView(L("还没有消息"), systemImage: "bubble.left.and.bubble.right")
                     } else if !hydrated {
                         ProgressView().padding(.vertical, 26)
@@ -173,6 +202,12 @@ struct ContactChatPanel: View {
                     proxy.scrollTo(last, anchor: .bottom)
                 }
             }
+            .onChange(of: pending?.wire.id) { _, value in
+                if value != nil { proxy.scrollTo("live-chat-edge",anchor:.bottom) }
+            }
+            .onChange(of: typing) { _, value in
+                if value {proxy.scrollTo("live-chat-edge",anchor:.bottom)}
+            }
             .task(id: jumpTo) {
                 guard let id = jumpTo else { return }
                 await Task.yield()
@@ -183,16 +218,46 @@ struct ContactChatPanel: View {
         }
     }
 
+    private struct ConversationRow {
+        let message:ContactChat.Message
+        let previous:Int64?
+    }
+
+    private var visibleMessages:[ConversationRow] {
+        messages.indices.suffix(shownCount).map { index in
+            ConversationRow(message:messages[index],previous:index>0 ? messages[index-1].sent : nil)
+        }
+    }
+
+    private func statusBubble(_ message:String,caption:String) -> some View {
+        let body=ContactChat.QuoteText.split(message).body
+        return VStack(alignment:.trailing,spacing:4) {
+            Text(ContactChat.LocationText.summary(body) ?? body)
+            Text(L(caption)).font(.caption2).foregroundStyle(.secondary)
+        }.padding(.horizontal,11).padding(.vertical,8).background(outgoing,in:.rect(cornerRadius:13))
+            .frame(maxWidth:.infinity,alignment:.trailing)
+    }
+
     private var composer: some View {
         VStack(spacing: 7) {
-            if !error.isEmpty {
-                Text(L(error)).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            if outgoingBytes >= 3_650, !draft.isEmpty {
+                Text("\(outgoingBytes) / \(ContactChat.messageByteLimit) B")
+                    .font(.caption2).foregroundStyle(outgoingBytes > ContactChat.messageByteLimit ? Color.red : Color.secondary)
+                    .frame(maxWidth:.infinity,alignment:.trailing)
+            }
+            if !error.isEmpty || reconnecting {
+                Text(L(error.isEmpty ? "连接不稳定，稍后重试。" : error))
+                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
             }
             if pending != nil && !busy {
                 HStack {
                     Text(L("重试不会重复发送。")).font(.footnote).foregroundStyle(.secondary)
                     Spacer()
-                    Button(L("重试")) { send() }.font(.footnote.weight(.semibold))
+                    Button(L("重试")) { if let pending { transmit(pending) } }.font(.footnote.weight(.semibold))
+                    Button(L("放弃"), role:.cancel) {
+                        pending=nil
+                        error="已停止重试。若对方已经收到，不会撤回该消息。"
+                    }.font(.footnote)
                 }
             }
             if let replyTo {
@@ -222,7 +287,7 @@ struct ContactChatPanel: View {
                 .accessibilityLabel(L("添加附件"))
                 TextField(L("输入消息"), text: $draft, axis: .vertical)
                     .lineLimit(1...5)
-                    .focused($typing).disabled(pending != nil)
+                    .focused($typing)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .frame(minHeight: 44)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
@@ -260,7 +325,7 @@ struct ContactChatPanel: View {
         let read = readByPeer.contains(item.seq)
         return HStack(alignment: .bottom) {
             if own { Spacer(minLength: 36) }
-            VStack(alignment: .trailing, spacing: 5) {
+            VStack(alignment: own ? .trailing : .leading, spacing: 5) {
                 if let quote = text.quote {
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 3)
@@ -310,7 +375,11 @@ struct ContactChatPanel: View {
                 .contextMenu {
                     Button(L("回复"), systemImage: "arrowshape.turn.up.left") { replyTo = item; typing = true }
                         .disabled(pending != nil)
-                    Button(L("复制消息"), systemImage: "doc.on.doc") { UIPasteboard.general.string = text.body }
+                    Button(L("复制消息"), systemImage: "doc.on.doc") {
+                        let copy=ContactChat.LocationText.parse(text.body)?.clipboardText(fallback:L("位置")) ?? text.body
+                        UIPasteboard.general.setItems([["public.utf8-plain-text":copy]],
+                            options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(90)])
+                    }
                 }
             if !own { Spacer(minLength: 36) }
         }.frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
@@ -346,7 +415,9 @@ struct ContactChatPanel: View {
                         }
                     }
                 }
-            }.navigationTitle(L("搜索聊天记录")).navigationBarTitleDisplayMode(.inline)
+            }.overlay { if phase != .active { chatBackground.ignoresSafeArea() } }
+                .accessibilityHidden(phase != .active)
+                .navigationTitle(L("搜索聊天记录")).navigationBarTitleDisplayMode(.inline)
                 .searchable(text: $query, prompt: Text(L("搜索聊天记录")))
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("关闭")) { showSearch = false } } }
         }
@@ -370,40 +441,78 @@ struct ContactChatPanel: View {
         draft=""
         replyTo=nil;showSearch=false;query="";jumpTo=nil
         pending=nil
-        pendingLocation=false
+        confirmed=[]
+        pendingRefresh=false
+        pollDelay?.cancel()
+        pollDelay=nil
+        busy=false
+        error=""
+        reconnecting=false
+    }
+
+    private func send() { sendPayload(draft,quoted:replyTo?.text,clearsDraft:true) }
+
+    private func sendPayload(_ payload:String,quoted:String?,clearsDraft:Bool) {
+        guard viewID != nil,phase == .active,hydrated,!busy,pending==nil else {return}
+        do {
+            let outgoing=ContactChat.QuoteText.compose(payload,quoting:quoted)
+            let operation=Sending(wire:try client.prepare(outgoing),text:outgoing,clearsDraft:clearsDraft,draft:draft,quoteID:replyTo?.id)
+            pending=operation
+            transmit(operation)
+        } catch {self.error=error.localizedDescription}
+    }
+
+    private func clearAcceptedDraft(_ item:Sending) {
+        if item.clearsDraft,draft==item.draft,replyTo?.id==item.quoteID {
+            draft="";replyTo=nil
+        }
+        pending=nil
         busy=false
         error=""
     }
 
-    private func send() { sendPayload(draft, quoted: replyTo?.text) }
-
-    private func sendPayload(_ payload: String, quoted: String?) {
-        guard let id=viewID, phase == .active, hydrated, !busy else {return}
-        let isLocation = ContactChat.LocationText.parse(payload) != nil || pendingLocation
-        do {
-            let outgoing=ContactChat.QuoteText.compose(payload, quoting: quoted)
-            let item=try pending ?? client.prepare(outgoing)
-            pending=item
-            pendingLocation=isLocation
-            busy=true
-            Task {
-                do {
-                    _ = try await client.send(item)
-                    guard id==viewID else {return}
-                    busy=false
-                    pending=nil
-                    pendingLocation=false
-                    typing=false
-                    if !isLocation { draft=""; replyTo=nil }
-                    error=""
-                    _ = await refresh(id)
-                } catch {
-                    guard id==viewID else {return}
-                    busy=false
-                    handle(error)
+    private func transmit(_ item:Sending) {
+        guard let id=viewID,phase == .active,!busy,pending?.wire.id == item.wire.id else {return}
+        busy=true;error=""
+        Task {
+            do {
+                let ack=try await client.send(item.wire)
+                guard id==viewID,pending?.wire.id==item.wire.id else {return}
+                if !messages.contains(where:{ContactChat.usesPendingID($0,item.wire)}) {
+                    confirmed.append(.init(id:ack.id,text:item.text,seq:ack.seq))
                 }
+                clearAcceptedDraft(item)
+                requestRefresh()
+            } catch {
+                guard id==viewID,pending?.wire.id==item.wire.id else {return}
+                busy=false
+                handle(error,sending:true)
+                requestRefresh()
             }
-        } catch { self.error="消息为空或太长，请缩短后再发。" }
+        }
+    }
+
+    private func requestRefresh() {
+        pendingRefresh=true
+        pollDelay?.cancel()
+    }
+
+    private func acceptHistory(_ saved:ContactChat.History) {
+        if let last=messages.last?.seq,!visibleRows.contains(last),!visibleRows.isEmpty {
+            shownCount += saved.messages.reversed().prefix(while:{$0.seq>last}).count
+        }
+        messages=saved.messages;cursor=saved.cursor;hydrated=true
+        let retained=Set(messages.map(\.seq))
+        recordedSeen.formUnion(saved.localSeen ?? [])
+        recordedSeen.formIntersection(retained)
+        readByPeer.formUnion(saved.peerRead ?? [])
+        readByPeer.formIntersection(retained)
+        pendingSeen.formIntersection(retained)
+        pendingSeen.subtract(recordedSeen)
+        confirmed.removeAll { $0.seq <= saved.cursor }
+        if let pending,saved.messages.contains(where:{ContactChat.usesPendingID($0,pending.wire)}) {
+            clearAcceptedDraft(pending)
+        }
     }
 
     private func refresh(_ id: UUID) async -> Bool {
@@ -417,14 +526,9 @@ struct ContactChatPanel: View {
             if !page.messages.isEmpty {
                 let saved = try await ContactChat.HistoryDisk.shared.append(page, after: from, in: client.scope)
                 guard !Task.isCancelled, phase == .active, viewID == id, cursor == from else { return false }
-                if let last = messages.last?.seq, !visibleRows.contains(last), !visibleRows.isEmpty {
-                    // Keep the rows being read mounted when new messages arrive above the live edge.
-                    shownCount += saved.messages.count - messages.count
-                }
-                messages = saved.messages
-                cursor = saved.cursor
+                acceptHistory(saved)
             }
-            if pending==nil {error=""}
+            reconnecting=false
             return page.more
         } catch {
             if !Task.isCancelled && viewID==id {handle(error)}
@@ -440,36 +544,51 @@ struct ContactChatPanel: View {
     }
 
     private func receipts(_ id:UUID) async {
-        guard !Task.isCancelled, viewID==id, chattingUnobscured, readOperation==nil else {return}
-        let seen=Array(pendingSeen.sorted().prefix(32))
-        let own=messages.reversed().filter {$0.sender==selfID && !readByPeer.contains($0.seq)}
-        let watch=Array((own.filter {visibleRows.contains($0.seq)}+own.filter {!visibleRows.contains($0.seq)}).prefix(32).map(\.seq))
-        guard !seen.isEmpty || !watch.isEmpty else {return}
-        let now=ContinuousClock().now
-        if let lastReadRequest, lastReadRequest.duration(to:now) < .milliseconds(1_400) {return}
-        lastReadRequest=now
+        guard !Task.isCancelled,viewID==id,chattingUnobscured,readOperation==nil else {return}
         let run=UUID();readOperation=run
-        defer { if readOperation==run {readOperation=nil} }
-        do {
-            let result=try await client.readReceipts(seen:seen,watch:watch)
-            guard !Task.isCancelled,phase == .active,viewID==id else {return}
-            let retained=Set(messages.map(\.seq))
-            pendingSeen.subtract(seen);recordedSeen.formUnion(seen.filter(retained.contains))
-            readByPeer.formUnion(result.intersection(retained))
-        } catch {
-            // A receipt failure must never block encrypted message delivery.
-        }
+        defer {if readOperation==run {readOperation=nil}}
+        repeat {
+            let now=ContinuousClock().now
+            if let lastReadRequest {
+                let delay=now.duration(to:lastReadRequest.advanced(by:.milliseconds(1_400)))
+                if delay > .zero {
+                    do {try await Task.sleep(for:delay)} catch {return}
+                }
+            }
+            guard !Task.isCancelled,viewID==id,chattingUnobscured,readOperation==run else {return}
+            queueVisible()
+            let seen=Array(pendingSeen.sorted().prefix(32))
+            let own=messages.reversed().filter {$0.sender==selfID && !readByPeer.contains($0.seq)}
+            let watch=Array((own.filter {visibleRows.contains($0.seq)}+own.filter {!visibleRows.contains($0.seq)}).prefix(32).map(\.seq))
+            guard !seen.isEmpty || !watch.isEmpty else {return}
+            lastReadRequest=ContinuousClock().now
+            do {
+                let result=try await client.readReceipts(seen:seen,watch:watch)
+                guard !Task.isCancelled,phase == .active,viewID==id else {return}
+                let retained=Set(messages.map(\.seq))
+                pendingSeen.subtract(seen);recordedSeen.formUnion(seen.filter(retained.contains))
+                readByPeer.formUnion(result.intersection(retained))
+                try? await ContactChat.HistoryDisk.shared.saveReceipts(peerRead:result,localSeen:Set(seen),in:client.scope)
+            } catch {
+                // A receipt failure must never block encrypted message delivery.
+                return
+            }
+        } while !pendingSeen.isEmpty
     }
 
-    private func handle(_ issue: Error) {
-        let rejected = (issue as? ContactChat.Failure)?.invalidatesScope == true
-        let wire = issue as? SyncPilotWire.Problem
-        if rejected || wire.map({ [401,403].contains($0.status) || ["space_changed","pair_required","login_required"].contains($0.code) }) == true {
+    private func handle(_ issue:Error,sending:Bool=false) {
+        let contact=issue as? ContactChat.Failure
+        if case let .rejected(status,code)?=contact,contact?.invalidatesScope==true {
             viewID=nil
             clearSession()
-            invalidated()
+            invalidated(status,code)
+        } else if sending,contact?.terminalSend==true {
+            pending=nil
+            error=issue.localizedDescription
+        } else if sending {
+            error=(contact == nil ? nil : contact?.errorDescription) ?? "还没收到发送确认，可以重试。"
         } else {
-            error=pending == nil ? "连接不稳定，稍后重试。" : "还没收到发送确认，可以重试。"
+            reconnecting=true
         }
     }
 }

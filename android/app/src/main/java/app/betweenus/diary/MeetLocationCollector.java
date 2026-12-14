@@ -217,7 +217,7 @@ final class MeetLocationCollector {
         MeetLocationFix fix = MeetLocationFix.validate(location.getLatitude(), location.getLongitude(),
                 location.getAccuracy(), location.getTime(), captured, current.startNanos,
                 now, !current.preferPrecise || current.activePermissionLevel < 2);
-        if (fix == null) return;
+        if (fix == null || !ContactLocationWire.timelyFix(fix.capturedAtEpochMillis,System.currentTimeMillis())) return;
         current.lastFixNanos = captured;
         current.lastSentNanos = now;
         delegate.onFix(current.id, fix);

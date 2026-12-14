@@ -52,7 +52,12 @@ final class ContactLocationWire {
     }
     static boolean validFix(double lat,double lon,double accuracy,long measured){
         return Double.isFinite(lat)&&Double.isFinite(lon)&&Double.isFinite(accuracy)&&lat>=-90&&lat<=90
-                &&lon>=-180&&lon<=180&&accuracy>=0&&accuracy<100_000&&measured>0;
+                &&lon>=-180&&lon<=180&&accuracy>=0&&accuracy<100_000&&measured>0&&measured<=4_102_444_800_000L;
+    }
+    static boolean timelyFix(long measured,long now){
+        if(measured<=0||now<=0||measured>4_102_444_800_000L||now>4_102_444_830_000L)return false;
+        long age=now-measured;
+        return age>=-5_000&&age<=30_000;
     }
     private static String uuid(String x)throws IOException {
         try{ if(UUID.fromString(x).toString().equals(x))return x; }catch(IllegalArgumentException ignored){}

@@ -23,7 +23,11 @@ public final class ChatLocationTest {
             tag+"0,0\nplace\nextra",tag+"0,0\n",tag+"0,0\n\t",tag+"0,0\nRTL\u202E",
             tag+"0,0\nline\u2028fade",tag+"0,0\n"+"x".repeat(121),tag+"0,0\n"+"漢".repeat(41),
             tag+"0,0\n\uD800",tag+"0,0\nname\rnoise",tag+"0,0\r\nname"})check(ChatLocation.parse(body)==null);
-        check("31.2304,121.4737".equals(ChatLocation.manual(" 31.2304， 121.4737 ").coordinates));
+        check("31.230400,121.473700".equals(ChatLocation.manual(" 31.2304， 121.4737 ").coordinates));
+        check("31.230412,121.473700".equals(ChatLocation.manual("31.2304123456789 121.4737").coordinates));
+        check("外滩".equals(ChatLocation.manual("31.2304123456789，121.4737"," 外滩 ").label));
+        check(ChatLocation.manual("90.000000001,0")==null);
+        check(ChatLocation.manual("0x1p0,2")==null);
         check(ChatLocation.manual("geo:31.2304,121.4737")==null);
         check(ChatLocation.manual("31.2304,121.4737,5")==null);
         check(ChatLocation.manual("31.2304,181")==null);

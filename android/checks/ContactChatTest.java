@@ -43,7 +43,14 @@ public class ContactChatTest {
         });
         expect("empty", () -> client.prepare(" \n "));
         expect("too_long", () -> client.prepare(String.join("",java.util.Collections.nCopies(2000,"京"))));
+        check(ContactChat.wireBytes("字".repeat(1328))<4000);
+        check(ContactChat.wireBytes(ContactChat.quoted("字".repeat(1328),"包含引用会变得更长"))>4000);
+        check(new ContactChat.Problem(409,"chat_full").definitiveSendFailure());
+        check(!new ContactChat.Problem(429,"rate_limited").definitiveSendFailure());
+        check(!new ContactChat.Problem(502,"bad_response").definitiveSendFailure());
         ContactChat.Pending pending = client.prepare("到了");
+        check(ContactChat.isDelivery(pending,new ContactChat.Message(pending.id,6,pending.sender,"到了",1000)));
+        check(!ContactChat.isDelivery(pending,new ContactChat.Message(pending.id,6,b,"到了",1000)));
         ContactChat.Pending decoded = ContactChat.Pending.fromJSON(pending.toJSON());
         check(client.send(pending).seq==6 && client.send(decoded).seq==6 && sends[0]==2);
         ContactChat.Page page=client.poll(0);

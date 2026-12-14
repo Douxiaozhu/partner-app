@@ -32,7 +32,16 @@ enum ContactChat {
         }
         var invalidatesScope: Bool {
             guard case let .rejected(status, code) = self else { return false }
-            return status == 401 || status == 403 || ["space_changed", "pair_required", "login_required"].contains(code)
+            return [401, 404].contains(status) || ["space_changed", "pair_required", "login_required", "consent_required"].contains(code)
+        }
+
+        var terminalSend: Bool {
+            switch self {
+            case .empty, .tooLong, .badScope: return true
+            case .rejected(_, let code):
+                return ["chat_full", "bad_message", "bad_request", "invalid_cipher", "id_conflict"].contains(code)
+            default: return false
+            }
         }
     }
 
@@ -59,6 +68,9 @@ enum ContactChat {
     /// gets a separate encrypted file; the cache key has a distinct HKDF domain from wire chat.
     struct History: Codable, Sendable {
         var messages: [Message] = []
+        // Optional fields keep existing encrypted v1 cache files readable.
+        var peerRead: Set<Int64>?
+        var localSeen: Set<Int64>?
         var cursor: Int64 { messages.last?.seq ?? 0 }
     }
 
@@ -110,9 +122,40 @@ enum ContactChat {
         func append(_ page: Page, after cursor: Int64, in scope: Scope) throws -> History {
             var saved = read(scope)
             if saved.cursor >= page.cursor { return saved }
-            guard saved.cursor == cursor, page.messages.last?.seq == page.cursor,
-                  saved.messages.count + page.messages.count <= 10_000 else { throw Failure.badResponse }
-            saved.messages.append(contentsOf: page.messages)
+            guard saved.cursor >= cursor, page.messages.last?.seq == page.cursor else { throw Failure.badResponse }
+            var previous=cursor
+            for message in page.messages {
+                guard message.seq > previous, ContactChat.positive(message.seq), ContactChat.positive(message.sent),
+                      ContactChat.validID(message.id), message.sender==scope.actor || message.sender==scope.peer else {
+                    throw Failure.badResponse
+                }
+                previous=message.seq
+            }
+            saved.messages.append(contentsOf: page.messages.filter { $0.seq > saved.cursor })
+            if saved.messages.count > 10_000 { saved.messages.removeFirst(saved.messages.count - 10_000) }
+            filterReceipts(&saved,in:scope)
+            try write(saved,in:scope)
+            return saved
+        }
+
+        private func filterReceipts(_ saved: inout History, in scope: Scope) {
+            let mine=Set(saved.messages.filter { $0.sender==scope.actor }.map(\.seq))
+            let theirs=Set(saved.messages.filter { $0.sender==scope.peer }.map(\.seq))
+            saved.peerRead?.formIntersection(mine)
+            saved.localSeen?.formIntersection(theirs)
+        }
+
+        func saveReceipts(peerRead: Set<Int64>, localSeen: Set<Int64>, in scope: Scope) throws {
+            var saved=read(scope)
+            let updatedRead=(saved.peerRead ?? []).union(peerRead)
+            let updatedSeen=(saved.localSeen ?? []).union(localSeen)
+            guard saved.peerRead != updatedRead || saved.localSeen != updatedSeen else {return}
+            saved.peerRead=updatedRead;saved.localSeen=updatedSeen
+            filterReceipts(&saved,in:scope)
+            if saved.cursor>0 {try write(saved,in:scope)}
+        }
+
+        private func write(_ saved: History, in scope: Scope) throws {
             let url = try file(scope)
             var folder = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -124,7 +167,6 @@ enum ContactChat {
                 throw Failure.invalidCipher
             }
             try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-            return saved
         }
 
         func remove(_ scope: Scope) {
@@ -202,6 +244,11 @@ enum ContactChat {
             return Self(latitude: lat, longitude: lon, label: label)
         }
 
+        func clipboardText(fallback: String) -> String {
+            let value=String(format:"%.6f, %.6f",locale:Locale(identifier:"en_US_POSIX"),latitude,longitude)
+            return (label.isEmpty ? fallback : label) + "\n" + value
+        }
+
         static func summary(_ text: String) -> String? {
             guard let location = parse(text) else { return nil }
             return location.label.isEmpty ? "位置" : location.label
@@ -213,6 +260,17 @@ enum ContactChat {
         let date = Date(timeIntervalSince1970: Double(current) / 1_000)
         let prior = Date(timeIntervalSince1970: Double(previous) / 1_000)
         return current - previous >= 5 * 60 * 1_000 || !calendar.isDate(date, inSameDayAs: prior)
+    }
+
+    static let messageByteLimit = 4_000
+    static func encodedMessage(_ text: String) throws -> Data {
+        let encoder=JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        return try encoder.encode(Text(text:text))
+    }
+    static func messageBytes(_ text: String) -> Int { (try? encodedMessage(text).count) ?? Int.max }
+    static func usesPendingID(_ message: Message, _ pending: Pending) -> Bool {
+        message.id == pending.id && message.sender == pending.sender
     }
 
     struct Pending: Codable, Sendable, Equatable {
@@ -251,7 +309,8 @@ enum ContactChat {
         func prepare(_ text: String) throws -> Pending {
             let id = UUID().uuidString.lowercased()
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.empty }
-            let clear = try JSONEncoder().encode(Text(text: text))
+            let clear = try ContactChat.encodedMessage(text)
+            guard clear.count <= messageByteLimit else { throw Failure.tooLong }
             let cipher = try ContactChat.seal(.chat, key: scope.key, aad: scope.aad(scope.actor, id), clear: clear)
             return Pending(space: scope.space, sender: scope.actor, id: id, cipher: cipher)
         }

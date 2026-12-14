@@ -47,8 +47,10 @@ private enum PrivateDateFootprints {
     private var file: URL?
     private var sensor: CLLocationManager?
     private var timer: Task<Void,Never>?
+    private var requestTimeout:Task<Void,Never>?
     private var observer: NSObjectProtocol?
-    private var pending = false
+    @Published private(set) var pending = false
+    private var pendingManual = false
     private var window: ContinuousClock.Instant?
     private var dateID: UUID?
     private var previousAccuracy: CLAccuracyAuthorization?
@@ -85,10 +87,12 @@ private enum PrivateDateFootprints {
     func stop() {
         running = false
         pending = false
+        pendingManual=false
         window = nil
         sampler.stop()
         timer?.cancel()
         timer = nil
+        requestTimeout?.cancel();requestTimeout=nil
         sensor?.stopUpdatingLocation()
         sensor?.delegate = nil
         sensor = nil
@@ -101,7 +105,11 @@ private enum PrivateDateFootprints {
         do { try PrivateDateFootprints.clear(file); points = []; issue = "" }
         catch { issue = "无法删除本机采样，请稍后重试。" }
     }
-    private var tick: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1_000) }
+    private let origin=ContinuousClock.now
+    private var tick:Int64 {
+        let elapsed=origin.duration(to:ContinuousClock.now).components
+        return elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
+    }
     private var wall: Int64 { Int64(Date().timeIntervalSince1970 * 1_000) }
     private func evaluate(_ manager: CLLocationManager) {
         guard running, sensor === manager else { return }
@@ -112,19 +120,25 @@ private enum PrivateDateFootprints {
                 issue = "定位精度已变化，采样已停止。"
             } else if timer == nil {
                 previousAccuracy = manager.accuracyAuthorization
-                timer = Task { [weak self, weak manager] in
+                timer = Task { [weak self,weak manager] in
+                    var earliest:Int64=0
                     while !Task.isCancelled {
-                        do { try await Task.sleep(for: .seconds(300)) } catch { return }
-                        guard let manager, let self, self.running, self.sensor === manager else { return }
-                        if let due = self.sampler.nextMonotonicMs, due > self.tick {
-                            do { try await Task.sleep(for: .milliseconds(due - self.tick)) } catch { return }
+                        guard let manager,let self,self.running,self.sensor===manager,let due=self.sampler.nextMonotonicMs else {return}
+                        let delay=max(due,earliest)-self.tick
+                        if delay>0 {
+                            do {try await Task.sleep(for:.milliseconds(delay))} catch {return}
+                            continue
                         }
-                        guard self.running, self.sensor === manager, UIApplication.shared.applicationState == .active else { continue }
+                        if UIApplication.shared.applicationState != .active {
+                            do {try await Task.sleep(for:.milliseconds(200))} catch {return}
+                            continue
+                        }
                         self.evaluate(manager)
-                        if !self.running { return }
-                        self.pending = true
-                        self.window = ContinuousClock.now.advanced(by: .seconds(30))
-                        manager.requestLocation()
+                        guard self.running else {return}
+                        if self.requestSample(manager,manual:false) {earliest=self.tick+DateFootprintSampler.intervalMs}
+                        else {
+                            do {try await Task.sleep(for:.milliseconds(250))} catch {return}
+                        }
                     }
                 }
             }
@@ -134,10 +148,33 @@ private enum PrivateDateFootprints {
             issue = "未获得使用 App 时的位置权限。"
         }
     }
+    @discardableResult private func requestSample(_ manager:CLLocationManager,manual:Bool) -> Bool {
+        guard running,sensor===manager,UIApplication.shared.applicationState == .active,
+              manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else {return false}
+        if pending,let window,ContinuousClock.now<=window {return false}
+        pending=true;pendingManual=manual
+        let closes=ContinuousClock.now.advanced(by:.seconds(30))
+        window=closes
+        requestTimeout?.cancel()
+        requestTimeout=Task { [weak self] in
+            do {try await ContinuousClock().sleep(until:closes)} catch {return}
+            guard let self,self.window==closes else {return}
+            self.pending=false;self.pendingManual=false;self.window=nil
+            self.issue="本次没有有效位置，会等下一个采样时间。"
+        }
+        manager.requestLocation()
+        return true
+    }
+    func sampleNow() {
+        if let sensor {_ = requestSample(sensor,manual:true)}
+    }
+
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { evaluate(manager) }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        guard sensor === manager else { return }
+        guard sensor === manager,pending else { return }
+        requestTimeout?.cancel();requestTimeout=nil
         pending = false
+        pendingManual=false
         window = nil
         if (error as? CLError)?.code == .denied { stop(); issue = "定位权限已关闭。" }
         else { issue = "暂时没有有效位置，会等下一个采样时间。"}
@@ -147,7 +184,10 @@ private enum PrivateDateFootprints {
               UIApplication.shared.applicationState == .active, let file, let dateID else { return }
         evaluate(manager)
         guard running else { return }
+        let manual=pendingManual
+        requestTimeout?.cancel();requestTimeout=nil
         pending = false
+        pendingManual=false
         self.window = nil
         let now = Date()
         for value in locations.sorted(by: { $0.timestamp > $1.timestamp }) {
@@ -156,7 +196,7 @@ private enum PrivateDateFootprints {
                 startedAt:now.addingTimeInterval(-30),now:now,approximate:manager.accuracyAuthorization != .fullAccuracy) else { continue }
             let point = DateFootprintSampler.Point(lat:fix.latitude,lon:fix.longitude,accuracy:fix.horizontalAccuracy,measured:fix.capturedAtEpochMillis)
             guard point.measured > (points.last?.measured ?? 0),
-                  sampler.offer(point, dateID:dateID, monotonicMs:tick,wallMs:wall) else { continue }
+                  sampler.offer(point,dateID:dateID,monotonicMs:tick,wallMs:wall,manual:manual) else { continue }
             do {
                 let updated = points + [point]
                 try PrivateDateFootprints.write(updated, to: file)
@@ -173,7 +213,6 @@ private enum PrivateDateFootprints {
 struct DateFootprintPanel: View {
     let dateID: UUID
     @Environment(DiaryStore.self) private var store
-    @EnvironmentObject private var account: PartnerAccount
     @Environment(\.scenePhase) private var phase
     @StateObject private var session = PrivateFootprintSession()
     @State private var confirmStart = false
@@ -182,13 +221,14 @@ struct DateFootprintPanel: View {
     @State private var picked: DateFootprintSampler.Point?
     @State private var label = ""
     @State private var info = ""
-    private var belongsTo: String { account.session?.username ?? "offline" }
+    private var belongsTo: String { store.mirrorScope?.account ?? "offline" }
 
     var body: some View {
         Form {
             Section {
                 if session.running {
                     Label("正在前台采样", systemImage:"record.circle").foregroundStyle(.red)
+                    Button(L("立即记一个点")) { session.sampleNow() }.disabled(session.pending)
                     Button("停止采样", role:.destructive) { session.stop() }
                 } else {
                     Button("开始采样") { confirmStart = true }
@@ -259,10 +299,12 @@ struct DateFootprintPanel: View {
             let place = Place(name:label.clean,latitude:point.lat,longitude:point.lon)
             try store.edit { book in
                 guard let index=book.dates.firstIndex(where:{$0.id==dateID}) else {throw CocoaError(.fileNoSuchFile)}
-                book.places.append(place)
-                book.dates[index].place=place.id
+                let resolved:UUID
+                if let existing=book.places.first(where:{$0.matchKey==place.matchKey}) {resolved=existing.id}
+                else {book.places.append(place);resolved=place.id}
+                book.dates[index].place=resolved
                 // Previously fulfilled wishlist links depend on the old date place.
-                for i in book.wishes.indices where book.wishes[i].dateLink==dateID && book.wishes[i].place != place.id {
+                for i in book.wishes.indices where book.wishes[i].dateLink==dateID && book.wishes[i].place != resolved {
                     book.wishes[i].dateLink=nil
                 }
             }

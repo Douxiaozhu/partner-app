@@ -69,11 +69,11 @@ struct ContactFeatureView: View {
             if let scope = try? ContactChat.Scope(space: context.scope.space, actor: context.scope.actor,
                                                    peer: context.scope.peer, circle: context.circle) {
                 ContactChatPanel(client: .init(scope: scope, request: { path, data in
-                    (200, try await SyncPilotWire.contact(path, body: data, token: context.token))
-                }), selfID: context.scope.actor, invalidated: {
-                    guard account.session?.token == context.token else { return }
-                    if let username = account.session?.username { forgetCachedScope(username) }
-                    issue = "登录或绑定已变化，请重新确认。"
+                    do { return (200, try await SyncPilotWire.contact(path, body: data, token: context.token)) }
+                    catch let problem as SyncPilotWire.Problem { throw ContactChat.Failure.rejected(problem.status, problem.code) }
+                }), selfID: context.scope.actor, invalidated: { status, code in
+                    guard let saved=account.session, saved.token==context.token else {return}
+                    invalidate(saved,status:status,code:code)
                 }).id([context.scope.space, context.scope.actor, context.scope.peer].joined(separator: ":"))
             }
         } else {
@@ -95,7 +95,7 @@ struct ContactFeatureView: View {
            (try? ContactChat.Scope(space: cached.scope.space, actor: cached.scope.actor,
                                    peer: cached.scope.peer, circle: circle)) != nil {
             ready = Ready(token: saved.token, scope: cached.scope, circle: circle)
-        } else { ready = nil }
+        } else if ready?.token != saved.token { ready = nil }
         let run = UUID()
         runID = run
         loading = true
@@ -105,14 +105,14 @@ struct ContactFeatureView: View {
             let reply = try await SyncPilotWire.shared(.me, token: saved.token)
             guard runID == run, account.session?.token == saved.token, phase == .active else { return }
             guard reply.bound == true, let space = reply.space, SharedCipher.isID(space) else {
-                forgetCachedScope(saved.username)
+                forgetCachedScope(saved.username, discardHistory:true)
                 issue = "绑定另一半后才能使用。"; return
             }
             guard let circle = try SharedKeychain.get("circle:" + saved.username + ":" + space) else {
                 forgetCachedScope(saved.username)
                 issue = "这台手机需要先恢复手帐同步密钥。"; return
             }
-            if let ready, ready.scope.space != space { forgetCachedScope(saved.username) }
+            if let ready, ready.scope.space != space { forgetCachedScope(saved.username, discardHistory:true) }
             let json = try JSONEncoder().encode(["space": space])
             let raw = try await SyncPilotWire.contact("/v6/contact/status",body:json,token:saved.token)
             let scope = try JSONDecoder().decode(ContactLocationWire.Scope.self, from: raw)
@@ -127,21 +127,30 @@ struct ContactFeatureView: View {
         } catch {
             guard !Task.isCancelled, runID == run else { return }
             if let problem = error as? SyncPilotWire.Problem {
-                if [401,403].contains(problem.status) || ["space_changed","pair_required","login_required"].contains(problem.code) {
-                    forgetCachedScope(saved.username)
-                }
-                if problem.status == 404 { issue = "这项功能暂未开放。" }
-                else if [401,403].contains(problem.status) || problem.code == "space_changed" {
-                    issue = "登录或绑定已变化，请重新确认。"
+                if [401,404].contains(problem.status) || ["space_changed","pair_required","login_required","consent_required"].contains(problem.code) {
+                    invalidate(saved,status:problem.status,code:problem.code)
                 } else { issue = "暂时无法连接，稍后重试。" }
             } else { issue = "暂时无法连接，稍后重试。" }
         }
     }
 
-    private func forgetCachedScope(_ username: String) {
-        guard mode == .chat else { return }
+    private func invalidate(_ saved: PartnerAccount.Session, status: Int, code: String) {
+        guard account.session==saved else {return}
+        forgetCachedScope(saved.username,discardHistory:["space_changed","pair_required"].contains(code))
+        runID=nil;loading=false
+        if status==401 && code=="login_required",
+           let raw=try? SharedKeychain.get("session"),
+           (try? JSONDecoder().decode(PartnerAccount.Session.self,from:Data(raw.utf8)))==saved {
+            try? SharedKeychain.put("session",nil)
+            try? account.readStoredSession()
+        }
+        issue=status==404 ? "这项功能暂未开放。" : "登录或绑定已变化，请重新确认。"
+    }
+
+    private func forgetCachedScope(_ username: String, discardHistory: Bool=false) {
+        if mode != .chat {ready=nil;return}
         try? SharedKeychain.put(cacheSlot(username), nil)
-        if let ready, let scope = try? ContactChat.Scope(space: ready.scope.space, actor: ready.scope.actor,
+        if discardHistory, let ready, let scope = try? ContactChat.Scope(space: ready.scope.space, actor: ready.scope.actor,
                                                          peer: ready.scope.peer, circle: ready.circle) {
             Task { await ContactChat.HistoryDisk.shared.remove(scope) }
         }

@@ -80,7 +80,9 @@ final class MeetLocationCollector: NSObject, @preconcurrency CLLocationManagerDe
     }
 
     private func finish(_ reason: EndReason) {
-        guard let ending = session else { return }
+        let ending=session, callback=onEnd
+        onFix=nil;onEnd=nil
+        guard let ending else {return}
         session = nil
         timeout?.cancel()
         timeout = nil
@@ -90,7 +92,7 @@ final class MeetLocationCollector: NSObject, @preconcurrency CLLocationManagerDe
         activePrecision = nil
         lastDeliveredAt = nil
         lastDeliveryTick = nil
-        onEnd?(ending.id, reason)
+        callback?(ending.id,reason)
     }
 
     private func refreshAuthorization(_ sensor: CLLocationManager) {
@@ -121,7 +123,7 @@ final class MeetLocationCollector: NSObject, @preconcurrency CLLocationManagerDe
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard manager === self.manager, session != nil else { return }
-        if (error as? CLError)?.code == .locationUnknown { return } // Allow transient GPS acquisition failures.
+        if let code=(error as? CLError)?.code,[CLError.Code.locationUnknown,.network].contains(code) {return}
         finish((error as? CLError)?.code == .denied ? .permissionDenied : .unavailable)
     }
 

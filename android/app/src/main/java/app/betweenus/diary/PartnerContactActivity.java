@@ -53,14 +53,18 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /** Two bound members only. Temporary location and chat UI never write to the diary. */
-public final class PartnerContactActivity extends Activity {
+public final class PartnerContactActivity extends PrivatePartnerActivity {
     private static final int LOC_PERMISSION = 194;
     private static final String PATH = "/v6/contact/";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService requests = Executors.newFixedThreadPool(2);
+    private final java.util.concurrent.ThreadPoolExecutor geocoding=new java.util.concurrent.ThreadPoolExecutor(
+        1,1,0,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1),new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+    private java.util.concurrent.Future<?> geocoderJob;
+    private int placeSearchGeneration;
     private static final ExecutorService REVOKES = Executors.newSingleThreadExecutor();
     private volatile boolean visible;
-    private boolean entered, valid, busy, sending, uploading, chatMode;
+    private boolean valid, busy, sending, uploading, chatMode, pendingRefresh;
     private SharedSecureStore vault;
     private volatile Scope scope;
     private ContactChat.Client chat;
@@ -68,7 +72,11 @@ public final class PartnerContactActivity extends Activity {
     private static final Object HISTORY_IO = new Object();
     private ContactChat.Message replying;
     private int shown = 100;
-    private Button searchButton, latest, attachment;
+    private Button searchButton, latest, attachment, abandon;
+    private TextView byteHint;
+    private LinearLayout optimistic;
+    private View olderView, emptyView;
+    private final Map<String,String> confirmedPreviews=new java.util.LinkedHashMap<>();
     private TextView quoted;
     private LinearLayout quoteBar;
     private AlertDialog chatDialog;
@@ -78,6 +86,8 @@ public final class PartnerContactActivity extends Activity {
     private ContactLocationWire location;
     private ContactChat.Pending pending;
     private boolean pendingKeepsDraft;
+    private String pendingPreview,pendingDraftSnapshot;
+    private ContactChat.Message pendingReply;
     private long cursor, locationExpiry, peerUntil;
     private final List<ContactChat.Message> messages = new ArrayList<>();
     private final Map<Long,View> incomingViews=new HashMap<>();
@@ -178,10 +188,17 @@ public final class PartnerContactActivity extends Activity {
         return path.substring(PATH.length());
     }
 
-    @Override protected void onStart() {
-        super.onStart();
-        if(entered){finish();return;}
-        entered=true;visible=true;
+    @Override protected void onPrivateReady() {
+        visible=true;
+        if(valid&&scope!=null){
+            if(chatMode){
+                boolean follow=nearBottom();renderMessages(follow,follow?null:firstVisible());
+                pendingRefresh=busy;
+            }
+            if(!chatMode)expirePeer();
+            handler.removeCallbacks(heartbeat);handler.post(heartbeat);refresh();
+            return;
+        }
         requests.execute(()->{
             try {
                 JSONObject stored=savedSession(vault);
@@ -212,7 +229,7 @@ public final class PartnerContactActivity extends Activity {
                             state.setVisibility(View.GONE);handler.removeCallbacks(heartbeat);handler.post(heartbeat);
                         }});
                     }catch(Exception connection){
-                        if(cached!=null&&scopeLost(connection))eraseChat(cached,true);
+                        if(cached!=null&&pairGone(connection))eraseChat(cached,true);
                         runOnUiThread(()->{
                             if(!visible)return;
                             if(scopeLost(connection))invalidate(connection);
@@ -243,7 +260,7 @@ public final class PartnerContactActivity extends Activity {
 
     private String tr(String text){return LocalCopy.text(lang,text);}
     private static boolean samePair(Scope a,Scope b) {
-        return a.space.equals(b.space)&&a.actor.equals(b.actor)&&a.peer.equals(b.peer)&&a.name.equals(b.name);
+        return a.space.equals(b.space)&&a.actor.equals(b.actor)&&a.peer.equals(b.peer)&&a.name.equals(b.name)&&a.token.equals(b.token)&&a.circle.equals(b.circle);
     }
     private Scope serverScope(String name,String token)throws Exception {
         JSONObject me=SyncPilot.sharedCall("me",null,token);
@@ -284,7 +301,8 @@ public final class PartnerContactActivity extends Activity {
         runOnUiThread(()->{
             if(!visible)return;
             if(scope!=null&&!samePair(scope,loaded)){
-                pending=null;pendingKeepsDraft=false;sending=false;replying=null;
+                clearPending();confirmedPreviews.clear();replying=null;
+                list.removeAllViews();rowViews.clear();incomingViews.clear();outgoingLabels.clear();optimistic=null;olderView=null;emptyView=null;
                 if(chatDialog!=null)chatDialog.dismiss();
                 draft.setEnabled(true);draft.setText("");updateQuote();
                 pendingSeen.clear();peerRead.clear();sentSeen.clear();shown=100;
@@ -308,8 +326,13 @@ public final class PartnerContactActivity extends Activity {
         }
     };
 
+    private void requestChatRefresh(){
+        if(!visible||!valid||busy){pendingRefresh=true;return;}
+        refresh();
+    }
     private void refresh(){
         if(busy||!visible||!valid)return;
+        pendingRefresh=false;
         final long after=cursor,began=SystemClock.elapsedRealtime();
         final Scope captured=scope;
         final ContactChat.Client chatClient=chat;
@@ -322,19 +345,23 @@ public final class PartnerContactActivity extends Activity {
                     final List<ContactChat.Message> saved;
                     if(page.messages.isEmpty())saved=null;
                     else synchronized(HISTORY_IO){saved=history.append(chatClient.scope,page,after);}
-                    runOnUiThread(()->{if(visible&&valid&&scope==captured){
+                    runOnUiThread(()->{if(!isDestroyed()&&valid&&scope==captured){
                         busy=false;
                         if(pending==null&&!sending)state.setVisibility(View.GONE);
                         if(saved!=null){
                             boolean follow=nearBottom();
                             Long anchor=follow?null:firstVisible();
                             if(!follow)shown=Math.min(10_000,shown+Math.max(0,saved.size()-messages.size()));
+                            for(ContactChat.Message row:page.messages){
+                                if(ContactChat.isDelivery(pending,row))completePending();
+                                if(captured.actor.equals(row.sender))confirmedPreviews.remove(row.id);
+                            }
                             messages.clear();messages.addAll(saved);
                             cursor=saved.isEmpty()?0:saved.get(saved.size()-1).seq;
-                            renderMessages(follow,anchor);
+                            if(visible)renderMessages(follow,anchor);
                         }
                         queueChatScan();
-                        if(page.more)handler.postDelayed(this::refresh,75);
+                        if(visible&&(pendingRefresh||page.more))handler.postDelayed(this::refresh,75);
                     }});
                 }else{
                     ContactLocationWire.Point response=loc.peer();
@@ -346,25 +373,29 @@ public final class PartnerContactActivity extends Activity {
                         JSONObject fix=new JSONObject(new String(clear,StandardCharsets.UTF_8));
                         double lat=fix.getDouble("lat"),lon=fix.getDouble("lon"),acc=fix.getDouble("accuracy");
                         long measured=fix.getLong("measured");
-                        if(fix.length()!=5||!ContactLocationWire.validFix(lat,lon,acc,measured))
+                        if(fix.length()!=5||!ContactLocationWire.validFix(lat,lon,acc,measured)||
+                            !ContactLocationWire.timelyFix(measured,System.currentTimeMillis()))
                             throw new IOException("invalid location payload");
                         incoming=new Point(lat,lon,acc,fix.getBoolean("approximate"));
                         until=began+response.remainingMs;
                     }
                     final Point point=incoming; final long limit=until;
-                    runOnUiThread(()->{if(visible&&valid&&scope==captured){
-                        busy=false;peerPoint=point;peerUntil=limit;expirePeer();
+                    runOnUiThread(()->{if(!isDestroyed()&&valid&&scope==captured){
+                        busy=false;if(visible){peerPoint=point;peerUntil=limit;expirePeer();}
                     }});
                 }
             }catch(Exception e){
                 runOnUiThread(()->{
-                    if(!visible||scope!=captured)return;
+                    if(isDestroyed()||scope!=captured)return;
                     busy=false;
-                    if(!chatMode){peerPoint=null;peerUntil=0;expirePeer();}
+                    if(!chatMode&&visible)expirePeer();
                     if(scopeLost(e)){
-                        if(chatMode)requests.execute(()->eraseChat(captured,true));
+                        if(chatMode&&pairGone(e))requests.execute(()->eraseChat(captured,true));
                         invalidate(e);
-                    }else if(chatMode)showStatus(tr("连接不稳定，仍可查看本机消息。"));else state.setText(problem(e));
+                    }else if(chatMode){
+                        if(pending==null&&confirmedPreviews.isEmpty())showStatus(tr("连接不稳定，仍可查看本机消息。"));
+                        if(visible&&pendingRefresh)handler.postDelayed(this::refresh,225);
+                    }else state.setText(tr(problem(e)));
                 });
             }
         });
@@ -441,6 +472,14 @@ public final class PartnerContactActivity extends Activity {
         send.setTextColor(Color.WHITE);send.setTextSize(18);
         LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(dp(48),dp(44));action.setMarginStart(dp(8));
         composer.addView(send,action);root.addView(composer,new LinearLayout.LayoutParams(-1,-2));
+        byteHint=textView("",12,chatMuted);root.addView(byteHint,new LinearLayout.LayoutParams(-1,-2));byteHint.setVisibility(View.GONE);
+        abandon=tool(tr("放弃发送"),tr("放弃发送"),()->{
+            if(sending||pending==null)return;
+            clearPending();updateSend();renderMessages(nearBottom(),null);
+            showStatus(tr("已取消本机重试，已到达对方的消息不会撤回。"));
+            requestChatRefresh();
+        });
+        root.addView(abandon,new LinearLayout.LayoutParams(-1,dp(44)));abandon.setVisibility(View.GONE);
         updateSend();
     }
     private boolean nearBottom(){return list==null||list.getHeight()-scroll.getHeight()-scroll.getScrollY()<=dp(68);}
@@ -469,14 +508,25 @@ public final class PartnerContactActivity extends Activity {
         if(quoteBar!=null){
             quoteBar.setVisibility(replying==null?View.GONE:View.VISIBLE);
             quoted.setText(replying==null?"":tr("引用消息")+" · "+excerpt(replying.text));
+            updateSend();
         }
     }
     private void updateSend(){
         if(send==null||draft==null)return;
-        boolean ready=valid&&!sending&&(pending!=null||!draft.getText().toString().trim().isEmpty());
+        String raw=draft.getText().toString();
+        int bytes=0;
+        try{if(!raw.isEmpty())bytes=ContactChat.wireBytes(ContactChat.quoted(raw,replying==null?null:excerpt(replying.text)));}
+        catch(Exception invalid){bytes=ContactChat.Kind.CHAT.maxPlain+1;}
+        if(byteHint!=null){
+            byteHint.setVisibility(bytes>=3600?View.VISIBLE:View.GONE);
+            byteHint.setText(bytes+" / 4000 "+tr("字节"));
+            byteHint.setTextColor(bytes>4000?0xffbc3d42:chatMuted);
+        }
+        boolean ready=valid&&!sending&&(pending!=null||!raw.trim().isEmpty()&&bytes<=ContactChat.Kind.CHAT.maxPlain);
         send.setEnabled(ready);send.setText(pending!=null?"↻":"↑");
         if(attachment!=null)attachment.setEnabled(canAttach(scope));
         send.setContentDescription(tr(pending!=null?"重试":"发送"));
+        if(abandon!=null)abandon.setVisibility(pending!=null&&!sending?View.VISIBLE:View.GONE);
         send.setBackground(surface(ready?chatAccent:0xff89938e,22));
     }
     private String stamp(long sent,boolean day){
@@ -484,25 +534,37 @@ public final class PartnerContactActivity extends Activity {
             .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(sent));
     }
     private void renderMessages(boolean follow,Long anchor){
-        list.removeAllViews();incomingViews.clear();outgoingLabels.clear();rowViews.clear();
         int start=Math.max(0,messages.size()-shown);
-        if(start>0){
-            Button more=tool(tr("查看更早的消息"),tr("查看更早的消息"),()->{
+        Set<Long> desired=new HashSet<>();
+        for(int index=start;index<messages.size();index++)desired.add(messages.get(index).seq);
+        java.util.Iterator<Map.Entry<Long,View>> iterator=rowViews.entrySet().iterator();
+        while(iterator.hasNext()){
+            Map.Entry<Long,View> item=iterator.next();
+            if(desired.contains(item.getKey()))continue;
+            list.removeView(item.getValue());incomingViews.remove(item.getKey());outgoingLabels.remove(item.getKey());iterator.remove();
+        }
+        if(start>0&&olderView==null){
+            olderView=tool(tr("查看更早的消息"),tr("查看更早的消息"),()->{
                 Long retain=firstVisible();shown=Math.min(10_000,shown+100);renderMessages(false,retain);
             });
-            list.addView(more,new LinearLayout.LayoutParams(-1,dp(44)));
+            list.addView(olderView,0,new LinearLayout.LayoutParams(-1,dp(44)));
+        }else if(start==0&&olderView!=null){list.removeView(olderView);olderView=null;}
+        if(messages.isEmpty()&&confirmedPreviews.isEmpty()&&pendingPreview==null&&emptyView==null){
+            TextView empty=textView(tr("还没有消息"),14,chatMuted);empty.setGravity(Gravity.CENTER);emptyView=empty;
+            list.addView(emptyView,new LinearLayout.LayoutParams(-1,dp(64)));
+        }else if(emptyView!=null&&(!messages.isEmpty()||!confirmedPreviews.isEmpty()||pendingPreview!=null)){
+            list.removeView(emptyView);emptyView=null;
         }
-        if(messages.isEmpty()){
-            TextView empty=textView(tr("还没有消息"),14,chatMuted);empty.setGravity(Gravity.CENTER);
-            list.addView(empty,new LinearLayout.LayoutParams(-1,dp(64)));
-        }
+        int position=olderView==null?0:1;
         for(int index=start;index<messages.size();index++){
             ContactChat.Message msg=messages.get(index);
             if(msg.sent<1||msg.sent>4_102_444_800_000L)continue;
+            if(rowViews.containsKey(msg.seq)){position++;continue;}
+            LinearLayout cell=column(this);
             Long earlier=index>0?messages.get(index-1).sent:null;
             if(ContactChat.startsTimeGroup(msg.sent,earlier,ZoneId.systemDefault())){
                 TextView day=textView(stamp(msg.sent,true),12,chatMuted);day.setGravity(Gravity.CENTER);
-                list.addView(day,new LinearLayout.LayoutParams(-1,dp(32)));
+                cell.addView(day,new LinearLayout.LayoutParams(-1,dp(32)));
             }
             boolean self=scope!=null&&scope.actor.equals(msg.sender);
             ContactChat.Quote parsed=ContactChat.splitQuote(msg.text);
@@ -540,9 +602,11 @@ public final class PartnerContactActivity extends Activity {
             bubble.setOnClickListener(w->hideKeyboard());
             bubble.setOnLongClickListener(w->{messageMenu(msg);return true;});
             row.addView(bubble,new LinearLayout.LayoutParams(-2,-2));
-            row.setPadding(0,dp(3),0,dp(4));list.addView(row,new LinearLayout.LayoutParams(-1,-2));
-            rowViews.put(msg.seq,row);
+            row.setPadding(0,dp(3),0,dp(4));cell.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            list.addView(cell,position++,new LinearLayout.LayoutParams(-1,-2));
+            rowViews.put(msg.seq,cell);
         }
+        renderOptimistic();
         searchButton.setEnabled(!messages.isEmpty());
         scroll.post(()->{
             if(!visible)return;
@@ -551,6 +615,24 @@ public final class PartnerContactActivity extends Activity {
             queueChatScan();updateLatest();
         });
     }
+    private void renderOptimistic(){
+        // Regular rows retain their Views; only the tiny unmatched local tail is redrawn.
+        if(optimistic==null){optimistic=column(this);list.addView(optimistic,new LinearLayout.LayoutParams(-1,-2));}
+        optimistic.removeAllViews();
+        for(String value:confirmedPreviews.values())preview(value,tr("已发送"));
+        if(pendingPreview!=null)preview(pendingPreview,tr(sending?"正在发送…":"未确认"));
+    }
+    private void preview(String body,String delivery){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.END);
+        LinearLayout bubble=column(this);bubble.setBackground(surface(chatMine,13));
+        bubble.setPadding(dp(11),dp(7),dp(11),dp(6));
+        ChatLocation place=ChatLocation.parse(ContactChat.splitQuote(body).body);
+        TextView content=textView(place==null?ContactChat.splitQuote(body).body:place.label.isEmpty()?tr("地点"):place.label,16,chatInk);
+        content.setMaxWidth(Math.min(dp(480),Math.round(getResources().getDisplayMetrics().widthPixels*.72f)));
+        bubble.addView(content);TextView status=textView(delivery,11,chatMuted);status.setGravity(Gravity.END);bubble.addView(status);
+        row.addView(bubble,new LinearLayout.LayoutParams(-2,-2));row.setPadding(0,dp(3),0,dp(4));
+        optimistic.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
     private void updateReceipt(TextView view,ContactChat.Message msg,boolean own){
         boolean read=peerRead.contains(msg.seq);
         view.setText(stamp(msg.sent,false)+(own?(read?"  ✓✓":"  ✓"):""));
@@ -558,10 +640,11 @@ public final class PartnerContactActivity extends Activity {
         if(own&&read)view.setTextColor(chatAccent);
     }
     private void secureAlert(AlertDialog dialog) {
+        cancelPlaceSearch();
         if(chatDialog!=null)chatDialog.dismiss();
         chatDialog=dialog;
         dialog.setOnDismissListener(it->{
-            if(chatDialog==dialog)chatDialog=null;
+            if(chatDialog==dialog){chatDialog=null;cancelPlaceSearch();}
             handler.post(this::queueChatScan);
         });
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -613,7 +696,7 @@ public final class PartnerContactActivity extends Activity {
                     TextView result=textView(excerpt(body)+" · "+stamp(msg.sent,true),15,chatInk);
                     result.setPadding(dp(8),dp(12),dp(8),dp(12));result.setFocusable(true);
                     result.setOnClickListener(child->{
-                        int index=messages.indexOf(msg);if(index<0)return;
+                        int index=0;while(index<messages.size()&&messages.get(index).seq!=msg.seq)index++;if(index>=messages.size())return;
                         shown=Math.max(shown,messages.size()-index);
                         box.dismiss();renderMessages(false,msg.seq);
                     });
@@ -635,7 +718,7 @@ public final class PartnerContactActivity extends Activity {
         handler.postDelayed(scanVisible,450);
     }
     private void scanChatRows(){
-        if(!visible||!valid||!hasWindowFocus()||scope==null||chat==null||!scroll.isShown())return;
+        if(!visible||!valid||!hasWindowFocus()||chatDialog!=null||scope==null||chat==null||!scroll.isShown())return;
         android.graphics.Rect area=new android.graphics.Rect(), visiblePart=new android.graphics.Rect();
         if(!scroll.getGlobalVisibleRect(area))return;
         for(Map.Entry<Long,View> row:incomingViews.entrySet()){
@@ -720,31 +803,45 @@ public final class PartnerContactActivity extends Activity {
             if(!canAttach(captured)||chatDialog!=dialog)return;
             String query=input.getText().toString().trim();
             if(query.isEmpty()){input.setError(tr("请输入关键词"));return;}
-            if(!Geocoder.isPresent()){detail.setText(tr("此设备没有系统地址搜索服务。"));return;}
-            go.setEnabled(false);
-            detail.setText(tr("正在搜索地点…"));
-            Geocoder decoder=new Geocoder(this,Locale.getDefault());
-            // Async OS API on current Android; older devices use the existing off-main-thread approach.
-            if(Build.VERSION.SDK_INT>=33){
-                try{
-                    decoder.getFromLocationName(query,8,new Geocoder.GeocodeListener(){
-                        @Override public void onGeocode(List<Address> found){
-                            runOnUiThread(()->finishChatPlaceSearch(dialog,captured,detail,go,found));
-                        }
-                        @Override public void onError(String error){
-                            runOnUiThread(()->finishChatPlaceSearch(dialog,captured,detail,go,null));
-                        }
-                    });
-                }catch(RuntimeException unavailable){finishChatPlaceSearch(dialog,captured,detail,go,null);}
-            }else{
-                requests.execute(()->{
-                    List<Address> results;
-                    try{results=decoder.getFromLocationName(query,8);}catch(Exception unavailable){results=null;}
-                    List<Address> answers=results;
-                    runOnUiThread(()->finishChatPlaceSearch(dialog,captured,detail,go,answers));
-                });
-            }
+            if(!Geocoder.isPresent()){detail.setText(tr("系统地址服务不可用，请点击「输入坐标」。"));return;}
+            startPlaceSearch(dialog,captured,detail,go,query);
         });
+    }
+    private void cancelPlaceSearch(){
+        placeSearchGeneration++;
+        if(geocoderJob!=null){geocoderJob.cancel(true);geocoderJob=null;}
+        geocoding.purge();
+    }
+    private void startPlaceSearch(AlertDialog original,Scope captured,TextView detail,Button go,String query){
+        cancelPlaceSearch();int generation=placeSearchGeneration;
+        go.setEnabled(false);detail.setText(tr("正在搜索地点…"));
+        handler.postDelayed(()->finishPlaceRequest(generation,original,captured,detail,go,null),8000);
+        Geocoder decoder=new Geocoder(getApplicationContext(),LocalCopy.locale(lang));
+        if(Build.VERSION.SDK_INT>=33){
+            try{
+                decoder.getFromLocationName(query,8,new Geocoder.GeocodeListener(){
+                    @Override public void onGeocode(List<Address> found){
+                        runOnUiThread(()->finishPlaceRequest(generation,original,captured,detail,go,found));
+                    }
+                    @Override public void onError(String error){
+                        runOnUiThread(()->finishPlaceRequest(generation,original,captured,detail,go,null));
+                    }
+                });
+            }catch(RuntimeException unavailable){finishPlaceRequest(generation,original,captured,detail,go,null);}
+        }else{
+            try{geocoderJob=geocoding.submit(()->{
+                List<Address> found;
+                try{found=decoder.getFromLocationName(query,8);}catch(Exception unavailable){found=null;}
+                List<Address> answers=found;
+                runOnUiThread(()->finishPlaceRequest(generation,original,captured,detail,go,answers));
+            });}catch(java.util.concurrent.RejectedExecutionException saturated){finishPlaceRequest(generation,original,captured,detail,go,null);}
+        }
+    }
+    private void finishPlaceRequest(int generation,AlertDialog original,Scope captured,TextView detail,Button go,List<Address> found){
+        if(generation!=placeSearchGeneration||!canAttach(captured)||chatDialog!=original||!original.isShowing())return;
+        cancelPlaceSearch();go.setEnabled(true);
+        if(found==null){detail.setText(tr("系统地址服务不可用，请点击「输入坐标」。"));return;}
+        finishChatPlaceSearch(original,captured,detail,go,found);
     }
     private void showChatCoordinates(Scope captured){
         if(!canAttach(captured))return;
@@ -752,19 +849,23 @@ public final class PartnerContactActivity extends Activity {
         coordinates.setSingleLine(true);
         coordinates.setHint("31.2304,121.4737");
         coordinates.setInputType(InputType.TYPE_CLASS_TEXT);
-        coordinates.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});
+        coordinates.setFilters(new InputFilter[]{new InputFilter.LengthFilter(96)});
         coordinates.setSaveEnabled(false);
         coordinates.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         LinearLayout fields=column(this);fields.setPadding(dp(18),dp(6),dp(18),dp(5));
         fields.addView(textView(tr("按纬度、经度填写，用逗号分隔。"),14,chatMuted));
         fields.addView(coordinates,new LinearLayout.LayoutParams(-1,-2));
+        EditText label=new EditText(this);label.setSingleLine(true);label.setHint(tr("地点名称（选填）"));
+        label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        label.setSaveEnabled(false);label.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        fields.addView(label,new LinearLayout.LayoutParams(-1,-2));
         AlertDialog entry=new AlertDialog.Builder(this).setTitle(tr("输入坐标")).setView(fields)
             .setNegativeButton(tr("返回"),(dialog,which)->showChatPlaceSearch(captured))
             .setPositiveButton(tr("继续"),null).create();
         secureAlert(entry);
         entry.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
             if(!canAttach(captured)||chatDialog!=entry)return;
-            ChatLocation point=ChatLocation.manual(coordinates.getText().toString());
+            ChatLocation point=ChatLocation.manual(coordinates.getText().toString(),label.getText().toString());
             if(point==null){coordinates.setError(tr("坐标无效，请检查经纬度。"));return;}
             confirmChatLocation(captured,point);
         });
@@ -801,49 +902,68 @@ public final class PartnerContactActivity extends Activity {
     private void openChatMap(Scope captured,ChatLocation item){
         if(!visible||!valid||captured==null||scope!=captured)return;
         hideKeyboard();
-        String position=item.coordinates; // Strictly parsed ASCII. Never inject an address or link from chat.
-        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+position+"?q="+position)));}
+        String position=item.coordinates; // Coordinates remain the query target; the optional label is only map UI.
+        String label=Uri.encode(item.label).replace("(","%28").replace(")","%29");
+        String query=position+(label.isEmpty()?"":"("+label+")");
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+position+"?q="+query)));}
         catch(ActivityNotFoundException|SecurityException ignored){showStatus(tr("这台手机没有可以打开位置的地图应用。"));}
     }
 
     private void sendChat(){sendChatBody(null,false);}
+    private void clearPending(){
+        pending=null;pendingPreview=null;pendingDraftSnapshot=null;pendingReply=null;pendingKeepsDraft=false;sending=false;
+    }
+    private void completePending(){
+        String snapshot=pendingDraftSnapshot;
+        boolean keep=pendingKeepsDraft;
+        ContactChat.Message previousReply=pendingReply;
+        clearPending();
+        if(!keep&&snapshot!=null&&snapshot.equals(draft.getText().toString())){
+            draft.setText("");
+            if(replying==previousReply)replying=null;
+        }
+        updateQuote();updateSend();
+    }
     private void sendChatBody(String attachmentText,boolean keepDraft){
         if(!visible||!valid||scope==null||chat==null||isFinishing()||sending)return;
         final Scope captured=scope;
         final ContactChat.Client client=chat;
-        final ContactChat.Pending previous=pending;
-        final String input=previous==null?(attachmentText==null?draft.getText().toString():attachmentText):null;
-        final boolean retainDraft=previous==null?keepDraft:pendingKeepsDraft;
-        if(previous==null&&(input.trim().isEmpty()||input.length()>4000)){
-            showStatus(tr("请输入较短的消息。"));return;
-        }
-        final String message=previous==null?ContactChat.quoted(input,retainDraft||replying==null?null:excerpt(replying.text)):null;
-        sending=true;updateSend();draft.setEnabled(false);
-        requests.execute(()->{
-            ContactChat.Pending attempted=previous;
+        if(pending==null){
+            final String original=draft.getText().toString();
+            final String text=attachmentText==null?original:attachmentText;
+            if(text.trim().isEmpty()){showStatus(tr("请输入较短的消息。"));return;}
+            final String message=ContactChat.quoted(text,keepDraft||replying==null?null:excerpt(replying.text));
             try{
-                if(attempted==null)attempted=client.prepare(message);
-                if(!visible||scope!=captured)return;
+                if(ContactChat.wireBytes(message)>ContactChat.Kind.CHAT.maxPlain){
+                    showStatus(tr("消息和引用合计不能超过 4000 字节。"));return;
+                }
+                pending=client.prepare(message);
+            }catch(Exception invalid){showStatus(tr(problem(invalid)));return;}
+            pendingKeepsDraft=keepDraft;pendingDraftSnapshot=original;pendingReply=replying;pendingPreview=message;
+        }
+        final ContactChat.Pending attempted=pending;
+        sending=true;updateSend();renderMessages(nearBottom(),null);
+        requests.execute(()->{
+            try{
                 client.send(attempted);
                 runOnUiThread(()->{
-                    if(!visible||!valid||captured!=scope)return;
-                    pending=null;pendingKeepsDraft=false;sending=false;draft.setEnabled(true);
-                    if(!retainDraft){draft.setText("");replying=null;}
-                    updateQuote();updateSend();
-                    hideKeyboard();state.setVisibility(View.GONE);refresh();
+                    if(isDestroyed()||!valid||captured!=scope||pending!=attempted)return;
+                    confirmedPreviews.put(attempted.id,pendingPreview);
+                    if(confirmedPreviews.size()>32)confirmedPreviews.remove(confirmedPreviews.keySet().iterator().next());
+                    completePending();state.setVisibility(View.GONE);
+                    if(visible)renderMessages(nearBottom(),null);
+                    requestChatRefresh();
                 });
             }catch(Exception e){
-                final ContactChat.Pending prepared=attempted;
                 runOnUiThread(()->{
-                    if(!visible||captured!=scope)return;
+                    if(isDestroyed()||captured!=scope||pending!=attempted)return;
                     sending=false;
-                    if(scopeLost(e)){requests.execute(()->eraseChat(captured,true));invalidate(e);return;}
-                    if(e instanceof ContactChat.Problem&&"chat_full".equals(((ContactChat.Problem)e).code))
-                        pending=null;
-                    else pending=prepared;
-                    pendingKeepsDraft=pending!=null&&retainDraft;
+                    if(scopeLost(e)){if(pairGone(e))requests.execute(()->eraseChat(captured,true));invalidate(e);return;}
+                    if(e instanceof ContactChat.Problem&&((ContactChat.Problem)e).definitiveSendFailure())clearPending();
                     showStatus(tr(pending==null?problem(e):"发送未确认。可以重试同一条消息，不会重复发送。"));
-                    updateSend();draft.setEnabled(pending==null);
+                    updateSend();
+                    if(visible)renderMessages(nearBottom(),null);
+                    if(pending!=null)requestChatRefresh();
                 });
             }
         });
@@ -851,7 +971,7 @@ public final class PartnerContactActivity extends Activity {
 
     private void confirmShare(){
         if(!visible||!valid||sharing!=null)return;
-        new AlertDialog.Builder(this).setTitle("共享我的实时位置？")
+        privateDialog().setTitle("共享我的实时位置？")
             .setMessage("只会开启你自己的共享，另一半不会自动开启。离开本页或锁屏会停止。")
             .setNeutralButton("大致位置",(d,w)->beginShare(false))
             .setPositiveButton("精确位置",(d,w)->beginShare(true)).setNegativeButton("取消",null).show();
@@ -937,17 +1057,21 @@ public final class PartnerContactActivity extends Activity {
         if(!visible||!valid||current==null||peerUntil<=SystemClock.elapsedRealtime())return;
         String coordinate=current.lat+","+current.lon;
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+coordinate+"?q="+coordinate)));}
-        catch(ActivityNotFoundException noApp){state.setText("这台手机没有可以打开位置的地图应用。");}
+        catch(ActivityNotFoundException|SecurityException noApp){state.setText(tr("这台手机没有可以打开位置的地图应用。"));}
     }
 
     private void invalidate(Exception e){
-        valid=false;pending=null;pendingKeepsDraft=false;messages.clear();
-        if(list!=null) list.removeAllViews();
+        valid=false;clearPending();confirmedPreviews.clear();messages.clear();
+        if(list!=null){list.removeAllViews();optimistic=null;olderView=null;emptyView=null;rowViews.clear();incomingViews.clear();outgoingLabels.clear();}
         if(draft!=null){draft.setText("");draft.setEnabled(false);send.setEnabled(false);}
         if(peer!=null){stopShare("共享已停止。");peerPoint=null;expirePeer();start.setEnabled(false);}
         replying=null;updateQuote();updateSend();
         if(chatDialog!=null)chatDialog.dismiss();
         showStatus(chatMode?tr(problem(e)):problem(e));
+    }
+    private static boolean pairGone(Exception e){
+        String code=e instanceof SyncPilot.Problem?((SyncPilot.Problem)e).code:e instanceof ContactChat.Problem?((ContactChat.Problem)e).code:"";
+        return "pair_required".equals(code)||"space_changed".equals(code);
     }
     private static boolean scopeLost(Exception e) {
         if(e instanceof ContactChat.Problem)return ((ContactChat.Problem)e).invalidatesScope();
@@ -965,6 +1089,8 @@ public final class PartnerContactActivity extends Activity {
         if("key_missing".equals(code))return "请先在绑定页面恢复手帐同步密钥。";
         if("too_long".equals(code)||"empty".equals(code))return "请输入较短的消息。";
         if("chat_full".equals(code))return "这个聊天已达到首版容量，暂时不能发送新消息。";
+        if("invalid_cipher".equals(code)||"bad_scope".equals(code))return "当前消息无法发送，原草稿已保留。";
+        if("id_conflict".equals(code)||"message_conflict".equals(code))return "这条消息已存在不同版本，请检查后再发送。";
         return "暂时无法连接，请检查网络。";
     }
 
@@ -976,17 +1102,13 @@ public final class PartnerContactActivity extends Activity {
         if(sensor!=null)sensor.onRequestPermissionsResult(request);
     }
     @Override protected void onStop(){
-        visible=false;handler.removeCallbacksAndMessages(null);
+        visible=false;handler.removeCallbacksAndMessages(null);receivingReceipts=false;cancelPlaceSearch();
         if(sensor!=null){sensor.onHostStopped();stopShare("已停止共享。");}
         if(chatDialog!=null)chatDialog.dismiss();
-        peerPoint=null;pending=null;pendingKeepsDraft=false;replying=null;messages.clear();rowViews.clear();scope=null;chat=null;location=null;
-        incomingViews.clear();outgoingLabels.clear();sentSeen.clear();pendingSeen.clear();peerRead.clear();
-        if(list!=null)list.removeAllViews();
-        if(draft!=null)draft.setText("");
-        finish();
+        peerPoint=null;peerUntil=0;
         super.onStop();
     }
-    @Override protected void onDestroy(){requests.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){requests.shutdownNow();geocoding.shutdownNow();super.onDestroy();}
 
     static LinearLayout secureColumn(Activity host,String title){
         LinearLayout root=new LinearLayout(host);root.setOrientation(LinearLayout.VERTICAL);

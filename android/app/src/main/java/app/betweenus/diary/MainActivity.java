@@ -236,7 +236,8 @@ public final class MainActivity extends Activity {
     private void launchFootprint(String date) {
         if(!alive()||!started||isLocked()||model==null||model.archived()||busy||model.get("dates",date)==null)return;
         footprintSource=disk;footprintDate=date;
-        startActivityForResult(new Intent(this,DateFootprintActivity.class).putExtra(DateFootprintActivity.DATE,date),FOOTPRINT_RESULT);
+        startActivityForResult(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,DateFootprintActivity.class)
+            .putExtra(DateFootprintActivity.DATE,date).putExtra("language",appLanguage)),FOOTPRINT_RESULT);
     }
     private void receiveFootprint(int result,Intent data) {
         final DiaryStore origin=footprintSource;final String date=footprintDate;
@@ -1006,7 +1007,7 @@ public final class MainActivity extends Activity {
 
     private void openContact(boolean chat){
         if(!alive()||!started||model==null||model.archived()||isLocked()||contactInFlight)return;
-        Intent route=new Intent(this,PartnerContactActivity.class).putExtra("chat",chat);
+        Intent route=PrivatePartnerActivity.fromUnlockedMain(new Intent(this,PartnerContactActivity.class).putExtra("chat",chat).putExtra("language",appLanguage));
         if(chat)route.putExtra("language",appLanguage).putExtra("dockPalette",dockPalette());
         contactInFlight=true;
         try{startActivityForResult(route,CONTACT_RESULT);}
@@ -2961,7 +2962,8 @@ public final class MainActivity extends Activity {
         account.setFocusable(true);account.setContentDescription(name+", "+sub);
         account.setOnClickListener(v->accountEntry(false));
         entry(content,t("绑定另一半"),t("绑定状态与同步"),R.drawable.ic_people,()->{
-            if(model!=null&&!model.archived()&&!isLocked())startActivityForResult(new Intent(this,SharedSpaceActivity.class),JOURNAL_SETTINGS_RESULT);
+            if(model!=null&&!model.archived()&&!isLocked())startActivityForResult(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,SharedSpaceActivity.class)
+                .putExtra("language",appLanguage)),JOURNAL_SETTINGS_RESULT);
         });
         section(content,t("设置"));
         entry(content,t("打开设置"),t("摘要、语言、资料和备份"),R.drawable.ic_settings,this::showSettings);

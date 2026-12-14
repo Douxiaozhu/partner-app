@@ -17,8 +17,11 @@ struct ContactLocationWire {
     struct Fix: Codable, Sendable {
         let lat: Double; let lon: Double; let accuracy: Double; let measured: Int64; let approximate: Bool
         var valid: Bool {
-            lat.isFinite && lon.isFinite && accuracy.isFinite && (-90...90).contains(lat)
-                && (-180...180).contains(lon) && accuracy >= 0 && accuracy < 100_000 && measured > 0
+            MeetLocationFix.accepts(latitude:lat,longitude:lon,accuracy:accuracy)
+                && (1...MeetLocationFix.maxTimestampMs).contains(measured)
+        }
+        func fresh(at timestamp:Int64) -> Bool {
+            valid && MeetLocationFix.fresh(measured:measured,now:timestamp)
         }
     }
     enum Issue: Error { case invalidReply }

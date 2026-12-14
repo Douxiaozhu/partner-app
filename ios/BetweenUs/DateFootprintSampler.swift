@@ -3,7 +3,6 @@ import Foundation
 /// Private, foreground-only sampling policy. Contains no networking or diary sync.
 struct DateFootprintSampler {
     static let intervalMs: Int64 = 300_000
-    static let maxFixAgeMs: Int64 = 30_000
     static let maxPoints = 96
     struct Point: Codable, Equatable, Sendable {
         let lat: Double, lon: Double, accuracy: Double
@@ -21,21 +20,19 @@ struct DateFootprintSampler {
         guard due == nil, (0...Int64.max-Self.intervalMs).contains(monotonicMs),
               self.dateID == nil || self.dateID == dateID, points.count < Self.maxPoints else {return false}
         self.dateID=dateID
-        due=monotonicMs+Self.intervalMs
+        due=monotonicMs
         return true
     }
     mutating func stop(){due=nil}
-    mutating func offer(_ fix: Point, dateID: UUID, monotonicMs: Int64, wallMs: Int64) -> Bool {
-        guard self.dateID==dateID, let next=due, monotonicMs>=next,
-              monotonicMs<=Int64.max-Self.intervalMs,
-              fix.lat.isFinite, fix.lon.isFinite, fix.accuracy.isFinite,
-              (-90...90).contains(fix.lat), (-180...180).contains(fix.lon),
-              fix.accuracy>=0 && fix.accuracy<100_000,
-              fix.measured>lastMeasured, wallMs>=fix.measured, wallMs-fix.measured<=Self.maxFixAgeMs,
+    mutating func offer(_ fix: Point,dateID: UUID,monotonicMs: Int64,wallMs: Int64,manual: Bool=false) -> Bool {
+        guard self.dateID==dateID,let next=due,(manual || monotonicMs>=next),
+              (0...Int64.max-Self.intervalMs).contains(monotonicMs),
+              MeetLocationFix.accepts(latitude:fix.lat,longitude:fix.lon,accuracy:fix.accuracy),
+              fix.measured>lastMeasured,MeetLocationFix.fresh(measured:fix.measured,now:wallMs),
               points.count<Self.maxPoints else {return false}
         points.append(fix)
         lastMeasured=fix.measured
-        due=points.count == Self.maxPoints ? nil : monotonicMs+Self.intervalMs
+        due=points.count==Self.maxPoints ? nil : (monotonicMs>=next ? monotonicMs+Self.intervalMs : next)
         return true
     }
 }

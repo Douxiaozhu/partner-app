@@ -23,7 +23,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Explicit shared area: never imports or opens the private DiaryModel. */
-public final class SharedSpaceActivity extends Activity {
+public final class SharedSpaceActivity extends PrivatePartnerActivity {
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private LinearLayout login, pairing, shared, rows, tools, journalSetup, receiveTools;
     private TextView state;
@@ -32,11 +32,14 @@ public final class SharedSpaceActivity extends Activity {
     private boolean busy, bound, agreed, waitingForOwnInvite;
     private final Handler poll=new Handler(Looper.getMainLooper());
     private final Runnable ticker=new Runnable(){@Override public void run(){
-        if(token!=null&&!busy&&!isFinishing())refresh(true);
+        if(screenReady&&token!=null&&!busy&&!isFinishing())refresh(true);
         poll.postDelayed(this,10000);
     }};
     private String token,username,space,circle;
     private JSONObject edit;
+    private boolean screenReady, loadedSession;
+    private Runnable deferredScreenUpdate;
+    private final java.util.List<AlertDialog> privateDialogs=new java.util.ArrayList<>();
     private SharedSecureStore vault;
     private interface Work { Runnable run() throws Exception; }
     @Override public void onCreate(Bundle saved){
@@ -70,7 +73,7 @@ public final class SharedSpaceActivity extends Activity {
         label(journalSetup,"此绑定来自旧版本。启用后，日常页面自动同步。");
         button(journalSetup,"启用自动同步",this::confirmJournalConsent);
         receiveTools=section(root);
-        button(receiveTools,"从头接收云端记录",()->new AlertDialog.Builder(this)
+        button(receiveTools,"从头接收云端记录",()->privateDialog()
             .setTitle("从头接收云端记录？")
             .setMessage("只在这台手机重新下载。不会解绑、清空原手帐或让对方重传。本机有未同步的改动时会停止，不覆盖。请保持应用打开。")
             .setNegativeButton("取消",null)
@@ -96,6 +99,13 @@ public final class SharedSpaceActivity extends Activity {
         button(tools,"永久删除账号",this::deleteAccount);
         button(tools,"退出登录",this::logout);
         select(null);show();
+    }
+    @Override protected void onPrivateReady(){
+        screenReady=true;
+        poll.removeCallbacks(ticker);poll.postDelayed(ticker,10000);
+        if(deferredScreenUpdate!=null){Runnable action=deferredScreenUpdate;deferredScreenUpdate=null;action.run();}
+        if(loadedSession)return;
+        loadedSession=true;
         run(()->{
             String raw=vault.get("last_session");
             if(raw==null)return ()->{};
@@ -124,17 +134,21 @@ public final class SharedSpaceActivity extends Activity {
     }
     private void run(Work job){run(job,false);}
     private void run(Work job,boolean quiet){
-        if(busy)return;busy=true;if(!quiet)state.setText("正在处理…");
+        if(!screenReady||busy)return;busy=true;if(!quiet)state.setText("正在处理…");
         WORK.execute(()->{
             try{
                 Runnable end=job.run();
-                runOnUiThread(()->{if(!isDestroyed()){busy=false;if(!quiet)state.setText("");end.run();if(!busy)show();}});
+                runOnUiThread(()->runWhenReady(()->{busy=false;if(!quiet)state.setText("");end.run();if(!busy)show();}));
             }catch(Exception e){
                 boolean expired=e instanceof SyncPilot.Problem&&"login_required".equals(((SyncPilot.Problem)e).code);
                 if(expired)try{vault.put("last_session",null);}catch(Exception ignored){}
-                runOnUiThread(()->{if(!isDestroyed()){busy=false;if(expired)reset();state.setText(SyncPilot.explain(e)+(bound?" 若有待发送项，可点重试。":""));show();}});
+                runOnUiThread(()->runWhenReady(()->{busy=false;if(expired)reset();state.setText(SyncPilot.explain(e)+(bound?" 若有待发送项，可点重试。":""));show();}));
             }
         });
+    }
+    private void runWhenReady(Runnable result){
+        if(isDestroyed()||isFinishing())return;
+        if(screenReady)result.run();else deferredScreenUpdate=result;
     }
     private static JSONObject rpc(String route,JSONObject body,String token)throws Exception{return SyncPilot.sharedCall(route,body,token);}
     private void refresh(){refresh(false);}
@@ -159,7 +173,7 @@ public final class SharedSpaceActivity extends Activity {
     private void confirmJournalConsent(){
         String u=username,s=space,t=token;
         if(!bound||circle==null||!SharedCipher.isID(s)||u==null||t==null)return;
-        new AlertDialog.Builder(this).setTitle("合并并共享我的历史记录？")
+        privateDialog().setTitle("合并并共享我的历史记录？")
             .setMessage("双方都同意后，原手帐里的约会、日记、计划、待办、纪念日、开支、地点、照片和资料会加密合并。对方可以查看和修改。本机礼物开销及照片、时光胶囊、系统日历和设备设置不会共享。旧照片可能含原来的拍摄信息。你的原手帐保留。")
             .setNegativeButton("取消",null)
             .setPositiveButton("同意并自动同步",(d,w)->run(()->{
@@ -175,7 +189,7 @@ public final class SharedSpaceActivity extends Activity {
         if(!creating && incoming.getText().toString().trim().isEmpty()){
             incoming.setError("请先输入绑定码");return;
         }
-        new AlertDialog.Builder(this).setTitle(creating?"生成绑定码并同意同步？":"绑定并同意同步？")
+        privateDialog().setTitle(creating?"生成绑定码并同意同步？":"绑定并同意同步？")
             .setMessage("双方同意绑定后，现有手帐和之后的修改自动同步。对方可以查看和编辑。账号姓名、账号头像和本机礼物开销（含照片）不会共享。")
             .setNegativeButton("取消",null)
             .setPositiveButton(creating?"同意并生成绑定码":"同意并绑定",(d,w)->{if(creating)createInvite();else join();}).show();
@@ -277,7 +291,7 @@ public final class SharedSpaceActivity extends Activity {
             JSONObject row=data.optJSONObject(i);if(row!=null)button(rows,row.optString("day")+" · "+row.optString("title"),()->select(row));
         }
     }
-    private void confirm(String text,Runnable action){new AlertDialog.Builder(this).setTitle(text).setNegativeButton("取消",null).setPositiveButton("确认",(d,w)->action.run()).show();}
+    private void confirm(String text,Runnable action){privateDialog().setTitle(text).setNegativeButton("取消",null).setPositiveButton("确认",(d,w)->action.run()).show();}
     private void leave(){
         String current=space,t=token;
         run(()->{rpc("leave",new JSONObject().put("space",current),t);return ()->{circle=null;bound=false;space=null;select(null);refresh();};});
@@ -286,7 +300,7 @@ public final class SharedSpaceActivity extends Activity {
         final String s=space,t=token;
         String[] labels={"仅屏蔽","骚扰","不当内容","垃圾信息","其他问题"};
         String[] codes={null,"harassment","inappropriate","spam","other"};
-        new AlertDialog.Builder(this).setTitle("屏蔽或举报对方").setItems(labels,(d,i)->
+        privateDialog().setTitle("屏蔽或举报对方").setItems(labels,(d,i)->
             confirm("屏蔽后将停止两人的手帐同步。举报只发送类别，不发送记录正文。确定？",()->run(()->{
                 rpc("block_report",new JSONObject().put("space",s).put("category",codes[i]==null?JSONObject.NULL:codes[i]),t);
                 return ()->{circle=null;bound=false;space=null;select(null);refresh();};
@@ -295,7 +309,7 @@ public final class SharedSpaceActivity extends Activity {
     private void deleteAccount(){
         final String signedAs=username,t=token;
         if(signedAs==null||t==null)return;
-        new AlertDialog.Builder(this).setTitle("永久删除账号？").setMessage(
+        privateDialog().setTitle("永久删除账号？").setMessage(
             "你和另一半将无法再查看已同步的线上手帐。此操作不能撤销，不会删除你手机里的私人手帐或对方的账号。")
             .setNegativeButton("取消",null)
             .setNeutralButton("用恢复密钥验证",(d,w)->deleteCredential(signedAs,t,true))
@@ -307,7 +321,7 @@ public final class SharedSpaceActivity extends Activity {
         e.setHint(recovery?"本机已保存可留空":"请输入当前登录密码");
         e.setSaveEnabled(false);
         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(recovery?"确认恢复密钥":"确认登录密码")
+        AlertDialog dialog=privateDialog().setTitle(recovery?"确认恢复密钥":"确认登录密码")
             .setView(e).setNegativeButton("取消",null).setPositiveButton("永久删除",(d,w)->{
                 if(busy||!signedAs.equals(username)||!t.equals(token))return;
                 final char[] typed=new char[e.length()];e.getText().getChars(0,typed.length,typed,0);e.getText().clear();
@@ -352,7 +366,7 @@ public final class SharedSpaceActivity extends Activity {
     private void restoreCircle(){
         final String account=username,s=space;
         EditText secure=new EditText(this);secure.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(this).setTitle("恢复手帐同步密钥").setView(secure).setNegativeButton("取消",null).setPositiveButton("恢复",(a,b)->{
+        privateDialog().setTitle("恢复手帐同步密钥").setView(secure).setNegativeButton("取消",null).setPositiveButton("恢复",(a,b)->{
             final String v=secure.getText().toString();
             String t=token;
             run(()->{
@@ -371,14 +385,16 @@ public final class SharedSpaceActivity extends Activity {
             });
         }).show();
     }
-    @Override protected void onStart(){super.onStart();poll.removeCallbacks(ticker);poll.postDelayed(ticker,10000);}
+    @Override protected void notePrivateDialog(AlertDialog dialog){
+        privateDialogs.removeIf(item->!item.isShowing());privateDialogs.add(dialog);
+    }
     @Override protected void onStop(){
-        poll.removeCallbacks(ticker);
+        screenReady=false;poll.removeCallbacks(ticker);
+        for(AlertDialog d:privateDialogs)d.dismiss();privateDialogs.clear();
         super.onStop();
-        if(!isChangingConfigurations()&&!isFinishing())finish();
     }
     private void showSecret(String label,String code){
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(label).setMessage(code).setNegativeButton("关闭",null).setPositiveButton("复制",(d,n)->{
+        AlertDialog.Builder dialog=privateDialog().setTitle(label).setMessage(code).setNegativeButton("关闭",null).setPositiveButton("复制",(d,n)->{
             ClipData clip=ClipData.newPlainText("伴侣密钥",code);PersistableBundle meta=new PersistableBundle();meta.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(meta);
             ClipboardManager manager=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(manager!=null)manager.setPrimaryClip(clip);
         });

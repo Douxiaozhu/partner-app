@@ -33,6 +33,14 @@ import Foundation
         precondition(ContactChat.LocationText.parse(long)?.label.utf8.count == 120)
         precondition(ContactChat.QuoteText.excerpt(beacon) == "月光码头")
         _ = try client.prepare(beacon)
+        let spaces=String(repeating:"你",count:1_320)
+        let quoted=ContactChat.QuoteText.compose(spaces,quoting:String(repeating:"好",count:30))
+        precondition(ContactChat.messageBytes(spaces)<4_000 && ContactChat.messageBytes(quoted)>4_000)
+        let readable=ContactChat.LocationText.parse(ContactChat.LocationText.compose(latitude:31.5,longitude:120.75,name:"湖边")!)!.clipboardText(fallback:"位置")
+        precondition(readable=="湖边\n31.500000, 120.750000" && !readable.contains("[partner:"))
+        precondition(ContactChat.Failure.rejected(409,"chat_full").terminalSend)
+        precondition(!ContactChat.Failure.rejected(429,"slow_down").terminalSend)
+        print("PASS: quoted UTF-8 byte budget, readable location copy, and terminal send categories")
         print("PASS: quote fallback, nested and long reply parsing, civil time separators, legacy text wire")
     }
 }

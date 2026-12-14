@@ -32,6 +32,17 @@ import Foundation
         let isolated = await reopened.read(other)
         let unreadable = await reopened.read(wrongKey)
         precondition(isolated.messages.isEmpty && unreadable.messages.isEmpty)
+        let next = ContactChat.Message(id: UUID().uuidString.lowercased(),seq:77,sender:alice,text:"New arrival",sent:1010)
+        let overlapping=try await reopened.append(.init(messages:[peer,next],cursor:77,more:false),after:17,in:scope)
+        precondition(overlapping.messages == [demo,peer,next])
+        try await reopened.saveReceipts(peerRead:[17,59,777],localSeen:[59,17,999],in:scope)
+        let receiptHistory=await ContactChat.HistoryDisk(directory:folder).read(scope)
+        precondition(receiptHistory.peerRead==[17] && receiptHistory.localSeen==[59])
+        let discarded=ContactChat.Message(id:UUID().uuidString.lowercased(),seq:78,sender:alice,text:"Before cap",sent:1020)
+        let batch=(79...10_080).map { seq in ContactChat.Message(id:UUID().uuidString.lowercased(),seq:Int64(seq),sender:alice,text:"Cache capacity",sent:1020) }
+        let capped=try await reopened.append(.init(messages:[discarded]+batch,cursor:10_080,more:false),after:77,in:scope)
+        precondition(capped.messages.count==10_000 && capped.messages.first?.seq==81 && capped.cursor==10_080)
+        precondition(capped.localSeen==[] && capped.peerRead==[])
         let url = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first!
         var bytes = try Data(contentsOf: url)
         precondition(bytes.range(of: Data(demo.text.utf8)) == nil)
@@ -41,6 +52,7 @@ import Foundation
         precondition(corrupt.cursor == 0 && corrupt.messages.isEmpty)
         await reopened.remove(scope)
         precondition(!FileManager.default.fileExists(atPath: url.path))
+        print("PASS: overlapped pages, encrypted receipt state, and old-row cache eviction")
         print("PASS: offline cache roundtrip, replay, cursor, isolation, ciphertext and corrupt-file recovery")
     }
 }

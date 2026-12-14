@@ -18,12 +18,9 @@ final class MeetLocationFix {
     static MeetLocationFix validate(double latitude, double longitude, double horizontalAccuracy,
                      long capturedAtEpochMillis, long capturedElapsedNanos, long startElapsedNanos,
                      long nowElapsedNanos, boolean approximate) {
-        if (!Double.isFinite(latitude) || latitude < -90 || latitude > 90
-                || !Double.isFinite(longitude) || longitude < -180 || longitude > 180
-                || !Double.isFinite(horizontalAccuracy) || horizontalAccuracy < 0 || horizontalAccuracy > 100_000
-                || capturedAtEpochMillis < 0 || capturedAtEpochMillis > 4_102_444_800_000L
+        if (!ContactLocationWire.validFix(latitude,longitude,horizontalAccuracy,capturedAtEpochMillis)
                 || startElapsedNanos <= 0 || capturedElapsedNanos < startElapsedNanos
-                || nowElapsedNanos < capturedElapsedNanos || nowElapsedNanos - capturedElapsedNanos > 20_000_000_000L) {
+                || nowElapsedNanos < capturedElapsedNanos || nowElapsedNanos - capturedElapsedNanos > 30_000_000_000L) {
             return null;
         }
         if (approximate) {

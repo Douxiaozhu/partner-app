@@ -47,6 +47,11 @@ final class ContactChat {
             this.status = status;
             this.code = getMessage();
         }
+        boolean definitiveSendFailure(){
+            return "chat_full".equals(code)||"too_long".equals(code)||"empty".equals(code)||
+                "bad_scope".equals(code)||"invalid_cipher".equals(code)||
+                status>=400&&status<500&&status!=408&&status!=425&&status!=429;
+        }
         boolean invalidatesScope() {
             return status == 401 || status == 403 || code.equals("login_required")
                 || code.equals("pair_required") || code.equals("space_changed");
@@ -101,6 +106,12 @@ final class ContactChat {
     }
     static String quoted(String text,String quote) {
         return quote==null||quote.isEmpty()?text:"↪ "+excerpt(quote)+"\n\n"+text;
+    }
+    static int wireBytes(String body)throws Exception{
+        return encodeStrict(new JSONObject().put("text",body).toString()).length;
+    }
+    static boolean isDelivery(Pending pending,Message delivered){
+        return pending!=null&&delivered!=null&&pending.id.equals(delivered.id)&&pending.sender.equals(delivered.sender);
     }
     static boolean startsTimeGroup(long now,Long prior,java.time.ZoneId zone) {
         return prior==null || now<prior || now-prior>=300_000

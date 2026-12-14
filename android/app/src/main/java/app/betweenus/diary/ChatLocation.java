@@ -52,11 +52,18 @@ final class ChatLocation {
         return out.toString().trim();
     }
 
-    static ChatLocation manual(String value){
-        if(value==null||value.length()>64)return null;
-        String[] parts=value.replace('，',',').split(",",-1);
+    static ChatLocation manual(String value){return manual(value,"");}
+    static ChatLocation manual(String value,String label){
+        if(value==null||value.length()>96)return null;
+        String text=value.replace('，',',').trim();
+        String[] parts=text.indexOf(',')>=0?text.split(",",-1):text.split("[\\s\\p{Z}]+",-1);
         if(parts.length!=2)return null;
-        return parse(PREFIX+parts[0].trim()+","+parts[1].trim());
+        String a=parts[0].replaceAll("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$","");
+        String b=parts[1].replaceAll("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$","");
+        String decimal="[+-]?(?:[0-9]{1,3}(?:\\.[0-9]{1,30})?|\\.[0-9]{1,30})";
+        if(!a.matches(decimal)||!b.matches(decimal))return null;
+        try{return parse(encode(Double.parseDouble(a),Double.parseDouble(b),label));}
+        catch(NumberFormatException invalid){return null;}
     }
     static boolean valid(double latitude,double longitude){
         return Double.isFinite(latitude)&&Double.isFinite(longitude)
