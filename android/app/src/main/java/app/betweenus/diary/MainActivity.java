@@ -81,8 +81,7 @@ import static app.betweenus.diary.DiaryModel.*;
 public final class MainActivity extends Activity {
     private static final int IMAGE=301, EXPORT=302, IMPORT=303, GIFT_CAMERA=304, DEVICE_CREDENTIAL=305;
     private static final ExecutorService FILES=Executors.newSingleThreadExecutor();
-    private static final java.util.concurrent.ThreadPoolExecutor THUMBNAILS=new java.util.concurrent.ThreadPoolExecutor(
-        2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(96));
+    private static final ThumbnailQueue THUMBNAILS=new ThumbnailQueue(Executors.newFixedThreadPool(2),96,2);
     private final LruCache<String,Bitmap> photoCache=new LruCache<String,Bitmap>(12*1024*1024) {
         @Override protected int sizeOf(String key,Bitmap value){return value.getAllocationByteCount();}
     };
@@ -132,6 +131,8 @@ public final class MainActivity extends Activity {
     private boolean unlocked,authenticating,started,privacyCover;
     // Volatile Activity state only. A new process or Activity starts locked.
     private long stoppedAt=-1L, externalLaunchedAt=-1L;
+    private final java.util.List<Dialog> suspendedWindows=new ArrayList<>();
+    private boolean preservingExternalForm, ordinaryLockDue;
     private int launchingExternal=-1;
     private boolean externalResultReturned;
     private Runnable afterUnlock, afterLoad;
@@ -279,7 +280,8 @@ public final class MainActivity extends Activity {
     private AccountActivity.Header accountHeader;
     private void accountEntry(boolean welcome){
         if(!alive()||isLocked())return;
-        startActivityForResult(new Intent(this,AccountActivity.class).putExtra("welcome",welcome),
+        startActivityForResult(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,AccountActivity.class)
+            .putExtra("welcome",welcome).putExtra("language",appLanguage)),
             welcome?WELCOME_RESULT:ACCOUNT_RESULT);
     }
     private void maybeShowWelcome(){
@@ -768,11 +770,11 @@ public final class MainActivity extends Activity {
         pageScroll=scroll;pageKey=currentPage();final int y=scrollPositions.getOrDefault(pageKey,0);
         installChromeInsets(root);
         boolean archived=model!=null&&model.archived();
-        if(isLocked()||model==null||bootError!=null||archived!=previousArchive)clearRoutes();
+        if((isLocked()&&!preservingExternalForm)||model==null||bootError!=null||archived!=previousArchive)clearRoutes();
         previousArchive=archived;
         baseScreen=root;
-        if(settingsRoute!=null)renderSettingsBody();
-        showScreen(pages.top()==null?root:pages.top().screen);
+        if(settingsRoute!=null&&!isLocked()&&!preservingExternalForm)renderSettingsBody();
+        showScreen(isLocked()||pages.top()==null?root:pages.top().screen);
         if(y>0)scroll.post(()->{if(pageScroll==scroll)scroll.scrollTo(0,y);});
     }
     private void redraw() {
@@ -1670,7 +1672,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void show(){
             super.show();
-            sheets.removeIf(d->!d.isShowing());sheets.add(this);
+            sheets.removeIf(d->d==this||!d.isShowing()&&!suspendedWindows.contains(d));sheets.add(this);
             android.view.Window window=getWindow();
             if(window!=null){window.setLayout(-1,-1);window.setWindowAnimations(0);}
             overlay.requestApplyInsets();
@@ -2990,6 +2992,7 @@ public final class MainActivity extends Activity {
         hint(summary,t("目前显示 ")+visibleSummary().size()+t(" 张摘要卡片。"));
         summary.addView(summaryPill(t("编辑摘要"),true,this::editHomeSummary),new LinearLayout.LayoutParams(-2,-2));
         entry(content,t("语言与颜色"),languageTitle()+" · "+t(diaryColor.title),R.drawable.ic_settings,this::languageAndColor);
+        entry(content,t("主币与汇率"),reportingCurrency(),R.drawable.ic_wallet,this::moneyPreferences);
         section(content,t("提醒"));
         if(Build.VERSION.SDK_INT>=31){
             Switch precise=new Switch(this);
@@ -3275,19 +3278,103 @@ public final class MainActivity extends Activity {
             commit(d->d.save("special",e));
         },()->{if(notify.isChecked())requestReminderPermission();anniversaries();});
     }
+    private final java.util.concurrent.ExecutorService rateNetwork=Executors.newSingleThreadExecutor();
+    private boolean refreshingRates;
+    private android.content.SharedPreferences moneyPrefs(){return getSharedPreferences("ledgerPreferences",MODE_PRIVATE);}
+    private String reportingCurrency(){
+        String code=moneyPrefs().getString("mainCurrency","CNY");
+        return DiaryExchangeRates.supported(code)?code:"CNY";
+    }
+    private void moneyPreferences(){
+        detail(t("主币与汇率"),(ui,dialog)->{
+            String base=reportingCurrency();
+            entry(ui,t("主币"),base,()->{
+                String[] codes=DiaryExchangeRates.CODES;
+                chooseSheet(t("主币"),codes,java.util.Arrays.asList(codes).indexOf(base),i->{
+                    moneyPrefs().edit().putString("mainCurrency",codes[i]).apply();
+                    dialog.dismiss();moneyPreferences();
+                });
+            });
+            Switch automatic=new Switch(this);automatic.setText(t("打开账本时自动获取历史汇率"));
+            automatic.setChecked(moneyPrefs().getBoolean("automaticRates",false));ui.addView(automatic,-1,dp(48));
+            automatic.setOnCheckedChangeListener((button,value)->moneyPrefs().edit().putBoolean("automaticRates",value).apply());
+            hint(ui,t("只向欧洲央行查询币种和日期，不发送金额、地点或记录内容。汇率仅供参考。"));
+        });
+    }
+    private DiaryExchangeRates.Quote cachedRate(String from,String to,String day){
+        return DiaryExchangeRates.Quote.parseStored(from,to,day,moneyPrefs().getString("rate:"+DiaryExchangeRates.key(from,to,day),null));
+    }
+    private void saveRate(DiaryExchangeRates.Quote rate){
+        DiaryExchangeRates.Quote prior=cachedRate(rate.from,rate.to,rate.requested);
+        if(prior!=null&&prior.observed.compareTo(rate.observed)>=0)return;
+        android.content.SharedPreferences prefs=moneyPrefs();
+        android.content.SharedPreferences.Editor edit=prefs.edit();
+        java.util.Set<String> keys=new java.util.TreeSet<>(prefs.getAll().keySet());
+        int count=0;for(String key:keys)if(key.startsWith("rate:"))count++;
+        if(count>=192)for(String key:keys)if(key.startsWith("rate:")&&count-->=192)edit.remove(key);
+        edit.putString("rate:"+DiaryExchangeRates.key(rate.from,rate.to,rate.requested),rate.stored()).apply();
+    }
+    private List<DiaryExchangeRates.Line> rateLines(String kind){return DiaryExchangeRates.lines(expensesFor(kind),kind,ZoneId.systemDefault());}
+    private void updateLedgerRates(Runnable refreshed,boolean manual){
+        if(refreshingRates){if(manual)toast("正在获取历史汇率…");return;}
+        final String base=reportingCurrency();
+        List<DiaryExchangeRates.Line> all=new ArrayList<>(rateLines("约会"));all.addAll(rateLines("送礼"));
+        List<DiaryExchangeRates.Line> pending=DiaryExchangeRates.pending(all,base,this::cachedRate,LocalDate.now());
+        if(pending.isEmpty()){if(manual)toast("没有需要补充的汇率。");return;}
+        refreshingRates=true;
+        if(manual)toast("正在获取历史汇率…");
+        rateNetwork.execute(()->{
+            int tried=0,done=0;long expires=SystemClock.elapsedRealtime()+40_000;
+            for(DiaryExchangeRates.Line row:pending){
+                if(tried>=16||SystemClock.elapsedRealtime()>=expires||Thread.currentThread().isInterrupted()||
+                    !manual&&!moneyPrefs().getBoolean("automaticRates",false))break;
+                tried++;
+                try{saveRate(DiaryExchangeRates.fetch(row.currency,base,row.date));done++;}catch(java.io.IOException ignored){}
+            }
+            final int completed=done,remaining=pending.size()-done;
+            runOnUiThread(()->{
+                refreshingRates=false;
+                if(!alive()||isLocked()||!base.equals(reportingCurrency()))return;
+                refreshed.run();
+                if(manual)toast(completed==0?"暂未取得历史汇率，原币金额已保留。":remaining>0?"已更新可用汇率，部分暂不可用。":"历史汇率已更新。");
+            });
+        });
+    }
+    private void exchangeSummary(LinearLayout box,String kind){
+        box.removeAllViews();String base=reportingCurrency();
+        DiaryExchangeRates.Total total=DiaryExchangeRates.sum(rateLines(kind),base,this::cachedRate);
+        if(total.included>0)hint(box,tf("主币估算：%1$s %2$s",base,displayEstimate(total.amount,base)));
+        if(total.missing>0)hint(box,tf("%1$d 笔没有可用汇率，未计入主币估算。",total.missing));
+    }
+    private String displayEstimate(BigDecimal value,String base){
+        int digits=java.util.Currency.getInstance(base).getDefaultFractionDigits();
+        return value.setScale(Math.max(0,digits),java.math.RoundingMode.HALF_UP).toPlainString();
+    }
+    private String exchangeDetail(JSONObject expense){
+        String base=reportingCurrency();
+        DiaryExchangeRates.Line line=new DiaryExchangeRates.Line(expense,false,ZoneId.systemDefault());
+        if(base.equals(line.currency))return "";
+        DiaryExchangeRates.Quote rate=DiaryExchangeRates.best(line,base,this::cachedRate);
+        return rate==null?"":" · "+tf("约 %1$s %2$s（%3$s）",base,displayEstimate(line.amount.multiply(rate.rate,java.math.MathContext.DECIMAL128),base),rate.observed);
+    }
     private void ledger() {
         detail(t("约会与礼物支出"),(ui,dialog)->{
             int pending=model.pendingDateExpenses(System.currentTimeMillis()).size();
             entry(ui,t("待补开支"),pending>0?pending+t(" 场约会还没记开支"):t("没有待补的开支"),()->pendingExpenses(30));
             action(ui,t("＋ 记录礼物支出"),()->editFrom(dialog,()->expenseEditor(null,"送礼","")),true);
+            Map<String,LinearLayout> boxes=new java.util.LinkedHashMap<>();
+            Runnable refreshed=()->{for(Map.Entry<String,LinearLayout> pair:boxes.entrySet())exchangeSummary(pair.getValue(),pair.getKey());};
+            action(ui,t("获取历史汇率"),()->updateLedgerRates(refreshed,true),false);
             for(String kind:new String[]{"约会","送礼"}){
                 DiaryModel book=expensesFor(kind);
                 section(ui,kind+t("支出"));showMoney(ui,book.totals(null,kind));
+                LinearLayout estimate=column();ui.addView(estimate,-1,-2);boxes.put(kind,estimate);exchangeSummary(estimate,kind);
                 for(JSONObject e:book.order("expensesV2","date",false))if(kind.equals(str(e,"kind"))){
                     String p=model.placeLabel(str(model.get("dates",str(e,"dateID")),"place"));
-                    entry(ui,str(e,"title"),moneyText(e)+(p.isEmpty()?"":" · "+p)+(array(e,"photos").length()>0?" · "+array(e,"photos").length()+" 张照片":""),()->editFrom(dialog,()->expenseEditor(e,kind,str(e,"dateID"))));
+                    entry(ui,str(e,"title"),moneyText(e)+exchangeDetail(e)+(p.isEmpty()?"":" · "+p)+(array(e,"photos").length()>0?" · "+array(e,"photos").length()+" 张照片":""),()->editFrom(dialog,()->expenseEditor(e,kind,str(e,"dateID"))));
                 }
             }
+            if(moneyPrefs().getBoolean("automaticRates",false))updateLedgerRates(refreshed,false);
         });
     }
     private void pendingExpenses(int limit) {
@@ -3311,10 +3398,7 @@ public final class MainActivity extends Activity {
         for(Map.Entry<String,BigDecimal> e:total.entrySet())hint(ui,e.getKey()+"  "+e.getValue().stripTrailingZeros().toPlainString());
     }
     private static final String[] EXPENSE_CATEGORIES={"餐饮","购物","电影","交通","门票","住宿","礼物","其他"};
-    private String defaultCurrency() {
-        try { return java.util.Currency.getInstance(Locale.getDefault()).getCurrencyCode(); }
-        catch(Exception ignored) { return "CNY"; }
-    }
+    private String defaultCurrency(){return reportingCurrency();}
     private EditText moneyField(LinearLayout ui,String name,String initial) {
         EditText f=field(ui,name,initial,false); f.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789.,"));
         f.setRawInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -3429,6 +3513,27 @@ public final class MainActivity extends Activity {
         try { startActivityForResult(intent,request); }
         catch(RuntimeException failure){clearPrivateExternal();throw failure;}
     }
+    private void hideExternalWindows(){
+        preservingExternalForm=true;
+        ArrayList<Dialog> dialogs=new ArrayList<>(sheets);
+        dialogs.addAll(privateDialogs);
+        for(Dialog dialog:dialogs)if(dialog.isShowing()&&!suspendedWindows.contains(dialog)){
+            suspendedWindows.add(dialog);
+            dialog.hide(); // Do not dispatch OnDismiss, save, or navigation callbacks.
+        }
+    }
+    private void restoreExternalWindows(){
+        if(!preservingExternalForm||isLocked()||!started||!alive())return;
+        ArrayList<Dialog> resume=new ArrayList<>(suspendedWindows);
+        preservingExternalForm=false;
+        if(pages.top()!=null)showScreen(pages.top().screen);
+        try{
+            for(Dialog dialog:resume){
+                android.view.Window window=dialog.getWindow();
+                if(window!=null&&window.getDecorView().isAttachedToWindow())dialog.show();
+            }
+        }finally{suspendedWindows.clear();}
+    }
     private void clearPrivateExternal(){
         launchingExternal=-1;externalLaunchedAt=-1L;externalResultReturned=false;
     }
@@ -3459,9 +3564,10 @@ public final class MainActivity extends Activity {
             if(stoppedAt>=0){
                 long now=SystemClock.elapsedRealtime(), away=now-stoppedAt;
                 boolean possibleExternal=externalInWindow(now);
+                ordinaryLockDue=AppLockRules.shouldLock(true,lockGraceSeconds(),away,false);
                 if(AppLockRules.shouldLock(true,lockGraceSeconds(),away,possibleExternal))unlocked=false;
-                // Don't uncover on an external exemption until the matching result actually returns.
-                privacyCover=unlocked&&AppLockRules.shouldLock(true,lockGraceSeconds(),away,false);
+                // A matching result, not merely an in-flight request, activates the external exemption.
+                privacyCover=unlocked&&possibleExternal&&ordinaryLockDue;
                 redraw();
             }
         }else privacyCover=false;
@@ -3472,18 +3578,23 @@ public final class MainActivity extends Activity {
         started=false;stoppedAt=SystemClock.elapsedRealtime();
         if(lockEnabled()){
             privacyCover=true;
-            clearRoutes();
-            for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
-            for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
+            if(launchingExternal!=-1||preservingExternalForm)hideExternalWindows();
+            else{
+                clearRoutes();
+                for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
+                for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
+            }
             redraw();
         }
         super.onStop();
     }
     @Override protected void onDestroy(){
-        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();musicNetwork.shutdownNow();
+        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();musicNetwork.shutdownNow();rateNetwork.shutdownNow();
         clearRoutes();
         for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
         for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
+        for(Dialog dialog:suspendedWindows)dialog.dismiss();
+        suspendedWindows.clear();
         if(exportPassword!=null){Arrays.fill(exportPassword,'\0');exportPassword=null;}
         DiaryStore.Imported staged=pendingImport;pendingImport=null;if(staged!=null)FILES.execute(staged::close);
         super.onDestroy();
@@ -3497,10 +3608,10 @@ public final class MainActivity extends Activity {
         journalVisible.set(true);startJournalConnectionWatcher();queueJournal(1000);
         reloadAccountHeader();
         if(privacyCover){
-            if(!externalResultReturned||!externalInWindow(SystemClock.elapsedRealtime()))unlocked=false;
+            if(ordinaryLockDue&&(!externalResultReturned||!externalInWindow(SystemClock.elapsedRealtime())))unlocked=false;
             privacyCover=false;redraw();
         }
-        clearPrivateExternal();
+        if(externalResultReturned)clearPrivateExternal();
         ZoneId live=ZoneId.systemDefault();
         if(!zone.equals(live)){zone=live;dayFmt=dayFmt.withZone(zone);timeFmt=timeFmt.withZone(zone);redraw();}
         if(model!=null)ReminderReceiver.reschedule(this);
@@ -3510,6 +3621,7 @@ public final class MainActivity extends Activity {
     }
     private void runAfterUnlock(){
         if(!started||isLocked()||!alive())return;
+        restoreExternalWindows();
         Runnable pending=afterUnlock;afterUnlock=null;
         if(pending!=null)pending.run();
         if(pendingDock!=-1&&model!=null){
@@ -3559,7 +3671,7 @@ public final class MainActivity extends Activity {
     }
     private <D extends android.app.Dialog> D protect(D dialog){
         // List only live windows; hook all our Builder-created dialogs including nested actions.
-        privateDialogs.removeIf(d->!d.isShowing());
+        privateDialogs.removeIf(d->!d.isShowing()&&!suspendedWindows.contains(d));
         if(lockEnabled()&&dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         privateDialogs.add(dialog);
         return dialog;
@@ -3772,20 +3884,54 @@ public final class MainActivity extends Activity {
         String key=(source.isMirror()?source.scope():"private")+":"+id+":"+max;
         Bitmap cached=photoCache.get(key);
         if(cached!=null){view.setImageBitmap(cached);if(attachedSuccess!=null)attachedSuccess.run();return true;}
-        try {
-            THUMBNAILS.execute(()->{
-                Bitmap bitmap=null;
-                try{bitmap=source.bitmap(id,max);}catch(Exception ignored){}
-                if(bitmap!=null)photoCache.put(key,bitmap);
-                Bitmap result=bitmap;
-                runOnUiThread(()->{
-                    if(!alive()||disk!=visible||isLocked()||!view.isAttachedToWindow())return;
-                    if(result!=null){view.setImageBitmap(result);if(attachedSuccess!=null)attachedSuccess.run();}
-                    else if(attachedError!=null)attachedError.run();
-                });
-            });
-            return true;
-        }catch(java.util.concurrent.RejectedExecutionException ignored){return false;}
+        new ThumbnailRequest(view,id,max,key,source,visible,attachedSuccess,attachedError).enqueue();
+        return true;
+    }
+    private final class ThumbnailRequest implements View.OnAttachStateChangeListener {
+        private final ImageView view;
+        private final String id,key;
+        private final int max;
+        private final DiaryStore source,visible;
+        private final Runnable success,decodeError;
+        private volatile boolean attached;
+        private volatile int generation;
+        ThumbnailRequest(ImageView view,String id,int max,String key,DiaryStore source,DiaryStore visible,Runnable success,Runnable decodeError){
+            this.view=view;this.id=id;this.max=max;this.key=key;this.source=source;this.visible=visible;
+            this.success=success;this.decodeError=decodeError;
+        }
+        void enqueue(){
+            view.addOnAttachStateChangeListener(this);
+            if(view.isAttachedToWindow())onViewAttachedToWindow(view);
+        }
+        @Override public void onViewAttachedToWindow(View ignored){attached=true;generation++;submit();}
+        @Override public void onViewDetachedFromWindow(View ignored){attached=false;generation++;}
+        private void submit(){
+            // Only a View attached to the active Activity may retry; detached work never decodes.
+            Bitmap cached=photoCache.get(key);
+            if(cached!=null){finish(cached);return;}
+            int ticket=generation;
+            THUMBNAILS.offer(()->attached&&ticket==generation,()->{
+                Bitmap image=null;
+                try{image=source.bitmap(id,max);}catch(Exception ignored){}
+                if(image!=null)photoCache.put(key,image);
+                Bitmap loaded=image;runOnUiThread(()->{if(ticket==generation)finish(loaded);});
+            },()->runOnUiThread(()->{
+                if(alive()&&disk==visible&&attached&&ticket==generation)view.postDelayed(()->{
+                    if(alive()&&disk==visible&&attached&&ticket==generation)submit();
+                },150);
+            }));
+        }
+        private void finish(Bitmap image){
+            if(!alive()||disk!=visible){view.removeOnAttachStateChangeListener(this);return;}
+            if(!attached)return; // A retained form may attach again; its current request is renewed there.
+            if(isLocked()){
+                showWhenUnlocked(()->{if(alive()&&disk==visible&&attached)submit();});
+                return;
+            }
+            view.removeOnAttachStateChangeListener(this);
+            if(image!=null){view.setImageBitmap(image);if(success!=null)success.run();}
+            else if(decodeError!=null)decodeError.run();
+        }
     }
     private void pickImages(String section,String record) {
         if(busy){toast(t("请等当前文件任务完成。"));return;}
@@ -3919,14 +4065,18 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        if(request==launchingExternal)externalResultReturned=true;
+        if(AppLockRules.matchesExternalResult(launchingExternal,request))externalResultReturned=true;
         if(request==DEVICE_CREDENTIAL||request==DEVICE_CREDENTIAL+1){
             authenticating=false;if(result==RESULT_OK)authSuccess(request==DEVICE_CREDENTIAL+1);else verifiedAction=null;return;
         }
-        if(model==null&&bootError==null&&(request==GIFT_CAMERA||request==IMAGE||request==IMPORT||request==EXPORT)){
-            afterLoad=()->handleDocumentResult(request,result,data);return;
+        if(!isExternalDocument(request))return;
+        if(model==null&&bootError==null&&request!=FILE_CARD){
+            afterLoad=()->showWhenUnlocked(()->handleDocumentResult(request,result,data));return;
         }
-        handleDocumentResult(request,result,data);
+        showWhenUnlocked(()->handleDocumentResult(request,result,data));
+    }
+    private static boolean isExternalDocument(int request){
+        return request==FILE_CARD||request==GIFT_CAMERA||request==IMAGE||request==EXPORT||request==IMPORT;
     }
     private void handleDocumentResult(int request,int result,Intent data){
         if(request==FILE_CARD){writeLoveCard(result,data);return;}

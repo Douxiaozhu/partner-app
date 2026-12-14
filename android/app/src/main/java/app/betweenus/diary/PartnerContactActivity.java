@@ -640,8 +640,10 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         if(own&&read)view.setTextColor(chatAccent);
     }
     private void secureAlert(AlertDialog dialog) {
+        if(!isPrivateReady())return;
         cancelPlaceSearch();
         if(chatDialog!=null)chatDialog.dismiss();
+        trackPrivateDialog(dialog);
         chatDialog=dialog;
         dialog.setOnDismissListener(it->{
             if(chatDialog==dialog){chatDialog=null;cancelPlaceSearch();}
@@ -1121,7 +1123,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
                 android.graphics.Insets ime=insets.getInsets(WindowInsets.Type.ime());
                 root.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+Math.max(bars.bottom,ime.bottom));
-                return insets;
+                return WindowInsets.CONSUMED;
             });root.requestApplyInsets();
         }
         button(root,"返回",host::finish);

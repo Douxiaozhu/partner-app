@@ -40,7 +40,6 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
     private List<DateFootprintSampler.Point> points=new ArrayList<>();
     private volatile boolean visible;
     private boolean recording, waiting, ready, precise, saveInFlight, manualFix;
-    private final List<AlertDialog> privateDialogs=new ArrayList<>();
     private TextView status;
     private Button start,end,erase,recordNow;
     private LinearLayout rows;
@@ -255,12 +254,8 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
             waiting=false;if(allowed())begin();else status.setText("请先允许前台定位；不会在后台记录。");
         }else if(collector!=null)collector.onRequestPermissionsResult(request);
     }
-    @Override protected void notePrivateDialog(AlertDialog dialog){
-        privateDialogs.removeIf(item->!item.isShowing());privateDialogs.add(dialog);
-    }
     @Override protected void onStop(){
         visible=false;stop("已停止采样。");
-        for(AlertDialog d:privateDialogs)d.dismiss();privateDialogs.clear();
         super.onStop();
     }
 }

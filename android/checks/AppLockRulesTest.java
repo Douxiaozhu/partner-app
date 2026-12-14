@@ -7,6 +7,9 @@ public final class AppLockRulesTest {
         checks++;
     }
     public static void main(String[] args){
+        if(!AppLockRules.matchesExternalResult(301,301)||AppLockRules.matchesExternalResult(301,302)||AppLockRules.matchesExternalResult(-1,-1))
+            throw new AssertionError("only a result from the exact active picker can unlock its suspended form");
+
         check(!AppLockRules.shouldLock(false,0,999999L,false));
         check(AppLockRules.shouldLock(true,0,0,false));
         check(!AppLockRules.shouldLock(true,30,29999,false));

@@ -35,7 +35,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /** Account onboarding and settings. Does not open, alter or upload any diary records. */
-public final class AccountActivity extends Activity {
+public final class AccountActivity extends PrivatePartnerActivity {
     private static final int PICK_AVATAR=875;
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private static final String PREF="account_entry_v1", USED="activated";
@@ -106,8 +106,6 @@ public final class AccountActivity extends Activity {
             legacyID=state.getString("legacy","");
             step=Enrollment.Step.valueOf(state.getString("enrollStep",step.name()));
         }
-        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::handleBack);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -128,7 +126,16 @@ public final class AccountActivity extends Activity {
         buttonColor=color.primary;
         vault=new SharedSecureStore(this);
         shell(); welcome(startedFromWelcome);
-        if(startedFromWelcome&&state!=null) {
+        readAfterRecreation=state!=null;
+    }
+    private boolean readAfterRecreation,resumeStarted;
+    private final java.util.ArrayDeque<Runnable> deferredAccountUpdates=new java.util.ArrayDeque<>();
+    @Override protected void privateBack(){if(isPrivateReady())handleBack();else finish();}
+    @Override protected void onPrivateReady(){
+        while(isPrivateReady()&&!deferredAccountUpdates.isEmpty())deferredAccountUpdates.removeFirst().run();
+        if(resumeStarted)return;
+        resumeStarted=true;
+        if(startedFromWelcome&&readAfterRecreation) {
             // If the Activity was recreated while the worker was running, check its result on the same queue.
             run("正在读取账户…",()->{
                 String raw=vault.get("last_session");
@@ -598,7 +605,6 @@ public final class AccountActivity extends Activity {
         }
         super.onSaveInstanceState(state);
     }
-    @Override public void onBackPressed(){handleBack();}
     private void handleBack(){
         if(busy)return;
         if(editingPassword){hideKeyboard();profile(false);return;}
@@ -635,7 +641,7 @@ public final class AccountActivity extends Activity {
             String key=vault.get("account:"+user);
             if (key==null) throw new IllegalArgumentException("本机没有恢复密钥，请使用已备份的密钥登录。");
             return ()->{
-                android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(t("我的恢复密钥"))
+                android.app.AlertDialog dialog=privateDialog().setTitle(t("我的恢复密钥"))
                 .setMessage(t("请存到只有你能访问的安全位置。不要发给另一半，也不要把它当作绑定码。")+"\n\n"+key)
                 .setNegativeButton(t("关闭"),null)
                 .setPositiveButton(t("复制"),(d,w)->{
@@ -664,22 +670,18 @@ public final class AccountActivity extends Activity {
         if(req==PICK_AVATAR)selectingPhoto=false;
         if (req!=PICK_AVATAR || result!=RESULT_OK || data==null || data.getData()==null || savedProfile==null) return;
         final Uri chosen=data.getData();
-        run("正在准备头像…",()->{
+        acceptAccountUpdate(()->run("正在准备头像…",()->{
             String prepared=AccountAvatar.encode(getApplicationContext(),chosen);
             Bitmap bmp=AccountAvatar.decode(prepared);
             if (bmp==null) throw new IllegalArgumentException("无法读取头像。");
             return ()->{draftAvatar=prepared;avatar=bmp;portrait();animateEntry(photoSlot,dp(4));
                 setStatus("已预览新头像，点「保存资料」上传。");};
-        });
+        }));
     }
 
-    @Override protected void onStop() {
-        super.onStop();
-        if(!isChangingConfigurations()){
-            for(EditText value:new EditText[]{secretEntry,verifyEntry,oldPasswordEntry})if(value!=null)value.getText().clear();
-        }
-        if (!isChangingConfigurations()&&!selectingPhoto&&getSharedPreferences("privacy",MODE_PRIVATE).getBoolean("lock",false))
-            finish();
+    private void acceptAccountUpdate(Runnable task){
+        if(isDestroyed()||isFinishing())return;
+        if(isPrivateReady())task.run();else deferredAccountUpdates.addLast(task);
     }
 
     private void waiting(boolean value,String label){
@@ -695,18 +697,17 @@ public final class AccountActivity extends Activity {
         }else setStatus(value?label:"");
     }
     private void run(String progress,Job job) {
-        if (busy) return;
+        if (busy||!isPrivateReady()) return;
         waiting(true,progress);
         WORK.execute(()->{
             try {
                 Runnable next=job.run();
-                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){waiting(false,"");next.run();}});
+                runOnUiThread(()->acceptAccountUpdate(()->{waiting(false,"");next.run();}));
             } catch (Exception failure) {
                 boolean expired=failure instanceof SyncPilot.Problem &&
                     "login_required".equals(((SyncPilot.Problem)failure).code);
                 if (expired) try {vault.put("last_session",null);}catch(Exception ignored) {}
-                runOnUiThread(()->{
-                    if (isDestroyed()||isFinishing()) return;
+                runOnUiThread(()->acceptAccountUpdate(()->{
                     waiting(false,"");
                     if(entering&&step==Enrollment.Step.PASSWORD&&failure instanceof SyncPilot.Problem){
                         String code=((SyncPilot.Problem)failure).code;
@@ -718,7 +719,7 @@ public final class AccountActivity extends Activity {
                     }
                     if(expired){token=null;account=null;savedProfile=null;avatar=null;draftAvatar=null;passwordConfigured=null;step=Enrollment.Step.LOGIN;welcome(false);}
                     setStatus(SyncPilot.explain(failure));
-                });
+                }));
             }
         });
     }

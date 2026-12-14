@@ -39,7 +39,6 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
     private JSONObject edit;
     private boolean screenReady, loadedSession;
     private Runnable deferredScreenUpdate;
-    private final java.util.List<AlertDialog> privateDialogs=new java.util.ArrayList<>();
     private SharedSecureStore vault;
     private interface Work { Runnable run() throws Exception; }
     @Override public void onCreate(Bundle saved){
@@ -52,7 +51,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
                 android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
                 android.graphics.Insets keyboard=insets.getInsets(WindowInsets.Type.ime());
                 root.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+Math.max(bars.bottom,keyboard.bottom));
-                return insets;
+                return WindowInsets.CONSUMED;
             });
             sc.requestApplyInsets();
         }
@@ -61,7 +60,8 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         state=label(root,"先创建你自己的账号。");state.setTextIsSelectable(true);
         login=section(root);
         button(login,"注册或登录",()->{
-            startActivity(new Intent(this,AccountActivity.class));
+            startActivity(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,AccountActivity.class)
+                .putExtra("language",getIntent().getStringExtra("language"))));
             finish();
         });
         pairing=section(root);incoming=field(pairing,"粘贴对方发来的完整绑定码",true);
@@ -385,12 +385,8 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             });
         }).show();
     }
-    @Override protected void notePrivateDialog(AlertDialog dialog){
-        privateDialogs.removeIf(item->!item.isShowing());privateDialogs.add(dialog);
-    }
     @Override protected void onStop(){
         screenReady=false;poll.removeCallbacks(ticker);
-        for(AlertDialog d:privateDialogs)d.dismiss();privateDialogs.clear();
         super.onStop();
     }
     private void showSecret(String label,String code){

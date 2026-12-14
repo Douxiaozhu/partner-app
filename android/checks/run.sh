@@ -9,7 +9,7 @@ src=app/src/main/java/app/betweenus/diary
 sources=("$src/MemoryReports.java" "$src/AppLockRules.java" "$src/BackupNudge.java" "$src/DiaryModel.java" "$src/DiaryColor.java" "$src/HomeSummary.java" "$src/PlaceActions.java"
          "$src/ReminderQueue.java" "$src/ReminderIndex.java" "$src/DiaryBackup.java" "$src/BackupCipher.java" "$src/PhotoSizing.java")
 sources+=("$src/PageStack.java" "$src/MusicLink.java")
-sources+=("$src/MemoryInsights.java")
+sources+=("$src/MemoryInsights.java" "$src/ThumbnailQueue.java" "$src/DiaryExchangeRates.java")
 sources+=("$src/PartnerOverview.java" "$src/LocalCopy.java")
 sources+=("$src/PlanFootprints.java")
 sources+=("$src/SyncPilot.java" "$src/AccountDetails.java" "$src/AccountPassword.java" "$src/Enrollment.java")

@@ -12,6 +12,10 @@ final class AppLockRules {
         return fromLaunchMillis>=0&&fromLaunchMillis<120_000L;
     }
 
+    static boolean matchesExternalResult(int launched,int returned){
+        return launched>=0&&launched==returned;
+    }
+
     /** externalReturn means a matching result from the app's own launch within two minutes. */
     static boolean shouldLock(boolean enabled,int settingSeconds,long awayMillis,boolean externalReturn) {
         if(!enabled)return false;

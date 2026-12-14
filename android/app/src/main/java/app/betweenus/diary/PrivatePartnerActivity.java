@@ -19,7 +19,9 @@ abstract class PrivatePartnerActivity extends Activity {
     private static final String GATE="betweenus_private_entry";
     private static final String PROCESS_GATE=java.util.UUID.randomUUID().toString();
     private static final int VERIFY_DEVICE=1815;
-    private boolean opened,front,authenticating;
+    private boolean opened,front,authenticating,privateReady;
+    private Runnable unregisterBack;
+    private final java.util.List<AlertDialog> privateWindows=new java.util.ArrayList<>();
     private long away=-1;
     private View shield,underlay;
     private int oldAccessibility;
@@ -31,6 +33,7 @@ abstract class PrivatePartnerActivity extends Activity {
         // Only a fresh launch routed from the already checked MainActivity is exempt.
         opened=saved==null&&PROCESS_GATE.equals(getIntent().getStringExtra(GATE));
         getIntent().removeExtra(GATE);
+        if(android.os.Build.VERSION.SDK_INT>=33)unregisterBack=Back.register(this,this::privateBack);
     }
     @Override protected void onStart(){
         super.onStart();front=true;
@@ -40,6 +43,7 @@ abstract class PrivatePartnerActivity extends Activity {
             SystemClock.elapsedRealtime()-away,false));
         if(authenticating)return;
         if(!verify){ready();return;}
+        dismissPrivateDialogs();
         cover();
         getWindow().getDecorView().post(()->{
             if(!front||isFinishing()||isDestroyed()||authenticating)return;
@@ -72,6 +76,7 @@ abstract class PrivatePartnerActivity extends Activity {
             shield=null;
             if(underlay!=null)underlay.setImportantForAccessibility(oldAccessibility);
         }
+        privateReady=true;
         onPrivateReady();
     }
     private void cover(){
@@ -89,23 +94,46 @@ abstract class PrivatePartnerActivity extends Activity {
         content.addView(shield,new FrameLayout.LayoutParams(-1,-1));shield.requestFocus();
     }
     @Override protected void onStop(){
-        front=false;
+        front=false;privateReady=false;dismissPrivateDialogs();
         if(!authenticating)away=SystemClock.elapsedRealtime();
         if(getSharedPreferences("privacy",MODE_PRIVATE).getBoolean("lock",false))cover();
         super.onStop();
     }
     protected abstract void onPrivateReady();
+    protected final boolean isPrivateReady(){return privateReady&&front&&!isFinishing()&&!isDestroyed();}
+    protected void privateBack(){finish();}
+    @Override public void onBackPressed(){privateBack();}
+    @Override protected void onDestroy(){
+        if(unregisterBack!=null)unregisterBack.run();
+        dismissPrivateDialogs();
+        super.onDestroy();
+    }
+    private static final class Back{
+        static Runnable register(Activity host,Runnable action){
+            android.window.OnBackInvokedDispatcher dispatcher=host.getOnBackInvokedDispatcher();
+            android.window.OnBackInvokedCallback callback=action::run;
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);
+            return ()->dispatcher.unregisterOnBackInvokedCallback(callback);
+        }
+    }
+    protected final void trackPrivateDialog(AlertDialog dialog){
+        privateWindows.removeIf(d->!d.isShowing());
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        privateWindows.add(dialog);
+    }
+    private void dismissPrivateDialogs(){
+        for(AlertDialog dialog:new java.util.ArrayList<>(privateWindows))dialog.dismiss();
+        privateWindows.clear();
+    }
     /** Dialogs are their own Windows: the Activity flag alone does not protect their contents. */
     protected final AlertDialog.Builder privateDialog(){
         return new AlertDialog.Builder(this){
             @Override public AlertDialog create(){
                 AlertDialog d=super.create();
-                if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                notePrivateDialog(d);
+                trackPrivateDialog(d);
                 return d;
             }
-            @Override public AlertDialog show(){AlertDialog d=create();d.show();return d;}
+            @Override public AlertDialog show(){AlertDialog d=create();if(isPrivateReady())d.show();return d;}
         };
     }
-    protected void notePrivateDialog(AlertDialog dialog){}
 }
