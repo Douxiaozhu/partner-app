@@ -1,0 +1,9 @@
+name: Partner archive staging
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo Staging only
