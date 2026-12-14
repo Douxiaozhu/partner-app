@@ -41,6 +41,7 @@ struct Profile: Codable, Equatable {
     var first = ""
     var second = ""
     var start: Date?
+    var startLocalDate: String?
     var firstPhoto: UUID?
     var secondPhoto: UUID?
     var theme = "玫瑰粉"
@@ -161,6 +162,7 @@ struct SpecialDay: Entry, Hashable {
     var id = UUID()
     var title = ""
     var date = Date()
+    var localDate: String?
     var yearly = true
     var remind = false
 }

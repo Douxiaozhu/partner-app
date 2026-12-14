@@ -8,6 +8,27 @@ enum WholeDiaryProjection {
     static let profileKeys: Set<String> = ["first", "second", "start", "startLocalDate", "firstPhoto", "secondPhoto"]
     static let maxPlain = 185_000
     static let chunkSize = 128 * 1024
+    static let maxProjectedBytes = 64 * 1024 * 1024
+
+    /// Keep old peers' blank-profile packet accepted; on this device it has no native digest.
+    static func isBlankProfile(_ packet: Packet) throws -> Bool {
+        guard packet.collection == "profile",
+              let raw = try dictionary(packet.plaintext)["value"] as? [String: Any] else { return false }
+        return try normalized(raw, in: "profile").isEmpty
+    }
+
+    static func order(_ collection: String, deleting: Bool) -> Int {
+        if deleting {
+            if collection == "dates" { return 5 }
+            if collection == "places" { return 6 }
+            if collection == "media" { return 7 }
+            return 4
+        }
+        if collection == "media" { return 0 }
+        if collection == "places" { return 1 }
+        if collection == "dates" { return 2 }
+        return 3
+    }
 
     struct Packet: Hashable, Sendable {
         let collection: String
@@ -32,6 +53,16 @@ enum WholeDiaryProjection {
         if section == "profile" {
             row = row.filter { profileKeys.contains($0.key) }
             for f in ["first", "second"] where (row[f] as? String)?.isEmpty == true { row.removeValue(forKey: f) }
+        }
+        let civilField = section == "profile" ? "startLocalDate" : section == "special" ? "localDate" : nil
+        if let civilField, let raw = row[civilField] {
+            guard let civil = raw as? String,
+                  civil.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z"#, options: .regularExpression) != nil else { throw fail() }
+            let parts = civil.split(separator: "-").compactMap { Int($0) }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+            guard parts.count == 3, parts[0] > 0,
+                  DateComponents(year: parts[0], month: parts[1], day: parts[2]).isValidDate(in: calendar) else { throw fail() }
         }
         if section == "plans" { row.removeValue(forKey: "calendarLink") }
         if section == "special", let old = row.removeValue(forKey: "remind"), row["notify"] == nil { row["notify"] = old }
@@ -107,6 +138,32 @@ enum WholeDiaryProjection {
         }
     }
 
+    /// Match the existing iOS place identity before strict backup validation. Only transport
+    /// projection is normalized; local backups keep exactly their original records.
+    private static func canonicalizePlaces(_ rows: inout [String: [[String: Any]]]) throws {
+        var canonical: [[String: Any]] = [], byKey: [[String]: String] = [:], aliases: [String: String] = [:]
+        let places = (rows["places"] ?? []).sorted { ($0["id"] as? String ?? "") < ($1["id"] as? String ?? "") }
+        for value in places {
+            guard let id = uuid(value["id"]), let uid = UUID(uuidString: id),
+                  let name = value["name"] as? String else { throw fail() }
+            let place = Place(id: uid, name: name, city: value["city"] as? String ?? "",
+                              latitude: value["latitude"] as? Double, longitude: value["longitude"] as? Double,
+                              streetAddress: value["streetAddress"] as? String, applePlaceID: value["applePlaceID"] as? String)
+            if let preferred = byKey[place.matchKey] { aliases[id] = preferred }
+            else { byKey[place.matchKey] = id; canonical.append(value) }
+        }
+        guard !aliases.isEmpty else { return }
+        rows["places"] = canonical
+        for section in ["dates", "plans", "wishes"] {
+            guard let current = rows[section] else { continue }
+            rows[section] = current.map { row in
+                var row = row
+                if let id = row["place"] as? String, let preferred = aliases[id] { row["place"] = preferred }
+                return row
+            }
+        }
+    }
+
     /// A complete merged view, NOT one pull page. Stage/verify all media before calling the platform store.
     static func snapshot(_ packets: [Packet], keeping local: Snapshot) throws -> Snapshot {
         var payload: [String: Any] = ["profile": ["first":"", "second":""]]
@@ -130,6 +187,7 @@ enum WholeDiaryProjection {
                 bySection[packet.collection, default: []].append(value)
             }
         }
+        try canonicalizePlaces(&bySection)
         for section in sections { payload[section] = bySection[section] ?? [] }
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         var next = try BackupInterop.snapshot(from: data, flavor: BackupFlavor.android.rawValue, version: 3)

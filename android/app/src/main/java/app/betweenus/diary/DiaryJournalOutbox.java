@@ -12,7 +12,7 @@ import java.util.Map;
 
 /**
  * Persist exact sealed requests before network I/O. No session, key or plaintext in this folder.
- * One revision per id at a time; a newer local edit does not replace a possibly accepted request.
+ * Replace or cancel a pending request only after a complete authenticated pull proves its base is current.
  * Pass an app-private no-backup directory and call on a serial disk queue.
  */
 final class DiaryJournalOutbox {
@@ -46,11 +46,13 @@ final class DiaryJournalOutbox {
             throw new IllegalArgumentException("同步请求格式无效。");
         return id;
     }
+    private File acceptedPath(String id){return new File(directory,path(id).getName()+".accepted");}
     private JSONObject read(File f)throws Exception {
         long size=f.length();
         if(size<=0||size>MAX_BODY)throw new IOException("待同步记录损坏，未更改原手帐。");
         JSONObject item=new JSONObject(new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8));
-        if(!f.equals(path(validate(item))))throw new IOException("待同步记录编号不一致。");
+        String id=validate(item);
+        if(!f.equals(path(id))&&!f.equals(acceptedPath(id))&&!f.getName().startsWith(id+".superseded-"))throw new IOException("待同步记录编号不一致。");
         return item;
     }
     private File[] rows()throws IOException {
@@ -86,11 +88,89 @@ final class DiaryJournalOutbox {
         File[] prior=rows();
         for(File f:prior)used+=f.length();
         if(prior.length>=8192||used+bytes.length>MAX_TOTAL)throw new IOException("待同步空间已满，原手帐未更改。");
+        writeAtomic(finalFile,bytes);
+    }
+    private void writeAtomic(File target,byte[] bytes)throws Exception {
+        if(bytes.length>MAX_BODY)throw new IOException("待同步记录过大。");
         File stage=File.createTempFile("journal-",".staged",directory);
-        try {
+        try{
             try(FileOutputStream out=new FileOutputStream(stage)){out.write(bytes);out.getFD().sync();}
-            Files.move(stage.toPath(),finalFile.toPath(),StandardCopyOption.ATOMIC_MOVE);
+            Files.move(stage.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         }finally{Files.deleteIfExists(stage.toPath());}
+    }
+    synchronized void replaceUnaccepted(JSONObject former,JSONObject newer,int provenVersion)throws Exception {
+        String id=validate(former);
+        if(provenVersion!=former.getInt("base")||!same(read(path(id)),former))throw new IOException("同步基准已变化。");
+        retainSuperseded(former);
+        if(newer==null){Files.delete(path(id).toPath());return;}
+        if(!id.equals(validate(newer))||newer.getInt("base")!=provenVersion)throw new IOException("同步基准已变化。");
+        byte[] bytes=newer.toString().getBytes(StandardCharsets.UTF_8);
+        long used=0;for(File f:rows())if(!f.equals(path(id)))used+=f.length();
+        if(used+bytes.length>MAX_TOTAL)throw new IOException("待同步空间已满，原手帐未更改。");
+        writeAtomic(path(id),bytes);
+    }
+    static final class Superseded {
+        final File file;final JSONObject operation;
+        Superseded(File file,JSONObject operation){this.file=file;this.operation=operation;}
+    }
+    synchronized java.util.List<Superseded> superseded()throws Exception{
+        java.util.List<Superseded> output=new java.util.ArrayList<>();
+        if(!directory.exists())return output;
+        File[] entries=directory.listFiles((d,n)->n.matches("[0-9a-f]{64}\\.superseded-[0-9a-f]{64}"));
+        if(entries==null||entries.length>8192)throw new IOException("无法读取尚未确认的同步记录。");
+        for(File file:entries)output.add(new Superseded(file,read(file)));
+        return output;
+    }
+    private void retainSuperseded(JSONObject former)throws Exception{
+        String id=validate(former);
+        byte[] bytes=former.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(former.getString("cipher").getBytes(StandardCharsets.UTF_8));
+        StringBuilder name=new StringBuilder(id+".superseded-");
+        for(byte b:digest)name.append(Character.forDigit((b&255)>>>4,16)).append(Character.forDigit(b&15,16));
+        File saved=new File(directory,name.toString());
+        if(saved.exists()){if(!same(read(saved),former))throw new IOException("无法确认上次同步。");return;}
+        java.util.List<Superseded> items=superseded();
+        long total=bytes.length;for(Superseded item:items)total+=item.file.length();
+        if(items.size()>=8192||total>MAX_TOTAL)throw new IOException("待同步空间已满，原手帐未更改。");
+        writeAtomic(saved,bytes);
+    }
+    synchronized void finishSuperseded(Superseded original,boolean accepted)throws Exception{
+        if(!same(read(original.file),original.operation))throw new IOException("无法确认上次同步。");
+        if(accepted)saveAcceptance(original.operation);
+        Files.delete(original.file.toPath());
+    }
+    synchronized Map<String,JSONObject> accepted()throws Exception {
+        Map<String,JSONObject> result=new TreeMap<>();
+        if(!directory.exists())return result;
+        File[] files=directory.listFiles((d,n)->n.matches("[0-9a-f]{64}\\.json\\.accepted"));
+        if(files==null||files.length>8192)throw new IOException("无法读取同步确认。");
+        for(File f:files){JSONObject op=read(f);result.put(op.getString("id"),op);}
+        return result;
+    }
+    synchronized boolean retainAcceptance(JSONObject op,String returnedId,int returnedVersion)throws Exception {
+        String id=validate(op);
+        File pending=path(id);
+        if(!id.equals(returnedId)||returnedVersion!=op.getInt("base")+1||!pending.exists()||!same(read(pending),op))return false;
+        // If interrupted between these writes, the exact pending packet remains safe to acknowledge again.
+        saveAcceptance(op);
+        return Files.deleteIfExists(pending.toPath());
+    }
+    private void saveAcceptance(JSONObject op)throws Exception{
+        File saved=acceptedPath(validate(op));
+        if(saved.exists()){
+            JSONObject prior=read(saved);
+            if(prior.getInt("base")>op.getInt("base"))return;
+            if(prior.getInt("base")==op.getInt("base")&&!same(prior,op))
+                throw new IOException("无法确认上次同步。");
+        }
+        writeAtomic(saved,op.toString().getBytes(StandardCharsets.UTF_8));
+    }
+    synchronized void pruneAccepted(JSONObject checkpointRecords)throws Exception {
+        for(JSONObject op:accepted().values()){
+            JSONObject record=checkpointRecords.optJSONObject(op.getString("id"));
+            if(record!=null&&record.getInt("version")>=op.getInt("base")+1)
+                Files.deleteIfExists(acceptedPath(op.getString("id")).toPath());
+        }
     }
     /** Park a sealed legacy request without deleting it or replaying it. */
     synchronized void quarantine(JSONObject op)throws Exception {

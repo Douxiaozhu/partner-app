@@ -34,13 +34,16 @@ struct WholeDiaryOutbox {
               op.cipher.range(of: #"\A[A-Za-z0-9_-]{39,250000}\z"#,options:.regularExpression) != nil else { throw fail() }
         return try file(op.id)
     }
-    private func read(_ url: URL) throws -> Queued {
+    private func read(_ url: URL, history: Bool = false) throws -> Queued {
         let values=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, let size=values.fileSize, (1...maximum).contains(size) else { throw fail() }
         let operation=try JSONDecoder().decode(Queued.self,from:Data(contentsOf:url))
         let expected=try validate(operation).resolvingSymlinksInPath().standardizedFileURL.path
         let actual=url.resolvingSymlinksInPath().standardizedFileURL.path
-        guard expected==actual else { throw fail() }
+        if history {
+            guard url.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL,
+                  url.lastPathComponent.hasPrefix(operation.id + ".retry-") else { throw fail() }
+        } else if expected != actual { throw fail() }
         return operation
     }
     private func paths() throws -> [URL] {
@@ -59,7 +62,7 @@ struct WholeDiaryOutbox {
     }
 
     // All calls are serialized by the per-scope coordinator.
-    func pending() throws -> [Queued] { try paths().map(read) }
+    func pending() throws -> [Queued] { try paths().map { try read($0) } }
     func hold(_ op: Queued) throws {
         let target=try validate(op)
         if manager.fileExists(atPath:target.path){
@@ -77,6 +80,48 @@ struct WholeDiaryOutbox {
         try bytes.write(to:target,options:.atomic)
         #endif
     }
+    /// Only use after an authenticated complete pull proved the request was not accepted.
+    /// A newer native edit is already durable and can recreate the operation after a crash.
+    func removeUnsent(_ queued: Queued, remoteVersion: Int) throws {
+        let target = try validate(queued)
+        guard remoteVersion == queued.base, try read(target) == queued else { throw fail() }
+        // A timed-out HTTP request can still commit after our pull. Preserve sealed evidence
+        // separately; this file can never be replayed as an active operation.
+        let evidence = target.deletingPathExtension().appendingPathExtension("retry-" + UUID().uuidString.lowercased())
+        try manager.moveItem(at: target, to: evidence)
+    }
+
+    struct Evidence {
+        let file: URL
+        let op: Queued
+    }
+    func evidence() throws -> [Evidence] {
+        if !manager.fileExists(atPath:root.path) { return [] }
+        let entries=try manager.contentsOfDirectory(at:root,includingPropertiesForKeys:[.fileSizeKey,.contentModificationDateKey],
+                                                    options:[.skipsHiddenFiles])
+            .filter { $0.lastPathComponent.range(of: #"\A[0-9a-f]{64}\.retry-[0-9a-f-]{36}\z"#,options:.regularExpression) != nil }
+        var total=0
+        var latest:[Evidence]=[]
+        for url in entries.sorted(by: { lhs,rhs in
+            let a=(try? lhs.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let b=(try? rhs.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return a > b
+        }) {
+            let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? maximum
+            if latest.count >= 256 || total + size > 16 * 1024 * 1024 {
+                try manager.removeItem(at:url)
+                continue
+            }
+            total+=size
+            latest.append(.init(file:url,op:try read(url,history:true)))
+        }
+        return latest
+    }
+    func finishEvidence(_ evidence: Evidence) throws {
+        guard try read(evidence.file,history:true)==evidence.op else {throw fail()}
+        try manager.removeItem(at:evidence.file)
+    }
+
     @discardableResult
     func acknowledge(_ sent:Queued, id:String, version:Int)throws -> Bool {
         let target=try validate(sent)

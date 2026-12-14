@@ -10,6 +10,15 @@ enum WholeDiaryDelta {
     struct Checkpoint: Codable, Sendable {
         let records: [String:Applied]
     }
+    static func acknowledged(_ records: [String: Applied], id: String, base: Int,
+                             version: Int, localDigest: String?) -> [String: Applied]? {
+        guard version > 0, version - 1 == base, records[id]?.version ?? 0 <= version else { return nil }
+        if records[id]?.version == version { return records }
+        var result = records
+        result[id] = Applied(version: version, localDigest: localDigest)
+        return result
+    }
+
     enum ReceiveGate: Equatable { case allow, pendingLocal, incomplete }
     /// Metadata digests identify local edits, including new or deleted photo references.
     /// Chunk bytes are immutable and validated during install; a missing local copy can be restored.

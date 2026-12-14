@@ -2,6 +2,7 @@ package app.betweenus.diary;
 
 import android.content.Context;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,8 +13,9 @@ import java.util.function.BooleanSupplier;
 final class DiaryJournalForeground {
     static String agreement(String u,String s){return "journal-agree:"+u+":"+s;}
     static final class Result {
-        final DiaryStore mirror; final String status; final boolean detached;
-        Result(DiaryStore d,String text,boolean gone){mirror=d;status=text;detached=gone;}
+        final DiaryStore mirror; final String status; final boolean detached, more;
+        Result(DiaryStore d,String text,boolean gone){this(d,text,gone,false);}
+        Result(DiaryStore d,String text,boolean gone,boolean more){mirror=d;status=text;detached=gone;this.more=more;}
     }
     private final Context app;
     private final BooleanSupplier running;
@@ -23,7 +25,6 @@ final class DiaryJournalForeground {
     private long cursor;
     private final Map<String,DiaryJournalInbox.Entry> inbox=new TreeMap<>();
     private String receivingScope;
-    private boolean complete;
     DiaryJournalForeground(Context app,BooleanSupplier running){this.app=app.getApplicationContext();this.running=running;vault=new SharedSecureStore(this.app);}
     private static IOException stale(){return new IOException("同步已暂停。原手帐没有改动。");}
     private void active()throws Exception {
@@ -32,6 +33,7 @@ final class DiaryJournalForeground {
         if(raw==null)throw stale();
         JSONObject current=new JSONObject(raw);
         if(!user.equals(current.optString("name"))||!token.equals(current.optString("token"))||
+            !circle.equals(vault.get("circle:"+user+":"+space))||
             !"yes-v1".equals(vault.get(agreement(user,space))))throw stale();
     }
     private JSONObject verify(JSONObject response)throws Exception {
@@ -56,26 +58,26 @@ final class DiaryJournalForeground {
         SharedCipher.key(circle);
         if(!"yes-v1".equals(vault.get(agreement(user,space))))return detached("");
         active();
-        if(!retainedScope.equals(user+":"+space+":"+circle)){retainedScope=user+":"+space+":"+circle;inbox.clear();cursor=0;complete=false;}
+        if(!retainedScope.equals(user+":"+space+":"+circle)){retainedScope=user+":"+space+":"+circle;inbox.clear();cursor=0;}
         if(requested!=null){
             if(!requested.equals(space)||!user.equals(requestedAccount))throw new IOException("绑定已变化，没有覆盖本机记录。");
             if(!retainedScope.equals(receivingScope)){
-                inbox.clear();cursor=0;complete=false;receivingScope=retainedScope;
+                inbox.clear();cursor=0;receivingScope=retainedScope;
             }
             try{
                 Result result=receiveFromStart();
                 if(result.mirror!=null)receivingScope=null;
                 return result;
             }catch(Exception failed){
-                receivingScope=null;inbox.clear();cursor=0;complete=false;throw failed;
+                receivingScope=null;inbox.clear();cursor=0;throw failed;
             }
         }
-        if(receivingScope!=null){receivingScope=null;inbox.clear();cursor=0;complete=false;}
+        if(receivingScope!=null){receivingScope=null;inbox.clear();cursor=0;}
         JSONObject state=verify(SyncPilot.journalStatus(token));
         if(!state.getBoolean("consented"))state=verify(SyncPilot.journalConsent(token,space));
         if(!state.getBoolean("ready"))return new Result(null,"正在等另一半确认共享历史。",false);
         if(!state.getBoolean("imported")){
-            if(!seed())return new Result(null,"正在同步你的历史记录和照片；已完成的部分会自动续上。",false);
+            if(!seed())return new Result(null,"正在同步你的历史记录和照片；已完成的部分会自动续上。",false,true);
             active();state=verify(SyncPilot.journalFinishImport(token,space));
             if(!state.getBoolean("imported"))throw stale();
         }
@@ -83,11 +85,11 @@ final class DiaryJournalForeground {
         DiaryStore mirror=new DiaryStore(app,user,space);
         DiaryStore.MirrorRead prior=mirror.readMirror();
         if(prior.checkpoint==null&&!"empty".equals(prior.stamp))throw new IOException("共同手帐已有本机记录，本次没有覆盖。");
-        if(!loadPages(8))return new Result(null,"正在下载并核对共同手帐…",false);
+        if(!loadPages(8))return new Result(null,"正在下载并核对共同手帐…",false,true);
         return reconcile(mirror,prior);
     }
     private Result detached(String status){
-        retainedScope="";inbox.clear();cursor=0;complete=false;circle=null;token=null;
+        retainedScope="";inbox.clear();cursor=0;circle=null;token=null;
         return new Result(null,status,true);
     }
     private Result receiveFromStart()throws Exception {
@@ -106,10 +108,10 @@ final class DiaryJournalForeground {
             DiaryJournalProjection.Projection old=DiaryJournalProjection.collect(new DiaryStore(app).load());
             if(!old.rows.isEmpty()||!old.photos.isEmpty()){
                 String seed=vault.get("journal-seed:"+user+":"+space);
-                if(seed==null||!seed.startsWith(fingerprint(old)+":"))throw pending;
+                if(seed==null||!(seed.startsWith(fingerprint(old)+":")||seed.startsWith("topo:"+fingerprint(old)+":")))throw pending;
             }
         }
-        if(!loadPages(8))return new Result(null,"正在从头下载并核对云端记录。",false);
+        if(!loadPages(8))return new Result(null,"正在从头下载并核对云端记录。",false,true);
         Map<String,String> digests=new HashMap<>();
         for(DiaryJournalProjection.Row row:local.rows.values())
             digests.put(DiaryJournalCipher.identity(circle,row.collection,row.stable),DiaryJournalDelta.digest(row));
@@ -117,10 +119,10 @@ final class DiaryJournalForeground {
         for(DiaryJournalInbox.Entry row:inbox.values())if(!"media".equals(row.collection))revisions.put(row.id,row.version);
         if(previous.checkpoint!=null&&previous.checkpoint.optLong("cursor",-1)>cursor)throw stale();
         DiaryJournalDelta.ReceiveGate allowed=DiaryJournalDelta.receiveGate(
-            previous.checkpoint==null?new JSONObject():previous.checkpoint.optJSONObject("records"),digests,revisions);
+            bases(previous,new DiaryJournalOutbox(new File(app.getNoBackupFilesDir(),"journal-live"),user,space)),digests,revisions);
         if(allowed==DiaryJournalDelta.ReceiveGate.INCOMPLETE)throw new IOException("云端记录不完整，没有覆盖本机记录。");
         if(allowed!=DiaryJournalDelta.ReceiveGate.ALLOW)throw pending;
-        return install(mirror,previous,true);
+        return install(mirror,previous,true,Collections.emptyMap(),new JSONObject());
     }
     private boolean loadPages(int limit)throws Exception {
         for(int index=0;index<limit;index++){
@@ -128,9 +130,9 @@ final class DiaryJournalForeground {
             DiaryJournalInbox.Page page=DiaryJournalInbox.read(SyncPilot.journalPull(token,space,cursor),space,circle,cursor,inbox);
             active();
             for(DiaryJournalInbox.Entry row:page.entries)inbox.put(row.id,row);
-            cursor=page.cursor;complete=!page.more;
+            cursor=page.cursor;
             if(inbox.size()>8192)throw stale();
-            if(complete)return true;
+            if(!page.more)return true;
         }
         return false;
     }
@@ -168,7 +170,7 @@ final class DiaryJournalForeground {
             if(e!=null&&!e.deleted&&e.version==1){
                 if("profile".equals(e.collection))return DiaryModel.object("id",id,"version",1,"seq",e.seq);
                 DiaryJournalProjection.Row local=new DiaryJournalProjection.Row(expected.getString("collection"),e.stable,expected.getJSONObject("value"));
-                if(DiaryJournalDelta.digest(local).equals(DiaryJournalDelta.digest(new DiaryJournalProjection.Row(e.collection,e.stable,e.value))))
+                if(Objects.equals(DiaryJournalDelta.digest(local),DiaryJournalDelta.digest(new DiaryJournalProjection.Row(e.collection,e.stable,e.value))))
                     return DiaryModel.object("id",id,"version",1,"seq",e.seq);
             }
             throw new IOException("两边有同一条历史但内容不同。没有覆盖，请保留原手帐。");
@@ -180,32 +182,37 @@ final class DiaryJournalForeground {
         JSONObject proof=DiaryJournalSender.acknowledgedInInbox(space,circle,op,inbox.get(id));
         if(proof!=null)return proof;
         DiaryJournalInbox.Entry before=inbox.get(id);
-        if(before!=null&&before.version>op.getInt("base"))throw unconfirmed();
+        if(before!=null&&before.version>op.getInt("base"))throw new ChangedRemote();
         try{return SyncPilot.journalPush(token,space,id,op.getInt("base"),op.getString("cipher"),op.getBoolean("deleted"));}
         catch(SyncPilot.Problem problem){
             if(!"edit_conflict".equals(problem.code))throw problem;
             if(!loadPages(8))throw new IOException("正在核对上次发送的改动，本机记录已保留。");
             active();
             proof=DiaryJournalSender.acknowledgedInInbox(space,circle,op,inbox.get(id));
-            if(proof==null)throw unconfirmed();
+            if(proof==null)throw new ChangedRemote();
             return proof;
         }
     }
-    private static IOException unconfirmed(){
-        return new IOException("云端已有不同版本，未覆盖本机或对方的改动。");
+    private static final class ChangedRemote extends IOException {}
+    private static List<DiaryJournalProjection.Row> ordered(Collection<DiaryJournalProjection.Row> rows){
+        List<DiaryJournalProjection.Row> list=new ArrayList<>(rows);
+        list.sort(Comparator.comparingInt((DiaryJournalProjection.Row row)->DiaryJournalDelta.sendOrder(row,false))
+            .thenComparing(row->row.collection).thenComparing(row->row.stable));
+        return list;
     }
     private boolean seed()throws Exception {
         active();
         DiaryStore source=new DiaryStore(app);
         DiaryJournalProjection.Projection projection=DiaryJournalProjection.collect(source.load());
         String fingerprint=fingerprint(projection), name="journal-seed:"+user+":"+space;
-        String prior=vault.get(name);int position=0;
+        String prior=vault.get(name);int position=0;boolean topological=prior==null||prior.startsWith("topo:");
         if(prior!=null){
-            String[] parts=prior.split(":",-1);
+            String[] parts=(topological?prior.substring(5):prior).split(":",-1);
             if(parts.length!=2||!parts[0].equals(fingerprint)||!parts[1].matches("0|[1-9][0-9]{0,4}"))
                 throw new IOException("首次同步期间原手帐又有修改，没有覆盖任何记录。");
             position=Integer.parseInt(parts[1]);
-        }else{active();vault.put(name,fingerprint+":0");}
+        }else{active();vault.put(name,"topo:"+fingerprint+":0");}
+        String seedBasis=(topological?"topo:":"")+fingerprint;
         DiaryJournalOutbox outbox=new DiaryJournalOutbox(new File(app.getNoBackupFilesDir(),"journal-bootstrap"),user,space);
         DiaryJournalSender sender=new DiaryJournalSender(space,circle,outbox,op->pushSeed(op,projection),running);
         int offset=0,sent=0;final int budget=8;
@@ -224,61 +231,137 @@ final class DiaryJournalForeground {
                     DiaryModel.object("id",photo.getKey(),"index",i,"count",count,"data",Base64.getEncoder().encodeToString(piece)));
                 sender.enqueue(packet,0,false);
                 if(sender.flush(1)!=1)throw stale();
-                active();vault.put(name,fingerprint+":"+offset);sent++;
+                active();vault.put(name,seedBasis+":"+offset);sent++;
             }
         }
-        for(DiaryJournalProjection.Row packet:projection.rows.values()){
+        for(DiaryJournalProjection.Row packet:topological?ordered(projection.rows.values()):projection.rows.values()){
             if(offset++<position)continue;
             if(sent>=budget)return false;
             active();sender.enqueue(packet,0,false);
             if(sender.flush(1)!=1)throw stale();
-            active();vault.put(name,fingerprint+":"+offset);sent++;
+            active();vault.put(name,seedBasis+":"+offset);sent++;
         }
         if(offset<position||!outbox.pending().isEmpty()||!fingerprint.equals(fingerprint(DiaryJournalProjection.collect(source.load()))))throw stale();
         return true;
     }
 
-    /** Builds a whole validated checkpoint; never writes partial graphs or drops local pending edits. */
+    private JSONObject bases(DiaryStore.MirrorRead prior,DiaryJournalOutbox queue)throws Exception {
+        JSONObject old=prior.checkpoint==null?new JSONObject():prior.checkpoint.optJSONObject("records");
+        if(old==null)throw stale();
+        JSONObject applied=new JSONObject(old.toString());
+        for(JSONObject accepted:queue.accepted().values()){
+            JSONObject clear=DiaryJournalSender.clearOperation(space,circle,accepted);
+            if("media".equals(clear.getString("collection")))continue;
+            String key=accepted.getString("id");
+            int version=accepted.getInt("base")+1;
+            JSONObject current=applied.optJSONObject(key);
+            if(current!=null&&current.getInt("version")>=version)continue;
+            DiaryJournalInbox.Entry verified=inbox.get(key);
+            if(verified==null||verified.version<version)throw stale();
+            JSONObject exact=DiaryModel.object("version",version);
+            // JSON null (not a missing key) represents accepted removal or a cleared profile.
+            String digest=DiaryJournalSender.operationDigest(space,circle,accepted);
+            exact.put("digest",digest==null?JSONObject.NULL:digest);
+            applied.put(key,exact);
+        }
+        return applied;
+    }
+    private static String nullableDigest(JSONObject record)throws Exception {
+        return record==null||record.isNull("digest")?null:record.getString("digest");
+    }
+    private DiaryJournalProjection.Row removal(DiaryJournalInbox.Entry remote){
+        return new DiaryJournalProjection.Row(remote.collection,remote.stable,DiaryModel.object("id",remote.stable));
+    }
+    private static void referencedPhotos(DiaryJournalProjection.Row row,Set<String> names)throws Exception{
+        if("profile".equals(row.collection)){
+            for(String key:new String[]{"firstPhoto","secondPhoto"})if(row.value.has(key))names.add(row.value.getString(key));
+        }
+        JSONArray photos=row.value.optJSONArray("photos");
+        if(photos!=null)for(int index=0;index<photos.length();index++)names.add(photos.getString(index));
+    }
+    private void refreshPending(DiaryJournalOutbox queue,DiaryJournalSender sender,DiaryJournalProjection.Projection local,
+        Map<String,DiaryJournalProjection.Row> locals)throws Exception {
+        for(DiaryJournalOutbox.Superseded previous:queue.superseded()){
+            active();
+            JSONObject queued=previous.operation;
+            DiaryJournalInbox.Entry remote=inbox.get(queued.getString("id"));
+            if(remote==null||remote.version<=queued.getInt("base"))continue;
+            boolean accepted=!privateUpload(queued,local)&&DiaryJournalSender.acknowledgedInInbox(space,circle,queued,remote)!=null;
+            queue.finishSuperseded(previous,accepted);
+        }
+        for(JSONObject queued:queue.pending().values()){
+            active();
+            if(privateUpload(queued,local)){queue.quarantine(queued);continue;}
+            String key=queued.getString("id");int base=queued.getInt("base");
+            DiaryJournalInbox.Entry remote=inbox.get(key);
+            JSONObject proof=DiaryJournalSender.acknowledgedInInbox(space,circle,queued,remote);
+            if(proof!=null){if(!sender.confirm(queued,proof))throw stale();continue;}
+            int revision=remote==null?0:remote.version;
+            if(revision<base)throw stale();
+            if(revision>base){
+                // This packet can no longer be applied. Keep its sealed bytes, never force it over the peer.
+                queue.quarantine(queued);continue;
+            }
+            JSONObject clear=DiaryJournalSender.clearOperation(space,circle,queued);
+            if("media".equals(clear.getString("collection")))continue;
+            DiaryJournalProjection.Row current=locals.get(key);
+            if("profile".equals(clear.getString("collection"))&&current==null&&base>0)current=DiaryJournalDelta.emptyProfile();
+            String actual=current==null?null:DiaryJournalDelta.digest(current);
+            String cloud=remote==null||remote.deleted?null:DiaryJournalDelta.digest(remote.record());
+            boolean deleted=current==null;
+            if(Objects.equals(actual,cloud))sender.replaceUnaccepted(queued,null,false,revision);
+            else if(deleted!=queued.getBoolean("deleted")||
+                !Objects.equals(actual,DiaryJournalSender.operationDigest(space,circle,queued)))
+                sender.replaceUnaccepted(queued,deleted?removal(remote):current,deleted,revision);
+        }
+    }
+
+    /** Compares each row independently, preserving unsolved rows on this device. */
     private Result reconcile(DiaryStore mirror,DiaryStore.MirrorRead prior)throws Exception {
         active();
         DiaryJournalProjection.Projection local=DiaryJournalProjection.collect(prior.model);
         Map<String,DiaryJournalProjection.Row> localRows=new TreeMap<>();
         for(DiaryJournalProjection.Row row:local.rows.values())localRows.put(DiaryJournalCipher.identity(circle,row.collection,row.stable),row);
         DiaryJournalOutbox queue=new DiaryJournalOutbox(new File(app.getNoBackupFilesDir(),"journal-live"),user,space);
-        for(JSONObject queued:queue.pending().values()){
-            active();
-            if(privateUpload(queued,local))queue.quarantine(queued);
-        }
-        DiaryJournalSender sender=new DiaryJournalSender(space,circle,queue,op->pushLive(op,local),running);
-        if(!queue.pending().isEmpty()){sender.flush(8);return new Result(null,"正在补传上次的改动。",false);}
-        JSONObject applied=prior.checkpoint==null?new JSONObject():prior.checkpoint.optJSONObject("records");
-        if(applied==null)throw stale();
+        DiaryJournalSender sender=new DiaryJournalSender(space,circle,queue,op->pushLive(op,local),running,true);
+        refreshPending(queue,sender,local,localRows);
+        JSONObject applied=bases(prior,queue);
         Set<String> keys=new TreeSet<>(inbox.keySet());keys.addAll(localRows.keySet());
         for(Iterator<?> i=applied.keys();i.hasNext();)keys.add((String)i.next());
         List<DiaryJournalProjection.Row> pendingRows=new ArrayList<>();
         List<DiaryJournalInbox.Entry> removals=new ArrayList<>();
         Set<String> stageNewPhotoIDs=new TreeSet<>();
+        Map<String,DiaryJournalProjection.Row> conflicts=new HashMap<>();
         for(String key:keys){
             DiaryJournalInbox.Entry remote=inbox.get(key);
             if(remote!=null&&("media".equals(remote.collection)||DiaryJournalProjection.privateGift(remote.collection,remote.value)))continue;
             DiaryJournalProjection.Row mine=localRows.get(key);
             JSONObject former=applied.optJSONObject(key);
             int baseVersion=former==null?0:former.getInt("version");
-            String basis=former==null||former.isNull("digest")?null:former.getString("digest");
+            String basis=nullableDigest(former);
             int cloud=remote==null?0:remote.version;
             String digest=mine==null?null:DiaryJournalDelta.digest(mine);
-            boolean equals=mine==null?(remote==null||remote.deleted):(remote!=null&&!remote.deleted&&digest.equals(DiaryJournalDelta.digest(remote.record())));
+            boolean equals=mine==null?(remote==null||remote.deleted||"profile".equals(remote.collection)&&DiaryJournalDelta.blankProfile(remote.value)):
+                (remote!=null&&!remote.deleted&&Objects.equals(digest,DiaryJournalDelta.digest(remote.record())));
             DiaryJournalDelta.Next plan=DiaryJournalDelta.plan(baseVersion,basis,cloud,remote!=null&&remote.deleted,digest,equals);
-            if(plan==DiaryJournalDelta.Next.CONFLICT)throw new IOException("你和另一半改了同一条记录。两边的记录都保留，没有互相覆盖。");
-            if(plan==DiaryJournalDelta.Next.PUSH){pendingRows.add(mine);stageNewPhotoIDs.addAll(local.photos.keySet());}
+            if(plan==DiaryJournalDelta.Next.CONFLICT){conflicts.put(key,mine);continue;}
+            if(plan==DiaryJournalDelta.Next.PUSH){pendingRows.add(mine);referencedPhotos(mine,stageNewPhotoIDs);}
             if(plan==DiaryJournalDelta.Next.DELETE){
                 if(remote==null||remote.deleted)throw stale();
-                removals.add(remote);
+                if("profile".equals(remote.collection))pendingRows.add(DiaryJournalDelta.emptyProfile());
+                else removals.add(remote);
             }
         }
-        if(!pendingRows.isEmpty()||!removals.isEmpty()){
+        if(!conflicts.isEmpty()){
+            expandConflictComponent(conflicts,localRows);
+            pendingRows.removeIf(row->conflictRow(conflicts,row));
+            removals.removeIf(row->conflicts.containsKey(row.id));
+            stageNewPhotoIDs.clear();
+            for(DiaryJournalProjection.Row row:pendingRows)referencedPhotos(row,stageNewPhotoIDs);
+        }
+        try {
             int sent=0;
-            // JPEG IDs are immutable. Send newly referenced bytes before sending metadata referring to them.
+            // Upload dependent photos, then parent records, then entries using those parents.
             for(String id:stageNewPhotoIDs){
                 byte[] bytes=mirror.syncPhoto(local.photos.get(id));
                 List<DiaryJournalProjection.Row> pieces=new ArrayList<>();
@@ -287,38 +370,120 @@ final class DiaryJournalForeground {
                     String rowID=DiaryJournalCipher.identity(circle,piece.collection,piece.stable);
                     DiaryJournalInbox.Entry previous=inbox.get(rowID);
                     if(previous!=null){
-                        if(previous.deleted||!DiaryJournalDelta.digest(piece).equals(DiaryJournalDelta.digest(new DiaryJournalProjection.Row(previous.collection,previous.stable,previous.value))))
+                        if(previous.deleted||!Objects.equals(DiaryJournalDelta.digest(piece),DiaryJournalDelta.digest(new DiaryJournalProjection.Row(previous.collection,previous.stable,previous.value))))
                             throw new IOException("照片编号冲突，未覆盖旧照片。");
                         continue;
                     }
-                    if(sent==8)return new Result(null,"正在同步新的照片。",false);
-                    active();sender.enqueue(piece,0,false);sender.flush(1);sent++;
+                    if(sent==8)return workRemaining("正在同步新的照片。");
+                    send(sender,queue,piece,0,false);sent++;
                 }
             }
-            for(DiaryJournalProjection.Row row:pendingRows){
+            for(DiaryJournalProjection.Row row:ordered(pendingRows)){
                 if(sent==8)break;
                 DiaryJournalInbox.Entry known=inbox.get(DiaryJournalCipher.identity(circle,row.collection,row.stable));
-                active();sender.enqueue(row,known==null?0:known.version,false);sender.flush(1);sent++;
+                send(sender,queue,row,known==null?0:known.version,false);sent++;
             }
+            removals.sort(Comparator.comparingInt((DiaryJournalInbox.Entry e)->DiaryJournalDelta.sendOrder(removal(e),true))
+                .thenComparing(e->e.collection).thenComparing(e->e.stable));
             for(DiaryJournalInbox.Entry gone:removals){
                 if(sent==8)break;
-                active();sender.enqueue(gone.record(),gone.version,true);sender.flush(1);sent++;
+                if(wouldOrphan(gone,removals,conflicts,pendingRows)){conflicts.put(gone.id,null);continue;}
+                send(sender,queue,removal(gone),gone.version,true);sent++;
             }
-            return new Result(null,"正在发送共同手帐里的改动。",false);
+            if(sent>0)return workRemaining("正在发送共同手帐里的改动。");
+        }catch(ChangedRemote moved){
+            return workRemaining("云端有新改动，正在核对版本。");
         }
-        if(prior.checkpoint!=null&&prior.checkpoint.optLong("cursor",-1)==cursor)
-            return new Result(mirror,"共同手帐已同步。",false);
-        return install(mirror,prior,false);
+        if(DiaryJournalDelta.checkpointCurrent(prior.checkpoint,cursor,inbox.values(),conflicts.keySet())){
+            queue.pruneAccepted(prior.checkpoint.getJSONObject("records"));
+            return new Result(mirror,conflicts.isEmpty()?"共同手帐已同步。":conflictNotice(),false);
+        }
+        Result result=install(mirror,prior,false,conflicts,applied);
+        queue.pruneAccepted(mirror.readMirror().checkpoint.getJSONObject("records"));
+        return result;
     }
-    private Result install(DiaryStore mirror,DiaryStore.MirrorRead prior,boolean rebuild)throws Exception {
+    private boolean conflictRow(Map<String,DiaryJournalProjection.Row> conflicts,DiaryJournalProjection.Row check){
+        for(DiaryJournalProjection.Row row:conflicts.values())
+            if(row!=null&&row.collection.equals(check.collection)&&row.stable.equals(check.stable))return true;
+        return false;
+    }
+    private void expandConflictComponent(Map<String,DiaryJournalProjection.Row> frozen,Map<String,DiaryJournalProjection.Row> local)throws Exception{
+        Map<String,Set<String>> edges=new HashMap<>();
+        Map<String,String> places=new HashMap<>(),dates=new HashMap<>();
+        Map<List<String>,String> placeGroup=new HashMap<>();
+        for(Map.Entry<String,DiaryJournalProjection.Row> item:local.entrySet()){
+            DiaryJournalProjection.Row row=item.getValue();
+            rememberVertex(places,dates,placeGroup,edges,item.getKey(),row);
+        }
+        for(DiaryJournalInbox.Entry row:inbox.values()){
+            if(row.deleted||"media".equals(row.collection)||DiaryJournalProjection.privateGift(row.collection,row.value))continue;
+            rememberVertex(places,dates,placeGroup,edges,row.id,row.record());
+        }
+        for(Map.Entry<String,DiaryJournalProjection.Row> item:local.entrySet())
+            relate(edges,places,dates,item.getKey(),item.getValue().value);
+        for(DiaryJournalInbox.Entry row:inbox.values())
+            if(!row.deleted&&!"media".equals(row.collection)&&!DiaryJournalProjection.privateGift(row.collection,row.value))relate(edges,places,dates,row.id,row.value);
+        ArrayDeque<String> work=new ArrayDeque<>(frozen.keySet());
+        while(!work.isEmpty()){
+            for(String next:edges.getOrDefault(work.remove(),Collections.emptySet())){
+                if(!frozen.containsKey(next)){frozen.put(next,local.get(next));work.add(next);}
+            }
+        }
+    }
+    private static void rememberVertex(Map<String,String> places,Map<String,String> dates,Map<List<String>,String> groups,
+        Map<String,Set<String>> edges,String key,DiaryJournalProjection.Row row){
+        if("dates".equals(row.collection))dates.put(row.stable,key);
+        if(!"places".equals(row.collection))return;
+        places.put(row.stable,key);
+        String primary=groups.putIfAbsent(DiaryJournalProjection.placeKey(row.value),key);
+        if(primary!=null)edge(edges,key,primary);
+    }
+    private static void relate(Map<String,Set<String>> edges,Map<String,String> places,Map<String,String> dates,String key,JSONObject value){
+        edge(edges,key,places.get(value.optString("place")));
+        edge(edges,key,dates.get(value.optString("dateLink")));
+        edge(edges,key,dates.get(value.optString("dateID")));
+    }
+    private static void edge(Map<String,Set<String>> edges,String left,String right){
+        if(right==null||left.equals(right))return;
+        edges.computeIfAbsent(left,k->new HashSet<>()).add(right);
+        edges.computeIfAbsent(right,k->new HashSet<>()).add(left);
+    }
+    private boolean wouldOrphan(DiaryJournalInbox.Entry parent,List<DiaryJournalInbox.Entry> removals,
+        Map<String,DiaryJournalProjection.Row> conflicts,List<DiaryJournalProjection.Row> updates){
+        String[] refs="places".equals(parent.collection)?new String[]{"place"}:"dates".equals(parent.collection)?new String[]{"dateLink","dateID"}:new String[0];
+        if(refs.length==0)return false;
+        for(DiaryJournalInbox.Entry row:inbox.values()){
+            if(row.deleted||removals.contains(row))continue;
+            boolean replaced=false;
+            for(DiaryJournalProjection.Row change:updates)
+                if(row.stable.equals(change.stable)&&row.collection.equals(change.collection)){replaced=true;break;}
+            if(!replaced)for(String ref:refs)if(parent.stable.equals(row.value.optString(ref)))return true;
+        }
+        for(DiaryJournalProjection.Row row:conflicts.values())if(row!=null)
+            for(String ref:refs)if(parent.stable.equals(row.value.optString(ref)))return true;
+        return false;
+    }
+    private void send(DiaryJournalSender sender,DiaryJournalOutbox queue,DiaryJournalProjection.Row row,int base,boolean deleted)throws Exception {
+        active();
+        String id=DiaryJournalCipher.identity(circle,row.collection,row.stable);
+        if(queue.operation(id)==null)sender.enqueue(row,base,deleted);
+        JSONObject packet=queue.operation(id);
+        if(packet==null||packet.getInt("base")!=base||packet.getBoolean("deleted")!=deleted)throw stale();
+        sender.sendOne(packet);
+    }
+    private static Result workRemaining(String text){return new Result(null,text,false,true);}
+    private static String conflictNotice(){return "有记录在两部手机上同时修改。双方版本均保留，其他记录继续同步。";}
+    private Result install(DiaryStore mirror,DiaryStore.MirrorRead prior,boolean rebuild,
+        Map<String,DiaryJournalProjection.Row> conflicts,JSONObject applied)throws Exception {
         List<DiaryJournalProjection.Row> records=new ArrayList<>();
         Map<String,List<DiaryJournalInbox.Entry>> chunks=new HashMap<>();
         for(DiaryJournalInbox.Entry row:inbox.values())if(!row.deleted){
             if("media".equals(row.collection))chunks.computeIfAbsent(row.value.getString("id"),k->new ArrayList<>()).add(row);
-            else records.add(row.record());
+            else if(!conflicts.containsKey(row.id))records.add(row.record());
         }
+        for(DiaryJournalProjection.Row row:conflicts.values())if(row!=null)records.add(row);
         Set<String> available=new HashSet<>(chunks.keySet());
-        if(rebuild)available.addAll(prior.model.usedMedia());
+        if(rebuild||!conflicts.isEmpty())available.addAll(prior.model.usedMedia());
         DiaryModel candidate=DiaryJournalProjection.candidate(records,prior.model,available);
         if(rebuild){
             for(JSONObject gift:prior.model.list("expensesV2"))
@@ -332,6 +497,7 @@ final class DiaryJournalForeground {
         for(DiaryJournalProjection.Row row:normalized.rows.values())
             digests.put(DiaryJournalCipher.identity(circle,row.collection,row.stable),DiaryJournalDelta.digest(row));
         for(DiaryJournalInbox.Entry row:inbox.values())if(!"media".equals(row.collection)){
+            if(conflicts.containsKey(row.id)){JSONObject base=applied.optJSONObject(row.id);if(base!=null)revisions.put(row.id,base);continue;}
             JSONObject rec=DiaryModel.object("version",row.version);
             DiaryModel.put(rec,"digest",digests.get(row.id));revisions.put(row.id,rec);
         }
@@ -343,7 +509,7 @@ final class DiaryJournalForeground {
                 active();
                 List<DiaryJournalInbox.Entry> parts=chunks.get(DiaryJournalProjection.id(addressed));
                 if(parts==null){
-                    if(rebuild&&!normalized.photos.containsKey(DiaryJournalProjection.id(addressed))&&prior.model.usedMedia().contains(addressed))continue;
+                    if((!conflicts.isEmpty()||rebuild&&!normalized.photos.containsKey(DiaryJournalProjection.id(addressed)))&&prior.model.usedMedia().contains(addressed))continue;
                     throw new IOException("正在等另一端发齐照片，没有覆盖本机数据。");
                 }
                 File staged=new File(scratch,addressed+".jpg");incoming.put(addressed,staged);
@@ -355,6 +521,6 @@ final class DiaryJournalForeground {
         }finally{
             for(File file:incoming.values())file.delete();scratch.delete();
         }
-        return new Result(mirror,rebuild?"已从头接收云端记录。":"共同手帐已同步。",false);
+        return new Result(mirror,rebuild?"已从头接收云端记录。":conflicts.isEmpty()?"共同手帐已同步。":conflictNotice(),false);
     }
 }

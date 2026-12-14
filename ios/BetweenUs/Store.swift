@@ -124,6 +124,20 @@ final class DiaryStore {
         snapshot = initial
     }
 
+    /// Save the confirmed base without mutating the corresponding native record.
+    /// The user may have edited or deleted it while the request was in flight.
+    func saveSyncCheckpoint(_ payload: Data) throws {
+        guard mirrorScope != nil, payload.count <= 2 * 1024 * 1024 else { throw WholeDiaryPull.failure() }
+        guard syncCheckpoint != payload else { return }
+        let row = persistedRows[syncCheckpointKey] ?? LocalRecord(key: syncCheckpointKey, kind: syncCheckpointKey, payload: payload)
+        let exists = persistedRows[syncCheckpointKey] != nil
+        if exists { row.payload = payload } else { context.insert(row) }
+        do { try context.save() }
+        catch { context.rollback(); throw error }
+        persistedRows[syncCheckpointKey] = row
+        syncCheckpoint = payload
+    }
+
     func report(_ error: any Error) { self.error = L(error.localizedDescription) }
 
     func edit(media: [UUID: Data] = [:], _ change: (inout Snapshot) throws -> Void) throws {

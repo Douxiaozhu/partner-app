@@ -247,14 +247,36 @@ struct PartnerBindingView: View {
             Button("恢复并刷新"){
                 let raw=restoreCircle
                 run{
-                    guard let s=space else{return}
+                    guard bound, let s=space, let token else {return}
+                    let owner=account
+                    let slot=circleKey(s)
                     let candidate=try SharedCipher.normalizedKey(raw)
-                    // Verify against a real shared ciphertext before persisting the supplied key when possible.
-                    let check=try await rpc(.entries)
-                    if let row=check.entries?.first(where:{$0.deleted==0}),let cipher=row.cipher{
-                        _ = try SharedCipher.open(space:s,id:row.id,key:candidate,ciphertext:cipher)
+                    let previous=try SharedKeychain.get(slot)
+                    if previous != candidate {
+                        let current=try await Wire.diaryStatus(token:token)
+                        guard current.space==s, current.consented==true, current.ready==true else {
+                            throw SharedCipher.Failure(reason:"请等两边确认同步后再恢复密钥。")
+                        }
+                        let scope=try WholeDiaryPull.Scope(account:owner,space:s)
+                        let verified=try await WholeDiaryPull.fetch(scope:scope,circle:candidate,token:token,pageBudget:1,statusBefore:current)
+                        if verified.IDs().isEmpty, previous != nil {
+                            throw SharedCipher.Failure(reason:"云端暂没有记录能验证新密钥，本机原密钥已保留。")
+                        }
+                        guard account==owner,self.token==token,space==s,bound,try SharedKeychain.get(slot)==previous else {
+                            throw CancellationError()
+                        }
+                        let agreement="journal-consent:" + owner + ":" + s
+                        let priorAgreement=try SharedKeychain.get(agreement)
+                        do {
+                            try SharedKeychain.put(slot,candidate)
+                            try WholeDiaryCoordinator.rememberBindingAgreement(account:owner,space:s,circle:candidate)
+                        } catch {
+                            try? SharedKeychain.put(slot,previous)
+                            try? SharedKeychain.put(agreement,priorAgreement)
+                            throw error
+                        }
+                        journal.authChanged(workspace:workspace)
                     }
-                    try SharedKeychain.put(circleKey(s),candidate)
                     restoreCircle=""
                     try await refresh()
                 }
@@ -362,14 +384,39 @@ struct PartnerBindingView: View {
         let raw=incoming
         run{
             let b=try SharedCipher.splitBundle(raw)
+            let owner=account
+            guard let sessionToken=token else {throw Wire.Problem(status:401,code:"login_required")}
             let id=circleKey(b.space)
-            if let former=try SharedKeychain.get(id),former != b.spaceKey{
-                throw SharedCipher.Failure(reason:"绑定码与本机已保存的手帐同步密钥不一致。")
+            let agreement="journal-consent:" + owner + ":" + b.space
+            let former=try SharedKeychain.get(id), formerAgreement=try SharedKeychain.get(agreement)
+            if let former,former != b.spaceKey {
+                let status=try await Wire.shared(.me,token:sessionToken)
+                guard status.bound==false, account==owner, token==sessionToken else {
+                    throw SharedCipher.Failure(reason:"绑定码与本机已保存的手帐同步密钥不一致。")
+                }
             }
-            try SharedKeychain.put(id,b.spaceKey)
-            try WholeDiaryCoordinator.rememberBindingAgreement(account: account, space: b.space, circle: b.spaceKey)
-            let r=try await rpc(.join,JSONEncoder().encode(["invite":b.invite]))
-            guard r.space==b.space else{throw Wire.Problem(status:200,code:"unexpected_response")}
+            let writtenAgreement=try SharedCipher.diaryID(collection:"local-consent-v4",stableID:owner + ":" + b.space,circle:b.spaceKey)
+            do {
+                try SharedKeychain.put(id,b.spaceKey)
+                try SharedKeychain.put(agreement,writtenAgreement)
+            } catch {
+                try? SharedKeychain.put(id,former)
+                try? SharedKeychain.put(agreement,formerAgreement)
+                throw error
+            }
+            let r:Wire.SharedReply
+            do { r=try await Wire.shared(.join,body:JSONEncoder().encode(["invite":b.invite]),token:sessionToken) }
+            catch let problem as Wire.Problem where (400..<500).contains(problem.status) {
+                // Retain the tentative material on ambiguity: the earlier request might have joined.
+                if let state=try? await Wire.shared(.me,token:sessionToken), state.bound==false,
+                   account==owner, token==sessionToken, try SharedKeychain.get(id)==b.spaceKey,
+                   try SharedKeychain.get(agreement)==writtenAgreement {
+                    try SharedKeychain.put(id,former)
+                    try SharedKeychain.put(agreement,formerAgreement)
+                }
+                throw problem
+            }
+            guard r.space==b.space,account==owner,token==sessionToken else{throw Wire.Problem(status:200,code:"unexpected_response")}
             incoming="";showBackup=""
             journal.wakeForBinding()
             try await refresh()

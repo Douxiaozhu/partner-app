@@ -200,11 +200,28 @@ public final class SharedSpaceActivity extends Activity {
         String pasted=incoming.getText().toString(),u=username,t=token;
         run(()->{
             String[] parts=SharedCipher.invite(pasted);String slotKey="circle:"+u+":"+parts[0];
-            String existing=vault.get(slotKey);if(existing!=null&&!existing.equals(parts[2]))throw new IllegalArgumentException("绑定码里的密钥与本机记录不一致。");
-            if(existing==null)vault.put(slotKey,parts[2]);
-            rememberBindingAgreement(u,parts[0]);
-            JSONObject result=rpc("join",new JSONObject().put("invite",parts[1]),t);
+            String existing=vault.get(slotKey);
+            boolean staged=!parts[2].equals(existing);
+            if(staged){
+                if(existing!=null){
+                    JSONObject before=rpc("me",null,t);
+                    if(before.optBoolean("bound"))throw new IllegalArgumentException("本机已有已绑定密钥，请先恢复手帐同步密钥。");
+                }
+                vault.put(slotKey,parts[2]);
+            }
+            JSONObject result;
+            try{
+                result=rpc("join",new JSONObject().put("invite",parts[1]),t);
+            }catch(SyncPilot.Problem denied){
+                if(denied.status>=400&&denied.status<500&&staged&&parts[2].equals(vault.get(slotKey))){
+                    // Preserve a key if a prior request accepted the invitation but its response was lost.
+                    JSONObject observed=rpc("me",null,t);
+                    if(!observed.optBoolean("bound")||!parts[0].equals(observed.optString("space")))vault.put(slotKey,existing);
+                }
+                throw denied;
+            }
             if(!parts[0].equals(result.getString("space")))throw new IllegalArgumentException("绑定服务器返回了不同的空间编号。");
+            rememberBindingAgreement(u,parts[0]);
             return ()->{incoming.setText("");setResult(RESULT_OK);finish();};
         });
     }
@@ -340,14 +357,16 @@ public final class SharedSpaceActivity extends Activity {
             String t=token;
             run(()->{
                 String candidate=SharedCipher.key(v),name="circle:"+account+":"+s,old=vault.get(name);
-                if(old!=null&&!old.equals(candidate))throw new IllegalArgumentException("本机已有手帐同步密钥，不会覆盖。");
-                JSONArray entries=rpc("entries",null,t).getJSONArray("entries");
-                for(int i=0;i<entries.length();i++){
-                    JSONObject row=entries.getJSONObject(i);
-                    if(row.optInt("deleted")==0){
-                        SharedCipher.open(s,row.getString("id"),candidate,row.getString("cipher"));break;
-                    }
-                }
+                if(candidate.equals(old))return this::refresh;
+                JSONObject pair=rpc("me",null,t);
+                if(!pair.optBoolean("bound")||!s.equals(pair.optString("space")))throw new IllegalArgumentException("绑定已变化，未替换密钥。");
+                DiaryJournalInbox.Page proof=DiaryJournalInbox.read(SyncPilot.journalPull(t,s,0),s,candidate,0,java.util.Collections.emptyMap());
+                // Even a tombstone has authenticated pair, revision, collection and record identity.
+                if(proof.entries.isEmpty())throw new IllegalArgumentException("云端还没有可用来验证的记录，未替换密钥。");
+                String session=vault.get("last_session");
+                JSONObject current=session==null?new JSONObject():new JSONObject(session);
+                if(!account.equals(current.optString("name"))||!t.equals(current.optString("token"))||
+                    !java.util.Objects.equals(old,vault.get(name)))throw new IllegalArgumentException("本机登录或密钥已变化，请重试。");
                 vault.put(name,candidate);return this::refresh;
             });
         }).show();

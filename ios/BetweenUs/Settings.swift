@@ -451,6 +451,7 @@ struct ProfileEditor: View {
                 data.profile.second = profile.second.clean
                 data.profile.firstPhoto = first.ids.first
                 data.profile.secondPhoto = second.ids.first
+                if data.profile.start != profile.start { data.profile.startLocalDate = nil }
                 data.profile.start = profile.start
             }
             dismiss()
@@ -557,6 +558,7 @@ struct SpecialDayEditor: View {
             do {
                 var day = initial
                 day.title = day.title.clean
+                if store.snapshot.special.first(where: { $0.id == day.id })?.date != day.date { day.localDate = nil }
                 if day.remind {
                     let authorized = try await AnniversaryAlerts.request()
                     guard authorized else {

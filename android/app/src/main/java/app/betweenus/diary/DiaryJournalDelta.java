@@ -34,7 +34,37 @@ final class DiaryJournalDelta {
         }
         return ReceiveGate.ALLOW;
     }
+    static boolean checkpointCurrent(JSONObject checkpoint,long cursor,Iterable<DiaryJournalInbox.Entry> rows,Set<String> frozen){
+        if(checkpoint==null||checkpoint.optLong("cursor",-1)!=cursor)return false;
+        JSONObject records=checkpoint.optJSONObject("records");
+        if(records==null)return false;
+        for(DiaryJournalInbox.Entry row:rows){
+            if("media".equals(row.collection)||frozen.contains(row.id)||DiaryJournalProjection.privateGift(row.collection,row.value))continue;
+            JSONObject prior=records.optJSONObject(row.id);
+            if(prior==null||prior.optInt("version",-1)!=row.version)return false;
+        }
+        return true;
+    }
+    static int sendOrder(DiaryJournalProjection.Row row,boolean deleted){
+        int rank;
+        switch(row.collection){
+            case "media":rank=0;break;
+            case "places":rank=1;break;
+            case "dates":rank=2;break;
+            default:rank=3;
+        }
+        return deleted?7-rank:rank;
+    }
+    static boolean blankProfile(JSONObject value)throws JSONException {
+        for(String key:DiaryJournalProjection.PROFILE)
+            if(!value.isNull(key)&&!"".equals(value.get(key)))return false;
+        return true;
+    }
+    static DiaryJournalProjection.Row emptyProfile(){
+        return new DiaryJournalProjection.Row("profile","main",DiaryModel.object("first","","second",""));
+    }
     static String digest(DiaryJournalProjection.Row row)throws Exception {
+        if("profile".equals(row.collection)&&blankProfile(row.value))return null;
         StringBuilder out=new StringBuilder();
         canonical(DiaryModel.object("collection",row.collection,"value",row.value),out);
         byte[] bytes=MessageDigest.getInstance("SHA-256").digest(out.toString().getBytes(StandardCharsets.UTF_8));

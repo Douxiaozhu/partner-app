@@ -374,7 +374,7 @@ public final class MainActivity extends Activity {
                     if(!alive()||!started||!journalVisible.get()||isLocked())return;
                     boolean transientError=journalNetworkFailure(problem);
                     journalNetworkFailures=transientError?Math.min(2,journalNetworkFailures+1):0;
-                    final long pollDelay=slow?70000L:(16000L<<journalNetworkFailures);
+                    final long pollDelay=slow?70000L:(current!=null&&current.more?225L:(16000L<<journalNetworkFailures));
                     nextJournalPoll=SystemClock.elapsedRealtime()+pollDelay;
                     if(slow)journalRateLimitUntil=nextJournalPoll;
                     String previousState=journalState;
@@ -1375,6 +1375,7 @@ public final class MainActivity extends Activity {
                 if(!alive()||disk!=target)return;
                 if(problem!=null){showWhenUnlocked(()->error(message(problem)));return;}
                 model=next;mirrorStamp=verifiedStamp;redraw();if(success!=null)showWhenUnlocked(success);
+                if(target.isMirror()){nextJournalPoll=0;queueJournal(225);}
             });
         });
     }

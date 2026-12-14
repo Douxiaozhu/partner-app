@@ -4,6 +4,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -100,6 +103,49 @@ final class DiaryJournalProjection {
         }
         return out;
     }
+    private static String identityText(String text){
+        return java.text.Normalizer.normalize(text.trim(),java.text.Normalizer.Form.NFKD)
+            .replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT);
+    }
+    static List<String> placeKey(JSONObject place){
+        String apple=place.optString("applePlaceID").trim();
+        if(!apple.isEmpty())return Arrays.asList("apple",apple);
+        String street=identityText(place.optString("streetAddress"));
+        String detail="manual";
+        double lat=place.optDouble("latitude"),lon=place.optDouble("longitude");
+        if(!street.isEmpty())detail="address:"+street;
+        else if(Double.isFinite(lat)&&Double.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)
+            detail="point:"+roundPin(lat)+","+roundPin(lon);
+        return Arrays.asList(identityText(place.optString("name")),identityText(place.optString("city")),detail);
+    }
+    private static long roundPin(double value){return (long)Math.copySign(Math.floor(Math.abs(value*100000)+0.5),value);}
+    static List<Row> canonicalPlaces(Iterable<Row> source)throws JSONException{
+        List<Row> values=new ArrayList<>();
+        Map<List<String>,String> chosen=new HashMap<>();
+        Map<String,String> aliases=new HashMap<>();
+        for(Row row:source){
+            values.add(row);
+            if(!"places".equals(row.collection))continue;
+            chosen.merge(placeKey(row.value),row.stable,(a,b)->a.compareTo(b)<=0?a:b);
+        }
+        for(Row row:values)if("places".equals(row.collection))
+            aliases.put(row.stable,chosen.get(placeKey(row.value)));
+        List<Row> merged=new ArrayList<>();
+        Set<String> seen=new HashSet<>();
+        for(Row row:values){
+            if(!seen.add(row.collection+":"+row.stable))throw invalid();
+            if("places".equals(row.collection)&&!row.stable.equals(aliases.get(row.stable)))continue;
+            String place=row.value.optString("place");
+            if(place.isEmpty()||!aliases.containsKey(place)||place.equals(aliases.get(place)))merged.add(row);
+            else{
+                JSONObject value=new JSONObject(row.value.toString());
+                value.put("place",aliases.get(place));
+                merged.add(new Row(row.collection,row.stable,value));
+            }
+        }
+        return merged;
+    }
+
     /**
      * Build a validated portable candidate. Keep original unchanged. availableMedia must contain
      * case-insensitive addresses whose JPEG bytes were previously verified/staged by the caller.
@@ -115,7 +161,7 @@ final class DiaryJournalProjection {
         Set<String> seen=new TreeSet<>();
         Map<String,JSONArray> arrays=new TreeMap<>();
         for(String section:SECTIONS)arrays.put(section,new JSONArray());
-        for(Row row:merged){
+        for(Row row:canonicalPlaces(merged)){
             if(!seen.add(row.collection+":"+row.stable))throw invalid();
             JSONObject value=new JSONObject(row.value.toString());
             if("profile".equals(row.collection)){

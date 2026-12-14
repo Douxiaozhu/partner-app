@@ -32,6 +32,8 @@ enum SyncPilotWire {
             case "already_bound": "这个账号已绑定，返回共同空间刷新状态即可。"
             case "not_pending": "没有待使用的绑定码。"
             case "invalid_pairing_text": "请复制以 partner3. 开头的完整绑定码，不要填写账号恢复密钥。"
+            case "space_changed": "绑定已变化，请刷新绑定状态后再试。"
+            case "consent_required": "两边都确认启用同步后，才能读取共同手帐。"
             case "pair_required": "请先和另一半绑定。"
             case "edit_conflict": "对方刚修改过同一条记录，没有覆盖对方的内容。"
             case "invalid_invite_or_already_bound": "绑定码已使用、已过期，或账号已经加入空间。"
@@ -139,19 +141,82 @@ enum SyncPilotWire {
         }
         guard reply.ready == true else { throw Problem(status: 503, code: "setup_required") }
     }
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+    private static let responseLimit = 1_048_576
+
+    /// Collect bounded URLSession delegate chunks rather than resuming an async
+    /// iterator once per byte. The delegate also rejects redirects for bearer requests.
+    private final class Transport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        struct Read {
+            var data = Data()
+            var tooLarge = false
+            let continuation: CheckedContinuation<(Data, URLResponse), Error>
+        }
+        private let lock = NSLock()
+        private var reads: [Int: Read] = [:]
+
+        func begin(_ task: URLSessionDataTask, continuation: CheckedContinuation<(Data, URLResponse), Error>) {
+            lock.lock(); defer { lock.unlock() }
+            reads[task.taskIdentifier] = Read(continuation: continuation)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            lock.lock()
+            let id = dataTask.taskIdentifier
+            if let count = reads[id]?.data.count, data.count > responseLimit - count {
+                reads[id]?.tooLarge = true
+                lock.unlock()
+                dataTask.cancel()
+                return
+            }
+            if reads[id]?.tooLarge == false { reads[id]?.data.append(data) }
+            lock.unlock()
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            lock.lock()
+            let read = reads.removeValue(forKey: task.taskIdentifier)
+            lock.unlock()
+            guard let read else { return }
+            if read.tooLarge { read.continuation.resume(throwing: Problem(status: 0, code: "unexpected_response")) }
+            else if let error { read.continuation.resume(throwing: error) }
+            else if let response = task.response { read.continuation.resume(returning: (read.data, response)) }
+            else { read.continuation.resume(throwing: Problem(status: 0, code: "unexpected_response")) }
+        }
+
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
             completionHandler(nil)
         }
     }
+    private final class InFlight: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: URLSessionDataTask?
+        private var cancelled = false
+
+        func start(_ task: URLSessionDataTask) {
+            lock.lock()
+            self.task = task
+            let cancelled = self.cancelled
+            lock.unlock()
+            if cancelled { task.cancel() }
+            task.resume()
+        }
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let task = self.task
+            lock.unlock()
+            task?.cancel()
+        }
+    }
+    private static let transportDelegate = Transport()
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 20
-        return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+        return URLSession(configuration: configuration, delegate: transportDelegate, delegateQueue: nil)
     }()
     static func diagnostic(_ status: Int, ray: String?, type: String?, origin: String?, mitigated: String?,
                            contentType: String?, body: String?) -> String {
@@ -241,17 +306,16 @@ enum SyncPilotWire {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        #if os(Linux)
-        let (data, response) = try await session.data(for: request)
-        #else
-        let (bytes, response) = try await session.bytes(for: request)
-        var data = Data()
-        let cap = 1_048_576
-        for try await byte in bytes {
-            guard data.count < cap else { throw Problem(status: 0, code: "unexpected_response") }
-            data.append(byte)
-        }
-        #endif
+        let flight = InFlight()
+        let outgoing = request
+        let (data, response) = try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                let task = session.dataTask(with: outgoing)
+                transportDelegate.begin(task, continuation: continuation)
+                flight.start(task)
+            }
+        }, onCancel: { flight.cancel() })
         let http = response as? HTTPURLResponse
         let code = http?.statusCode ?? 0
         let mime = response.mimeType?.lowercased()
@@ -268,10 +332,10 @@ enum SyncPilotWire {
                 contentType: mime, body: data.count <= 8192 ? String(data: data, encoding: .utf8) : nil)
             return Problem(status: code, code: "unexpected_response", diagnostic: details)
         }
-        guard data.count <= 1_048_576, !(300..<400).contains(code), mime == "application/json",
-              let reply = try? JSONDecoder().decode(Reply.self, from: data) else { throw unexpected() }
+        guard data.count <= responseLimit, !(300..<400).contains(code), mime == "application/json" else { throw unexpected() }
         guard (200..<300).contains(code) else {
-            if let error = reply.error, error.range(of: #"\A[a-z][a-z_]{1,35}\z"#, options: .regularExpression) != nil {
+            struct ErrorReply: Decodable { let error: String? }
+            if let error = (try? JSONDecoder().decode(ErrorReply.self, from: data))?.error, error.range(of: #"\A[a-z][a-z_]{1,35}\z"#, options: .regularExpression) != nil {
                 throw Problem(status: code, code: error)
             }
             throw unexpected()

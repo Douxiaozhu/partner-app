@@ -240,6 +240,7 @@ struct RootView: View {
             guard scene == .active, !isLocked || unlocked else {return}
             await journal.foreground(workspace:workspace)
         }
+        .onChange(of: store.nativeRevision) { _, _ in journal.wakeForBinding() }
         .onChange(of: alerts.pendingDateID) { _, _ in openExpenseAlert() }
         .onChange(of: unlocked) { _, _ in openExpenseAlert() }
         .onChange(of: store.snapshot.archivedAt) { _, archived in

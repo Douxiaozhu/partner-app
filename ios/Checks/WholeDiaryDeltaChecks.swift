@@ -12,6 +12,14 @@ import Foundation
         check(.conflict,2,"base",1,false,"base",true)
         check(.nothing,2,"base",3,false,"matches server",true)
         check(.push,0,nil,0,false,"new",false)
+        let initial = ["note": WholeDiaryDelta.Applied(version: 1, localDigest: "base")]
+        let a = WholeDiaryDelta.acknowledged(initial, id: "note", base: 1, version: 2, localDigest: "first edit")!
+        check(.push, a["note"]!.version, a["note"]!.localDigest, 2, false, "second edit", false)
+        let b = WholeDiaryDelta.acknowledged(a, id: "new", base: 0, version: 1, localDigest: "new record")!
+        check(.delete, b["new"]!.version, b["new"]!.localDigest, 1, false, nil, false)
+        precondition(WholeDiaryDelta.acknowledged(a, id: "note", base: 1, version: 2, localDigest: "later edit") == a)
+        precondition(WholeDiaryDelta.acknowledged(a, id: "note", base: 0, version: 1, localDigest: nil) == nil)
+        precondition(WholeDiaryDelta.acknowledged(a, id: "note", base: 2, version: 4, localDigest: nil) == nil)
         let old = ["note": WholeDiaryDelta.Applied(version: 2, localDigest: "base"),
                    "photo": WholeDiaryDelta.Applied(version: 1, localDigest: "old part")]
         func receive(_ mine:[String:String],_ remote:[String:Int]) -> WholeDiaryDelta.ReceiveGate {
@@ -25,6 +33,7 @@ import Foundation
         precondition(receive(["note":"base","new-local":"draft"],["note":3,"photo":1]) == .pendingLocal)
         precondition(WholeDiaryDelta.receiveGate(base:[:],local:[:],remote:["note":2],photoChunks:[]) == .allow)
         print("PASS: local drafts/deletions, incomplete cloud snapshots, and restoring missing photo chunks")
+        print("PASS: accepted edits and quick deletes remain queued with the correct base; duplicate ACK is idempotent")
         print("PASS: Swift diff keeps edits and tombstones safe")
     }
 }

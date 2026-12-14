@@ -43,6 +43,32 @@ import Foundation
         let rebuiltBook=try await WholeDiaryPull.prepare(rebuilt,scope:scope,keeping:Snapshot(),
             privateParent:FileManager.default.temporaryDirectory,checkImage:{_ in true},localOnlyPhotos:[:])
         precondition(rebuiltBook.snapshot.journals.first?.title=="测试回忆")
+        let replacement=try WholeDiaryProjection.packet("journals",stableID:recordID,value:["id":recordID,"title":"保留本机版本","when":1700000000000,"body":"conflict","photos":[] as [String]])
+        let concurrent=try await WholeDiaryPull.prepare(staged,scope:scope,keeping:Snapshot(),
+            privateParent:FileManager.default.temporaryDirectory,checkImage:{_ in true},retaining:[key],overlay:[key:replacement])
+        precondition(concurrent.snapshot.journals.first?.title=="保留本机版本")
+        let keptDelete=try await WholeDiaryPull.prepare(staged,scope:scope,keeping:Snapshot(),
+            privateParent:FileManager.default.temporaryDirectory,checkImage:{_ in true},retaining:[key])
+        precondition(keptDelete.snapshot.journals.isEmpty && staged.hasLiveRecord(key))
+        let photoID=UUID(uuidString:"c1111111-1111-4111-8111-111111111111")!
+        let bytes=Data([255,216,12,13,255,217])
+        let stageRoot=try BackupTemporaryFolder(parent:FileManager.default.temporaryDirectory)
+        var media:[WholeDiaryProjection.Packet]=[]
+        try WholeDiaryProjection.scanPhoto(bytes,id:photoID) { media.append($0) }
+        let chunk=media[0]
+        let photoKey=try SharedCipher.diaryID(collection:"media",stableID:chunk.stableID,circle:"test")
+        let photoRow:[String:Any]=["id":photoKey,"version":1,"seq":1,"cipher":chunk.plaintext.base64EncodedString(),"deleted":0]
+        let knownStatus=try state(true)
+        let photoInbox=try await WholeDiaryPull.fetch(scope:scope,circle:"test",token:"not-live",statusBefore:knownStatus,stagingRoot:stageRoot.url,
+            status:{_ in try state(true)},page:{_,_,_ in try response(["space":space,"rows":[photoRow],"cursor":1,"more":false])})
+        precondition(photoInbox.hasPhotoPart(photoKey))
+        let piece=try photoInbox.photoPart(photoKey)
+        precondition(piece?.bytes==bytes)
+        let folders=try FileManager.default.contentsOfDirectory(at:stageRoot.url,includingPropertiesForKeys:nil)
+        precondition(folders.count==1)
+        let stagedFiles=try FileManager.default.contentsOfDirectory(at:folders[0],includingPropertiesForKeys:nil)
+        let raw=try Data(contentsOf:stagedFiles[0])
+        precondition(stagedFiles.count==1 && raw==bytes)
         var bad=row
         bad["seq"]=5
         do {
@@ -50,6 +76,7 @@ import Foundation
                 page:{_,_,_ in try response(["space":space,"rows":[bad],"cursor":5,"more":false])})
             preconditionFailure("Non-increasing version accepted")
         }catch is DiaryError{}
+        print("PASS: conflict overlay preserves local edit/delete; remote remains intact; pulled photo chunks staged on disk")
         print("PASS: iOS queue/pull guards and staged reconstruction with local protocol fixture (not live network)")
     }
 }

@@ -42,6 +42,22 @@ import Foundation
         let sealed = try Data(contentsOf:directory.appendingPathComponent(parked[0]))
         check(try JSONDecoder().decode(WholeDiaryOutbox.Queued.self,from:sealed) == other)
         check(try await sender.flush(maximum:1) == 0)
+        try one.hold(op)
+        do {
+            try reopened.removeUnsent(op,remoteVersion:1)
+            preconditionFailure("Discarded an operation on an unverified base")
+        } catch is DiaryError {}
+        try reopened.removeUnsent(op,remoteVersion:0)
+        check(try one.pending().isEmpty)
+        let previous = try one.evidence()
+        check(previous.map(\.op) == [op])
+        try reopened.hold(other)
+        check(try reopened.pending()==[other])
+        check(try reopened.evidence().map(\.op)==[op])
+        try reopened.finishEvidence(previous[0])
+        check(try reopened.evidence().isEmpty)
+        check(try reopened.pending()==[other])
+        print("PASS: superseded unsent operation allows replacement and retains sealed late-ACK evidence")
         print("PASS: sealed private legacy operation removed from replay but kept locally")
         print("PASS: iOS outbox isolation, relaunch, exact retry and verified acknowledgement")
     }
