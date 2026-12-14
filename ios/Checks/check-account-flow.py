@@ -25,6 +25,14 @@ protocol ObservableObject {}
     init(wrappedValue: T) { self.wrappedValue = wrappedValue }
 }
 func L(_ text: String) -> String { text }
+// The real composer is covered separately by the Darwin-only ChatComposerChecks.
+enum ContactChat {
+    final class ComposerMemory {
+        func discardAccount(_ username: String) {}
+        func updateAccount(_ username: String?) {}
+        func observeBinding(owner: String, space: String?, onlyIfSpace: String?) {}
+    }
+}
 enum SharedKeychain {
     static var values = [String:String]()
     static func get(_ name: String) throws -> String? { values[name] }
@@ -88,6 +96,13 @@ test = r"""
         let reopened = PartnerAccount()
         try reopened.readStoredSession()
         precondition(reopened.session == initial.session && !reopened.arrival)
+        // Even when a faulty Keychain leaves the deleted account's record, never reopen it in this process.
+        reopened.retireDeletedAccount("different")
+        precondition(reopened.session == initial.session)
+        reopened.retireDeletedAccount("example")
+        precondition(reopened.session == nil)
+        try reopened.readStoredSession()
+        precondition(reopened.session == nil)
         SharedKeychain.values.removeAll()
         Fixture.taken = true
         let other = PartnerAccount()

@@ -45,6 +45,7 @@ final class DiaryStore {
     let mirrorScope: DiaryMirrorScope?
     private(set) var nativeRevision = UUID()
     private(set) var syncCheckpoint: Data?
+    private(set) var retired = false
     private let syncCheckpointKey = "journal-checkpoint-v1"
     @ObservationIgnored private var runsAlerts: Bool
     private let container: ModelContainer
@@ -66,8 +67,7 @@ final class DiaryStore {
         let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         var root = support.appendingPathComponent("BetweenUs", isDirectory: true)
         if let mirrorScope {
-            root=root.appendingPathComponent("SharedMirrors",isDirectory:true)
-                .appendingPathComponent(mirrorScope.account,isDirectory:true)
+            root=try AccountLocalFiles(support:support,owner:mirrorScope.account).directory(.mirror)
                 .appendingPathComponent(mirrorScope.space.uuidString.lowercased(),isDirectory:true)
         }
         try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
@@ -127,7 +127,7 @@ final class DiaryStore {
     /// Save the confirmed base without mutating the corresponding native record.
     /// The user may have edited or deleted it while the request was in flight.
     func saveSyncCheckpoint(_ payload: Data) throws {
-        guard mirrorScope != nil, payload.count <= 2 * 1024 * 1024 else { throw WholeDiaryPull.failure() }
+        guard !retired, mirrorScope != nil, payload.count <= 2 * 1024 * 1024 else { throw WholeDiaryPull.failure() }
         guard syncCheckpoint != payload else { return }
         let row = persistedRows[syncCheckpointKey] ?? LocalRecord(key: syncCheckpointKey, kind: syncCheckpointKey, payload: payload)
         let exists = persistedRows[syncCheckpointKey] != nil
@@ -141,12 +141,18 @@ final class DiaryStore {
     func report(_ error: any Error) { self.error = L(error.localizedDescription) }
 
     func edit(media: [UUID: Data] = [:], _ change: (inout Snapshot) throws -> Void) throws {
+        guard !retired else { throw DiaryError.invalid("手帐或账号已变化，已取消本次同步。") }
         guard snapshot.archivedAt == nil else { throw DiaryError.invalid("手帐已封存，只能浏览约会历史。") }
         guard !backupBusy else { throw DiaryError.invalid("正在处理备份，请稍后再修改手帐。") }
         var draft = snapshot
         try change(&draft)
         if mirrorScope != nil && draft.archivedAt != snapshot.archivedAt {throw DiaryError.invalid("封存仅适用于私人手帐。")}
         try commit(draft, media: media)
+    }
+
+    func retireDeletedAccount() {
+        retired=true
+        _=suspendLocalAlerts()
     }
 
     func suspendLocalAlerts() -> Task<Void, Never>? {
@@ -165,7 +171,7 @@ final class DiaryStore {
     func replaceMirror(_ candidate: PreparedBackup, expecting revision: UUID,
                        checkpoint: Data? = nil, stillAuthorized: @MainActor () -> Bool) async throws {
         func checkScope() throws {
-            guard mirrorScope != nil, nativeRevision == revision, stillAuthorized() else {
+            guard !retired, mirrorScope != nil, nativeRevision == revision, stillAuthorized() else {
                 throw DiaryError.invalid("手帐或账号已变化，已取消本次同步。")
             }
         }
@@ -602,6 +608,7 @@ enum DateExpenseAlerts {
     private(set) var active: DiaryStore
     @ObservationIgnored private var verified: Lease?
     @ObservationIgnored private var mirrors: [DiaryMirrorScope:DiaryStore]=[:]
+    @ObservationIgnored private var retiredOwners: Set<String> = []
     init(local: DiaryStore) throws {
         original=local;active=local
         device=try DeviceSettings(legacy:local.snapshot.profile)
@@ -609,6 +616,7 @@ enum DateExpenseAlerts {
 
     /// Requires a verified current session, scope and consent before calling. Does not mount an empty draft.
     func prepareVerified(account:String, space:UUID) throws -> Lease {
+        guard !retiredOwners.contains(account) else { throw CancellationError() }
         let scope=try DiaryMirrorScope(account:account,space:space)
         if let verified, verified.scope==scope { return verified }
         parkShared()
@@ -639,4 +647,12 @@ enum DateExpenseAlerts {
     }
 
     func parkShared() { verified=nil; select(original) }
+
+    func retireDeletedAccount(_ account: String) {
+        retiredOwners.insert(account)
+        let owned=mirrors.keys.filter { $0.account==account }
+        for scope in owned { mirrors.removeValue(forKey:scope)?.retireDeletedAccount() }
+        if active.mirrorScope?.account==account { select(original) }
+        if verified?.scope.account==account { verified=nil }
+    }
 }

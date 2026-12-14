@@ -4,6 +4,8 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+        B27040000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLocalFiles.swift; sourceTree = "<group>"; };
+        B27040000000000000000002 = {isa = PBXBuildFile; fileRef = B27040000000000000000001; };
         A10000000000000000000080 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactChat.swift; sourceTree = "<group>"; };
         A10000000000000000000081 = {isa = PBXBuildFile; fileRef = A10000000000000000000080; };
         A10000000000000000000082 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactChatPanel.swift; sourceTree = "<group>"; };
@@ -353,6 +355,7 @@
 				"A10000000000000000000065",
 				"A10000000000000000000067",
 				"A10000000000000000000070",
+                B27040000000000000000001,
                 "A10000000000000000000080",
                 "A10000000000000000000082",
                 "A10000000000000000000084",
@@ -396,6 +399,7 @@
 			buildActionMask = 2147483647;
 			files = (
                 A10000000000000000000071,
+                B27040000000000000000002,
                 A10000000000000000000081,
                 A10000000000000000000083,
                 A10000000000000000000085,

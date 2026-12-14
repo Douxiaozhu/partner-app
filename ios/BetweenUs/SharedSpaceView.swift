@@ -29,18 +29,28 @@ enum SharedKeychain {
         }
     }
     static func forget(_ user:String) throws {
+        guard AccountLocalFiles.isAccount(user) else { throw CocoaError(.fileWriteInvalidFileName) }
         let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,
             kSecMatchLimit as String:kSecMatchLimitAll,kSecReturnAttributes as String:true]
         var raw:CFTypeRef?
         let status=SecItemCopyMatching(query as CFDictionary,&raw)
         if status==errSecItemNotFound{return}
         guard status==errSecSuccess,let records=raw as? [[String:Any]] else{throw SharedCipher.Failure(reason:"无法确认本机密钥已清除。")}
+        var clean=true
         for row in records {
-            if let k=row[kSecAttrAccount as String],let n=k as? String,
-               n=="session" || n=="chat-scope-v1:"+user || n=="account:"+user || n.hasPrefix("circle:"+user+":") || n.hasPrefix("edit:"+user+":") || n.hasPrefix("journal-consent:"+user+":") || n.hasPrefix("journal-seeded:"+user+":") {
-                try put(n,nil)
-            }
+            guard let n=row[kSecAttrAccount as String] as? String else { clean=false;continue }
+            do {
+                if n=="session" {
+                    if let raw=try get(n),
+                       try JSONDecoder().decode(PartnerAccount.Session.self,from:Data(raw.utf8)).username==user { try put(n,nil) }
+                } else if n==ContactChatResume.slot(user) || n=="account:"+user || n.hasPrefix("circle:"+user+":")
+                            || n.hasPrefix("edit:"+user+":") || n.hasPrefix("journal-consent:"+user+":")
+                            || n.hasPrefix("journal-seeded:"+user+":") {
+                    try put(n,nil)
+                }
+            } catch { clean=false }
         }
+        if !clean { throw SharedCipher.Failure(reason:"无法确认本机密钥已清除。") }
     }
 
 }
@@ -417,6 +427,7 @@ struct PartnerBindingView: View {
     }
     private func deleteAccount(password: String? = nil){
         let u=account
+        guard onlineAccount.session?.username==u else {return}
         if password == nil {
             if onlineAccount.passwordConfigured == true {
                 deletePasswordInput = ""; deletePasswordOpen = true; return
@@ -425,23 +436,46 @@ struct PartnerBindingView: View {
                 deletePasswordInput = ""; deletePasswordOpen = true; return
             }
         }
-        run{
+        let number=onlineAccount.profile?.accountNumber
+        func legacyChat() -> ContactChat.LegacyAudience? {
+            guard let raw=try? SharedKeychain.get(ContactChatResume.slot(u)),
+                  let cache=try? JSONDecoder().decode(ContactChatResume.self,from:Data(raw.utf8)) else { return nil }
+            return cache.legacyAudience
+        }
+        run {
+            let former=legacyChat()
             if let password {
-                guard let id = onlineAccount.profile?.accountNumber else { throw Wire.Problem(status: 0, code: "invalid_account_number") }
-                try await Wire.deleteWithPassword(number: id, password: password)
+                guard let number else { throw Wire.Problem(status:0,code:"invalid_account_number") }
+                try await Wire.deleteWithPassword(number:number,password:password)
             } else {
-                guard let key=try SharedKeychain.get("account:"+u) else{
+                guard let key=try SharedKeychain.get("account:"+u) else {
                     throw SharedCipher.Failure(reason:"本机未保存备用恢复密钥。")
                 }
-                let body=try JSONSerialization.data(withJSONObject:["username":onlineAccount.profile?.accountNumber ?? u,"key":key,"confirm":true])
+                let body=try JSONSerialization.data(withJSONObject:["username":number ?? u,"key":key,"confirm":true])
                 let r=try await Wire.shared(.deleteAccount,body:body)
                 guard r.deleted==true else{throw Wire.Problem(status:200,code:"unexpected_response")}
             }
-            onlineAccount.chatComposer.discardAccount(u)
-            var local=true
-            do{try SharedKeychain.forget(u)}catch{local=false}
-            reset()
-            status=local ? "账号和相关线上数据已删除，私人手帐不受影响。" : "线上账号已删除；本机登录信息未确认清除。"
+
+            let legacy=Set([former,legacyChat()].compactMap { $0 })
+            let wasCurrent=onlineAccount.session?.username==u
+            onlineAccount.retireDeletedAccount(u)
+            workspace.retireDeletedAccount(u)
+            if wasCurrent { journal.authChanged(workspace:workspace) }
+
+            var keychainClean=true
+            do { try SharedKeychain.forget(u) } catch { keychainClean=false }
+            async let chatClean=ContactChat.HistoryDisk.shared.removeAccount(u,knownLegacy:legacy)
+            let filesClean=await Task.detached(priority:.utility) {
+                guard let support=try? FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,
+                                                              appropriateFor:nil,create:false),
+                      let files=try? AccountLocalFiles(support:support,owner:u) else { return false }
+                return files.removePairedData()
+            }.value
+            let historyClean=await chatClean
+            clearBindingFields()
+            status=keychainClean && filesClean && historyClean
+                ? "账号和相关线上数据已删除，私人手帐不受影响。"
+                : "线上账号已删除；部分本机账号资料未确认清除。"
         }
     }
     private func logout(){
@@ -463,7 +497,12 @@ struct PartnerBindingView: View {
     }
 
     private func reset(){
-        try? onlineAccount.readStoredSession();journal.authChanged(workspace:workspace);clearInvite()
+        try? onlineAccount.readStoredSession();journal.authChanged(workspace:workspace)
+        clearBindingFields()
+    }
+
+    private func clearBindingFields() {
+        clearInvite()
         bindingEpoch=UUID();token=nil;account="";space=nil;bound=false;circle=nil;showBackup="";incoming="";restoreCircle="";deletePasswordInput=""
     }
 }

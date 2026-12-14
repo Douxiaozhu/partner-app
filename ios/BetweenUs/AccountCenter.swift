@@ -15,6 +15,7 @@ final class PartnerAccount: ObservableObject {
     }
 
     let chatComposer = ContactChat.ComposerMemory()
+    private var deletedOwners: Set<String> = []
     @Published private(set) var session: Session?
     @Published private(set) var profile: Wire.AccountProfile?
     @Published private(set) var loading = false
@@ -42,6 +43,16 @@ final class PartnerAccount: ObservableObject {
             }
             saved = current
         } else { saved = nil }
+        applySession(saved.flatMap { deletedOwners.contains($0.username) ? nil : $0 })
+    }
+
+    func retireDeletedAccount(_ username: String) {
+        deletedOwners.insert(username)
+        chatComposer.discardAccount(username)
+        if session?.username==username { applySession(nil) }
+    }
+
+    private func applySession(_ saved: Session?) {
         chatComposer.updateAccount(saved?.username)
         if session != saved {
             profile = nil

@@ -295,7 +295,7 @@ struct ExpenseEditor: View {
                 } footer: { Text(L("金额不输入千位分隔符。不同货币不会合并计算。")) }
                 if gift {
                     Section(L("礼物照片")) {
-                        PhotoEditor(value: $photos, limit: photoLimit, label: L("从相册选图"), allowsCamera: false)
+                        PhotoEditor(value: $photos, limit: photoLimit, label: "从相册选图", allowsCamera: false)
                             .environment(store)
                         Button(L("拍照"), systemImage: "camera") { openCamera() }
                             .disabled(cameraBusy || photos.importing || photos.ids.count >= photoLimit)

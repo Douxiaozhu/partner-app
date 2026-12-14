@@ -2,6 +2,15 @@ import SwiftUI
 import CryptoKit
 import UIKit
 
+struct ContactChatResume: Codable {
+    let sessionHash: String
+    let scope: ContactLocationWire.Scope
+    static func slot(_ username: String) -> String { "chat-scope-v1:" + username }
+    var legacyAudience: ContactChat.LegacyAudience {
+        .init(space:scope.space,actor:scope.actor,peer:scope.peer)
+    }
+}
+
 /// Loads contact capabilities only when a signed-in user opens the corresponding screen.
 /// Never creates a pair, requests location, or starts sharing automatically.
 struct ContactFeatureView: View {
@@ -15,12 +24,7 @@ struct ContactFeatureView: View {
         let circle: String
         let composerLease: ContactChat.ComposerMemory.Lease?
     }
-    private struct CachedScope: Codable {
-        let sessionHash: String
-        let scope: ContactLocationWire.Scope
-    }
     let mode: Mode
-    private func cacheSlot(_ username: String) -> String { "chat-scope-v1:" + username }
     private func digest(_ token: String) -> String {
         SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
@@ -68,9 +72,9 @@ struct ContactFeatureView: View {
 
     @ViewBuilder private func content(_ context: Ready) -> some View {
         if mode == .chat {
-            if let lease = context.composerLease,
+            if let owner=account.session?.username, let lease=context.composerLease,
                let scope = try? ContactChat.Scope(space: context.scope.space, actor: context.scope.actor,
-                                                  peer: context.scope.peer, circle: context.circle) {
+                                                  peer: context.scope.peer, circle: context.circle, cacheOwner: owner) {
                 ContactChatPanel(client: .init(scope: scope, request: { path, data in
                     do { return (200, try await SyncPilotWire.contact(path, body: data, token: context.token)) }
                     catch let problem as SyncPilotWire.Problem { throw ContactChat.Failure.rejected(problem.status, problem.code) }
@@ -100,8 +104,8 @@ struct ContactFeatureView: View {
     private func load() async {
         guard !Task.isCancelled, phase == .active, let saved = account.session else { return }
         if mode == .chat,
-           let raw = try? SharedKeychain.get(cacheSlot(saved.username)),
-           let cached = try? JSONDecoder().decode(CachedScope.self, from: Data(raw.utf8)),
+           let raw = try? SharedKeychain.get(ContactChatResume.slot(saved.username)),
+           let cached = try? JSONDecoder().decode(ContactChatResume.self, from: Data(raw.utf8)),
            cached.sessionHash == digest(saved.token),
            let circle = try? SharedKeychain.get("circle:" + saved.username + ":" + cached.scope.space),
            let cachedReady = chatReady(saved, scope: cached.scope, circle: circle) {
@@ -135,8 +139,8 @@ struct ContactFeatureView: View {
             guard !Task.isCancelled, runID == run, account.session?.token == saved.token, phase == .active else { return }
             if mode == .chat {
                 guard let refreshed = chatReady(saved, scope: scope, circle: circle) else { return }
-                if let bytes = try? JSONEncoder().encode(CachedScope(sessionHash: digest(saved.token), scope: scope)) {
-                    try? SharedKeychain.put(cacheSlot(saved.username), String(decoding: bytes, as: UTF8.self))
+                if let bytes = try? JSONEncoder().encode(ContactChatResume(sessionHash: digest(saved.token), scope: scope)) {
+                    try? SharedKeychain.put(ContactChatResume.slot(saved.username), String(decoding: bytes, as: UTF8.self))
                 }
                 ready = refreshed
             } else {
@@ -171,9 +175,9 @@ struct ContactFeatureView: View {
 
     private func forgetCachedScope(_ username: String, discardHistory: Bool=false) {
         if mode != .chat {ready=nil;return}
-        try? SharedKeychain.put(cacheSlot(username), nil)
+        try? SharedKeychain.put(ContactChatResume.slot(username), nil)
         if discardHistory, let ready, let scope = try? ContactChat.Scope(space: ready.scope.space, actor: ready.scope.actor,
-                                                         peer: ready.scope.peer, circle: ready.circle) {
+                                                         peer: ready.scope.peer, circle: ready.circle, cacheOwner: username) {
             Task { await ContactChat.HistoryDisk.shared.remove(scope) }
         }
         ready = nil

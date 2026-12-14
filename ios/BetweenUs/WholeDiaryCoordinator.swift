@@ -43,6 +43,7 @@ import Network
     private var projectionCache: (scope: Pull.Scope, revision: UUID, packets: [String: Packet], digests: [String: String])?
     private var photoMemo: [URL: PhotoMemo] = [:]
     private var cleanedStaging = false
+    private var cleanedStagingOwners: Set<String> = []
 
     func wakeForBinding() {
         pollWake &+= 1
@@ -202,20 +203,36 @@ import Network
         try manager.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
         var options=URLResourceValues();options.isExcludedFromBackup=true;try folder.setResourceValues(options)
         if !cleanedStaging {
-            cleanedStaging = true
-            // Only remove stale directories made by this sync implementation, never backups elsewhere.
-            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
-            let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
-            for child in (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] {
-                guard child.lastPathComponent.hasPrefix("PartnerBackup-"),
-                      UUID(uuidString: String(child.lastPathComponent.dropFirst("PartnerBackup-".count))) != nil,
-                      let values = try? child.resourceValues(forKeys: keys), values.isDirectory == true, values.isSymbolicLink != true,
-                      let modified = values.contentModificationDate, modified < cutoff else { continue }
-                try? manager.removeItem(at: child)
-            }
+            cleanedStaging=true
+            pruneAbandonedStaging(in:folder)
         }
         return folder
     }
+
+    private func pruneAbandonedStaging(in folder: URL) {
+        // Only remove stale temporary directories made by this sync implementation.
+        let manager=FileManager.default
+        let keys:Set<URLResourceKey>=[.isDirectoryKey,.isSymbolicLinkKey,.contentModificationDateKey]
+        let cutoff=Date().addingTimeInterval(-24*60*60)
+        for child in (try? manager.contentsOfDirectory(at:folder,includingPropertiesForKeys:Array(keys))) ?? [] {
+            guard child.lastPathComponent.hasPrefix("PartnerBackup-"),
+                  UUID(uuidString:String(child.lastPathComponent.dropFirst("PartnerBackup-".count))) != nil,
+                  let values=try? child.resourceValues(forKeys:keys),values.isDirectory==true,values.isSymbolicLink != true,
+                  let modified=values.contentModificationDate,modified<cutoff else {continue}
+            try? manager.removeItem(at:child)
+        }
+    }
+
+    private func privateStagingFolder(_ owner: String) throws -> URL {
+        _=try privateFolder() // marks the shared parent backup-excluded and prunes old temporary folders
+        let fm=FileManager.default
+        let support=try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+        let folder=try AccountLocalFiles(support:support,owner:owner).directory(.journalStaging)
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
+        if cleanedStagingOwners.insert(owner).inserted { pruneAbandonedStaging(in:folder) }
+        return folder
+    }
+
     private func tick(workspace:DiaryWorkspace, activation:UUID, account:PartnerAccount) async throws {
         guard let saved=try session() else {
             checkpoint=nil;workspace.parkShared();mayConfirm=false;message="";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
@@ -259,7 +276,7 @@ import Network
         let lease=try workspace.prepareVerified(account:saved.username,space:uuid)
         if checkpoint?.scope != id.scope { checkpoint=nil }
         let root=try privateFolder()
-        let inbox=try await Pull.fetch(scope:id.scope,circle:id.circle,token:id.session.token,after:checkpoint,statusBefore:power,stagingRoot:root)
+        let inbox=try await Pull.fetch(scope:id.scope,circle:id.circle,token:id.session.token,after:checkpoint,statusBefore:power,stagingRoot:try privateStagingFolder(id.scope.account))
         try ensure(id,activation:activation)
         checkpoint=inbox
         guard inbox.complete else { pendingWork=true;message="正在下载并验证共同手帐…";return }
@@ -343,7 +360,7 @@ extension WholeDiaryCoordinator {
         }
         try ensure(id,activation:activation)
         // Receivers never replay pending changes or call upload/initial import endpoints.
-        let full=try await Pull.fetch(scope:id.scope,circle:id.circle,token:id.session.token,after:receiveCheckpoint,statusBefore:status,stagingRoot:root)
+        let full=try await Pull.fetch(scope:id.scope,circle:id.circle,token:id.session.token,after:receiveCheckpoint,statusBefore:status,stagingRoot:try privateStagingFolder(id.scope.account))
         try ensure(id,activation:activation)
         receiveCheckpoint=full
         guard full.complete else {
@@ -375,7 +392,7 @@ extension WholeDiaryCoordinator {
             .union(settings.journals.filter {$0.unlock != nil}.flatMap(\.photos))
         let localPhotos=Dictionary(uniqueKeysWithValues:privateIDs.map {($0,mirror.mediaURL($0))})
         receiveMessage="正在验证并恢复本机的共享记录…"
-        try await apply(full,id:id,lease:lease,workspace:workspace,root:root,activation:activation,
+        try await apply(full,id:id,lease:lease,workspace:workspace,activation:activation,
                         snapshot:settings,mirrorVersion:revision,originalRevision:originalRevision,localOnlyPhotos:localPhotos)
         try ensure(id,activation:activation)
         checkpoint=full
@@ -652,7 +669,7 @@ extension WholeDiaryCoordinator {
         var deviceBook=prior==nil ? workspace.original.snapshot : store.snapshot
         if prior==nil {deviceBook.profile.archivedAt=nil}
         do {
-            try await apply(inbox,id:id,lease:lease,workspace:workspace,root:root,activation:activation,
+            try await apply(inbox,id:id,lease:lease,workspace:workspace,activation:activation,
                             snapshot:deviceBook,mirrorVersion:mirrorVersion,originalRevision:unchangedOriginal,
                             localOnlyPhotos:conflicts.isEmpty ? nil : imageURLs(deviceBook,at:store),
                             retaining:conflicts,overlay:overlay,prior:prior)
@@ -667,10 +684,10 @@ extension WholeDiaryCoordinator {
     }
 
     private func apply(_ inbox:Pull.Checkpoint,id:Identity,lease:DiaryWorkspace.Lease,workspace:DiaryWorkspace,
-                       root:URL,activation:UUID,snapshot:Snapshot,mirrorVersion:UUID,originalRevision:UUID?,
+                       activation:UUID,snapshot:Snapshot,mirrorVersion:UUID,originalRevision:UUID?,
                        localOnlyPhotos:[UUID:URL]?=nil,retaining:Set<String>=[],overlay:[String:Packet]=[:],
                        prior:WholeDiaryDelta.Checkpoint?=nil) async throws {
-        let candidate=try await Pull.prepare(inbox,scope:id.scope,keeping:snapshot,privateParent:root,
+        let candidate=try await Pull.prepare(inbox,scope:id.scope,keeping:snapshot,privateParent:try privateStagingFolder(id.scope.account),
                                              checkImage:{ DiaryStore.validImage($0) },localOnlyPhotos:localOnlyPhotos,
                                              retaining:retaining,overlay:overlay)
         try ensure(id,activation:activation)

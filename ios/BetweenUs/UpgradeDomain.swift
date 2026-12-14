@@ -251,7 +251,23 @@ struct CalendarPlanLink: Codable, Equatable, Hashable {
     var url: URL? { URL(string: "betweenus-plan://event/\(marker.uuidString)") }
 }
 
+enum SnapshotShield {
+    enum Phase { case foreground, inactive, background }
+    static func hides(lockEnabled: Bool, phase: Phase) -> Bool {
+        phase == .background || (lockEnabled && phase == .inactive)
+    }
+}
+
 extension Plan {
+    /// A nil event action is the explicit diary-only choice. Never keep a link on a cancelled plan.
+    mutating func transition(to next: PlanState, removingEvent: ((CalendarPlanLink) throws -> Void)? = nil) throws {
+        if next == .cancelled, let link=calendarLink {
+            try removingEvent?(link)
+            calendarLink=nil
+        }
+        state=next
+    }
+
     var exportDuration: Int { durationMinutes ?? 60 }
     var calendarDraft: CalendarDraft { CalendarDraft(title: title, start: when, place: nil, activity: calendarActivity, duration: Double(exportDuration * 60)) }
 }

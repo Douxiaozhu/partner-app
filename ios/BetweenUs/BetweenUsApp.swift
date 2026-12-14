@@ -45,12 +45,22 @@ struct BetweenUsApp: App {
                         AppCopy.current=language
                         workspace.active.syncLocalAlerts()
                     }
-                    .onReceive(NotificationCenter.default.publisher(for:UIApplication.willResignActiveNotification)) { _ in
-                        curtain.show()
+                    .onReceive(NotificationCenter.default.publisher(for:UIScene.willDeactivateNotification)) { note in
+                        if SnapshotShield.hides(lockEnabled:workspace.device.locked,phase:.inactive),
+                           let scene=note.object as? UIWindowScene { curtain.show(in:scene) }
+                    }
+                    // UIKit snapshots after this notification returns; do not rely solely on a later SwiftUI render.
+                    .onReceive(NotificationCenter.default.publisher(for:UIScene.didEnterBackgroundNotification)) { note in
+                        if let scene=note.object as? UIWindowScene { curtain.show(in:scene) }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for:UIScene.didActivateNotification)) { note in
+                        if let scene=note.object as? UIWindowScene { curtain.hide(in:scene) }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for:UIScene.didDisconnectNotification)) { note in
+                        if let scene=note.object as? UIWindowScene { curtain.hide(in:scene) }
                     }
                     .onChange(of:phase) { _,scene in
-                        if scene == .active {curtain.hide()}
-                        else {curtain.show()}
+                        if scene == .active {curtain.hideActivated()}
                     }
                     .onChange(of:workspace.active.mirrorScope) { previous,next in
                         if let previous,next != previous {
@@ -102,26 +112,26 @@ struct BetweenUsApp: App {
 /// Separate, opaque non-key windows sit above sheets and photo full-screen covers.
 @MainActor private final class PrivacyCurtain {
     private var windows:[ObjectIdentifier:UIWindow]=[:]
-    func show() {
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes
-            where scene.activationState != .unattached && scene.activationState != .background {
-            let key=ObjectIdentifier(scene)
-            guard windows[key]==nil else {continue}
-            let window=UIWindow(windowScene:scene)
-            window.windowLevel=UIWindow.Level(rawValue:UIWindow.Level.alert.rawValue+1)
-            window.isUserInteractionEnabled=false
-            let controller=UIViewController()
-            controller.view.backgroundColor = .systemBackground
-            controller.view.isAccessibilityElement=false
-            window.rootViewController=controller
-            window.backgroundColor = .systemBackground
-            windows[key]=window
-            window.isHidden=false
-        }
+    func show(in scene: UIWindowScene) {
+        let key=ObjectIdentifier(scene)
+        guard windows[key]==nil,scene.activationState != .unattached else {return}
+        let window=UIWindow(windowScene:scene)
+        window.windowLevel=UIWindow.Level(rawValue:UIWindow.Level.alert.rawValue+1)
+        window.isUserInteractionEnabled=false
+        let controller=UIViewController()
+        controller.view.backgroundColor = .systemBackground
+        controller.view.isAccessibilityElement=false
+        window.rootViewController=controller
+        window.backgroundColor = .systemBackground
+        windows[key]=window
+        window.isHidden=false
     }
-    func hide() {
-        for window in windows.values {window.isHidden=true}
-        windows.removeAll()
+    func hide(in scene: UIWindowScene) {
+        windows.removeValue(forKey:ObjectIdentifier(scene))?.isHidden=true
+    }
+    func hideActivated() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes
+            where scene.activationState == .foregroundActive { hide(in:scene) }
     }
 }
 

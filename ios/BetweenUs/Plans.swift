@@ -244,6 +244,7 @@ struct PlanDetail: View {
         }
         .confirmationDialog(L("取消会移除已关联的日历事件。"), isPresented: $confirmCancelSync, titleVisibility: .visible) {
             Button(L("取消并移除日历事件"), role: .destructive) { setState(.cancelled) }
+            Button(L("仅取消手帐计划，忽略日历事件"), role: .destructive) { setState(.cancelled, removeCalendarEvent:false) }
         }
         .confirmationDialog(L("解除后，日历里的原事件会保留。"), isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button(L("解除同步"), role: .destructive) {
@@ -272,16 +273,13 @@ struct PlanDetail: View {
         } catch { store.report(error) }
     }
 
-    private func setState(_ state: PlanState) {
+    private func setState(_ state: PlanState, removeCalendarEvent: Bool = true) {
+        guard var item=store.snapshot.plans.first(where:{$0.id==id}) else {return}
         do {
-            if state == .cancelled, let link = store.snapshot.plans.first(where: { $0.id == id })?.calendarLink {
-                try PlanCalendarSync.shared.remove(link)
-            }
+            let remove: ((CalendarPlanLink) throws -> Void)? = removeCalendarEvent ? { try PlanCalendarSync.shared.remove($0) } : nil
+            try item.transition(to:state,removingEvent:remove)
             try store.edit { data in
-                if let index = data.plans.firstIndex(where: { $0.id == id }) {
-                    data.plans[index].state = state
-                    if state == .cancelled { data.plans[index].calendarLink = nil }
-                }
+                if let index=data.plans.firstIndex(where:{$0.id==id}) { data.plans[index]=item }
             }
         } catch { store.report(error) }
     }

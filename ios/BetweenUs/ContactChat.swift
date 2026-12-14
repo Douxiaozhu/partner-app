@@ -50,14 +50,16 @@ enum ContactChat {
         let space: String
         let actor: String
         let peer: String
+        let cacheOwner: String?
         fileprivate let key: SymmetricKey
 
-        init(space: String, actor: String, peer: String, circle: String) throws {
+        init(space: String, actor: String, peer: String, circle: String, cacheOwner: String? = nil) throws {
             guard ContactChat.validID(space), ContactChat.validID(actor), ContactChat.validID(peer),
-                  actor != peer else { throw Failure.badScope }
+                  actor != peer, cacheOwner.map(AccountLocalFiles.isAccount) ?? true else { throw Failure.badScope }
             self.space = space
             self.actor = actor
             self.peer = peer
+            self.cacheOwner = cacheOwner
             self.key = try ContactChat.key(.chat, circle: circle, space: space)
         }
         fileprivate func aad(_ sender: String, _ id: String) throws -> Data {
@@ -205,25 +207,48 @@ enum ContactChat {
         var cursor: Int64 { messages.last?.seq ?? 0 }
     }
 
+    struct LegacyAudience: Hashable, Sendable {
+        let space: String
+        let actor: String
+        let peer: String
+
+        fileprivate var context: Data {
+            Data(["partner-local-chat-v1", space, actor, peer].joined(separator: "\n").utf8)
+        }
+
+        fileprivate var filename: String? {
+            guard ContactChat.validID(space), ContactChat.validID(actor), ContactChat.validID(peer), actor != peer else { return nil }
+            return SHA256.hash(data:context).map { String(format:"%02x",$0) }.joined() + ".sealed"
+        }
+    }
+
     actor HistoryDisk {
         static let shared = HistoryDisk()
         private let directory: URL?
+        private var retiredOwners: Set<String> = []
         init(directory: URL? = nil) { self.directory = directory }
 
-        private func file(_ scope: Scope) throws -> URL {
-            let root: URL
-            if let directory { root = directory }
-            else {
-                root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                   appropriateFor: nil, create: true)
-                    .appendingPathComponent("ChatHistory-v1", isDirectory: true)
-            }
-            let name = SHA256.hash(data: context(scope)).map { String(format: "%02x", $0) }.joined()
-            return root.appendingPathComponent(name).appendingPathExtension("sealed")
+        private func root() throws -> URL {
+            if let directory { return directory }
+            return try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+                .appendingPathComponent("ChatHistory-v1",isDirectory:true)
         }
 
-        private func context(_ scope: Scope) -> Data {
-            Data(["partner-local-chat-v1", scope.space, scope.actor, scope.peer].joined(separator: "\n").utf8)
+        private func audience(_ scope: Scope) -> LegacyAudience { .init(space:scope.space,actor:scope.actor,peer:scope.peer) }
+
+        private func file(_ scope: Scope, legacy: Bool=false) throws -> URL {
+            guard let name=audience(scope).filename else { throw Failure.badScope }
+            var folder=try root()
+            if !legacy, let owner=scope.cacheOwner {
+                folder=folder.appendingPathComponent("accounts",isDirectory:true).appendingPathComponent(owner,isDirectory:true)
+            }
+            return folder.appendingPathComponent(name)
+        }
+
+        private func context(_ scope: Scope) -> Data { audience(scope).context }
+
+        private func usable(_ scope: Scope) -> Bool {
+            scope.cacheOwner.map { !retiredOwners.contains($0) } ?? true
         }
 
         private func key(_ scope: Scope) -> SymmetricKey {
@@ -232,18 +257,28 @@ enum ContactChat {
         }
 
         func read(_ scope: Scope) -> History {
-            guard let url = try? file(scope),
-                  let count = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            guard usable(scope), let url=try? file(scope) else { return History() }
+            if let saved=readFile(url,scope:scope) { return saved }
+            if scope.cacheOwner != nil, let legacy=try? file(scope,legacy:true), let saved=readFile(legacy,scope:scope) {
+                // Do not discard the legacy cache until the authenticated copy is safely written.
+                do { try write(saved,in:scope); try FileManager.default.removeItem(at:legacy) } catch {}
+                return saved
+            }
+            return History()
+        }
+
+        private func readFile(_ url: URL, scope: Scope) -> History? {
+            guard let count = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                   count <= 135 * 1024 * 1024,
                   let bytes = try? Data(contentsOf: url),
                   let box = try? AES.GCM.SealedBox(combined: bytes),
                   let json = try? AES.GCM.open(box, using: key(scope), authenticating: context(scope)),
                   let saved = try? JSONDecoder().decode(History.self, from: json),
-                  saved.messages.count <= 10_000 else { return History() }
+                  saved.messages.count <= 10_000 else { return nil }
             var last: Int64 = 0
             for row in saved.messages {
                 guard row.seq > last, ContactChat.positive(row.seq), ContactChat.positive(row.sent),
-                      ContactChat.validID(row.id), row.sender == scope.actor || row.sender == scope.peer else { return History() }
+                      ContactChat.validID(row.id), row.sender == scope.actor || row.sender == scope.peer else { return nil }
                 last = row.seq
             }
             return saved
@@ -251,6 +286,7 @@ enum ContactChat {
 
         /// Persist only a contiguous poll result; never advance past a message that was only acknowledged.
         func append(_ page: Page, after cursor: Int64, in scope: Scope) throws -> History {
+            guard usable(scope) else { throw Failure.badScope }
             var saved = read(scope)
             if saved.cursor >= page.cursor { return saved }
             guard saved.cursor >= cursor, page.messages.last?.seq == page.cursor else { throw Failure.badResponse }
@@ -277,6 +313,7 @@ enum ContactChat {
         }
 
         func saveReceipts(peerRead: Set<Int64>, localSeen: Set<Int64>, in scope: Scope) throws {
+            guard usable(scope) else { throw Failure.badScope }
             var saved=read(scope)
             let updatedRead=(saved.peerRead ?? []).union(peerRead)
             let updatedSeen=(saved.localSeen ?? []).union(localSeen)
@@ -301,7 +338,23 @@ enum ContactChat {
         }
 
         func remove(_ scope: Scope) {
-            if let url = try? file(scope) { try? FileManager.default.removeItem(at: url) }
+            if let url=try? file(scope) { try? FileManager.default.removeItem(at:url) }
+            if scope.cacheOwner != nil, let legacy=try? file(scope,legacy:true) { try? FileManager.default.removeItem(at:legacy) }
+        }
+
+        func removeAccount(_ owner: String, knownLegacy: Set<LegacyAudience>) -> Bool {
+            guard AccountLocalFiles.isAccount(owner) else { return false }
+            retiredOwners.insert(owner) // a delayed callback must not recreate deleted files
+            guard let root=try? root() else { return false }
+            var complete=true
+            do { try AccountLocalFiles.remove(["accounts",owner],below:root,lastIsDirectory:true) }
+            catch { complete=false }
+            for scope in knownLegacy {
+                guard let name=scope.filename else { complete=false;continue }
+                do { try AccountLocalFiles.remove([name],below:root,lastIsDirectory:false) }
+                catch { complete=false }
+            }
+            return complete
         }
     }
 

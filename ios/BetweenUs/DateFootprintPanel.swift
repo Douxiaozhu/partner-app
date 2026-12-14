@@ -4,9 +4,8 @@ import Combine
 
 /// Raw point files are separate from DiaryStore, media, journal projection and backup import/export.
 private enum PrivateDateFootprints {
-    static func url(date: UUID, account: String) throws -> URL {
-        guard account == "offline" || account.range(of: #"\A[a-z][a-z0-9_]{3,23}\z"#, options: .regularExpression) != nil
-        else { throw CocoaError(.fileWriteInvalidFileName) }
+    static func url(date: UUID, account: String?) throws -> URL {
+        if let account, !AccountLocalFiles.isAccount(account) { throw CocoaError(.fileWriteInvalidFileName) }
         let fm = FileManager.default
         let parent = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         var root = parent.appendingPathComponent("BetweenUsPrivateFootprints-v1", isDirectory: true)
@@ -15,7 +14,7 @@ private enum PrivateDateFootprints {
         excluded.isExcludedFromBackup = true
         // Fail closed rather than write to an unprotected backup folder.
         try root.setResourceValues(excluded)
-        let owner = root.appendingPathComponent(account, isDirectory: true)
+        let owner = root.appendingPathComponent(AccountLocalFiles.footprintSubdirectory(account), isDirectory: true)
         try fm.createDirectory(at: owner, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
         return owner.appendingPathComponent(date.uuidString.lowercased()).appendingPathExtension("json")
     }
@@ -56,7 +55,7 @@ private enum PrivateDateFootprints {
     private var previousAccuracy: CLAccuracyAuthorization?
     private var sampler = DateFootprintSampler()
 
-    func load(date: UUID, owner: String) {
+    func load(date: UUID, owner: String?) {
         stop()
         file = nil
         dateID = date
@@ -221,7 +220,7 @@ struct DateFootprintPanel: View {
     @State private var picked: DateFootprintSampler.Point?
     @State private var label = ""
     @State private var info = ""
-    private var belongsTo: String { store.mirrorScope?.account ?? "offline" }
+    private var belongsTo: String? { store.mirrorScope?.account }
 
     var body: some View {
         Form {
@@ -260,7 +259,7 @@ struct DateFootprintPanel: View {
         .opacity(phase == .active ? 1 : 0)
         .accessibilityHidden(phase != .active)
         .navigationTitle(L("私密约会足迹"))
-        .task(id:belongsTo) { session.load(date:dateID,owner:belongsTo) }
+        .task(id:belongsTo) { if !store.retired { session.load(date:dateID,owner:belongsTo) } }
         .onChange(of: phase) { _, value in if value == .background { session.stop(); picked=nil } }
         .onChange(of: belongsTo) { _, _ in session.stop(); picked=nil }
         .onDisappear { session.stop(); picked=nil }
