@@ -132,6 +132,37 @@ enum ContactChat {
         }
     }
 
+    /// A readable text fallback on older devices, including existing Android clients.
+    /// It is not a new wire type and does not claim a server-verified reference.
+    enum QuoteText {
+        static let prefix = "↪ "
+        static func split(_ text: String) -> (quote: String?, body: String) {
+            guard text.hasPrefix(prefix), let end = text.range(of: "\n\n"),
+                  end.lowerBound > text.startIndex else { return (nil, text) }
+            let quote = String(text[..<end.lowerBound].dropFirst(prefix.count))
+            let body = String(text[end.upperBound...])
+            guard !quote.isEmpty, quote.count <= 84, !quote.contains("\n"), !body.isEmpty else { return (nil, text) }
+            return (quote, body)
+        }
+
+        static func excerpt(_ text: String) -> String {
+            let value = split(text).body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return value.count <= 80 ? value : String(value.prefix(79)) + "…"
+        }
+
+        static func compose(_ text: String, quoting quote: String?) -> String {
+            guard let quote, !quote.isEmpty else { return text }
+            return prefix + excerpt(quote) + "\n\n" + text
+        }
+    }
+
+    static func startsTimeGroup(_ current: Int64, after previous: Int64?, calendar: Calendar) -> Bool {
+        guard let previous, current >= previous else { return true }
+        let date = Date(timeIntervalSince1970: Double(current) / 1_000)
+        let prior = Date(timeIntervalSince1970: Double(previous) / 1_000)
+        return current - previous >= 5 * 60 * 1_000 || !calendar.isDate(date, inSameDayAs: prior)
+    }
+
     struct Pending: Codable, Sendable, Equatable {
         let space: String
         let sender: String

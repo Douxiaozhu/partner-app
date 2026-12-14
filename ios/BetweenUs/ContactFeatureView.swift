@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import UIKit
 
 /// Loads contact capabilities only when a signed-in user opens the corresponding screen.
 /// Never creates a pair, requests location, or starts sharing automatically.
@@ -177,6 +178,11 @@ struct PartnerChatHub: View {
             } footer: {
                 Text(L("只共享你主动添加的照片。"))
             }
+            Section {
+                NavigationLink { PartnerSharedMusic() } label: {
+                    Label(L("共享歌单"), systemImage: "music.note.list")
+                }.accessibilityIdentifier("partner.music.open")
+            }
         }.navigationTitle(L("聊天"))
     }
 }
@@ -285,5 +291,168 @@ private struct AlbumAddPhotos: View {
             try target.edit(media: draft.data) { $0.journals.append(contentsOf: records) }
             dismiss()
         } catch { issue = error.localizedDescription }
+    }
+}
+
+extension Journal {
+    var isSharedSong: Bool {
+        title == MusicLink.journalTitle && unlock == nil && photos.isEmpty && body.hasPrefix(MusicLink.journalMarker)
+    }
+    var sharedSong: MusicLink.Song? {
+        guard isSharedSong else { return nil }
+        return try? JSONDecoder().decode(MusicLink.Song.self, from: Data(body.dropFirst(MusicLink.journalMarker.count).utf8))
+    }
+}
+
+private struct PartnerSharedMusic: View {
+    @Environment(DiaryWorkspace.self) private var workspace
+    @Environment(DiaryStore.self) private var store
+    @EnvironmentObject private var account: PartnerAccount
+    @State private var edit = false
+    @State private var copied: UUID?
+    @State private var pendingRemoval: UUID?
+    private var allowed: Bool {
+        guard let scope = store.mirrorScope else { return false }
+        return workspace.active === store && scope.account == account.session?.username
+    }
+    private struct Row: Identifiable {
+        let record: Journal
+        let song: MusicLink.Song
+        var id: UUID { record.id }
+    }
+    private var music: [Row] {
+        guard allowed else { return [] }
+        return store.snapshot.journals.sorted { $0.when > $1.when }.compactMap { record in
+            record.sharedSong.map { Row(record: record, song: $0) }
+        }
+    }
+    var body: some View {
+        Group {
+            if !allowed {
+                ContentUnavailableView(L("共享歌单暂不可用"), systemImage: "person.2",
+                    description: Text(L("请先绑定另一半，等待手帐完成首次同步。")))
+            } else if music.isEmpty {
+                ContentUnavailableView(L("还没有歌曲"), systemImage: "music.note.list",
+                    description: Text(L("点右上角粘贴一首歌的分享链接。")))
+            } else {
+                List {
+                    ForEach(music) { entry in
+                        let record = entry.record
+                        let song = entry.song
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(song.title).font(.headline)
+                            Text([song.artist, song.version].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Button(copied == record.id ? L("已复制") : L("复制搜索词"), systemImage: "doc.on.doc") {
+                                UIPasteboard.general.string = song.search
+                                copied = record.id
+                            }.buttonStyle(.borderless)
+                        }.padding(.vertical, 4)
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button(L("删除"), systemImage: "trash", role: .destructive) { pendingRemoval = record.id }
+                            }
+                    }
+                }
+            }
+        }.navigationTitle(L("共享歌单"))
+            .toolbar {
+                if allowed {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(L("添加歌曲"), systemImage: "plus") { edit = true }.labelStyle(.iconOnly)
+                    }
+                }
+            }
+            .sheet(isPresented: $edit) { PartnerMusicEditor(target: store) }
+            .onChange(of: allowed) { _, value in if !value { edit = false; pendingRemoval = nil } }
+            .confirmationDialog(L("双方都会移除这首歌。"),
+                isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+                titleVisibility: .visible) {
+                Button(L("删除"), role: .destructive) {
+                    guard allowed, let id = pendingRemoval else { return }
+                    do { try store.edit { $0.journals.removeAll { $0.id == id && $0.isSharedSong } } }
+                    catch { store.report(error) }
+                    pendingRemoval = nil
+                }
+            }
+    }
+}
+
+private struct PartnerMusicEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(DiaryWorkspace.self) private var workspace
+    @EnvironmentObject private var account: PartnerAccount
+    let target: DiaryStore
+    @State private var raw = ""
+    @State private var song = MusicLink.Song()
+    @State private var loading = false
+    @State private var note = ""
+    @State private var saveIssue: String?
+    @State private var autoFill = MusicLink.Song()
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(L("粘贴歌曲链接"), text: $raw, axis: .vertical)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if loading { ProgressView(L("正在识别歌曲…")) }
+                    else if !note.isEmpty { Text(L(note)).font(.footnote).foregroundStyle(.secondary) }
+                }
+                Section {
+                    TextField(L("歌名"), text: $song.title)
+                    TextField(L("歌手"), text: $song.artist)
+                    TextField(L("版本（选填）"), text: $song.version)
+                } footer: {
+                    Text(L("复制歌名、歌手和版本，在你自己的音乐 App 里搜索。"))
+                }
+                if let saveIssue { Text(L(saveIssue)).foregroundStyle(.red) }
+            }.navigationTitle(L("添加歌曲"))
+                .toolbar { EditorActions(save: add, cancel: { dismiss() },
+                    disabled: loading || MusicLink.clean(song.title).isEmpty || MusicLink.clean(song.artist).isEmpty) }
+                .task(id: raw) { await identify(raw) }
+        }
+    }
+
+    private func identify(_ input: String) async {
+        if song.title == autoFill.title { song.title = "" }
+        if song.artist == autoFill.artist { song.artist = "" }
+        if song.version == autoFill.version { song.version = "" }
+        song.source = ""; autoFill = .init(); note = ""; loading = false
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let track = MusicLink.track(input) else { note = "识别不了这个链接，可手动填写。"; return }
+        song.source = track.url.absoluteString
+        loading = true
+        defer { if raw == input { loading = false } }
+        do {
+            try await Task.sleep(for: .milliseconds(450))
+            let found = try await MusicLink.resolve(track)
+            guard !Task.isCancelled, raw == input else { return }
+            if song.title.isEmpty { song.title = found.title }
+            if song.artist.isEmpty { song.artist = found.artist }
+            if song.version.isEmpty { song.version = found.version }
+            autoFill = found
+            note = found.version.isEmpty ? "已识别歌名和歌手，未发现明确的版本标签。" : "已识别，请核对后添加。"
+        } catch {
+            if !Task.isCancelled, raw == input { note = "这个平台没有返回完整曲目信息，可手动填写。" }
+        }
+    }
+
+    private func add() {
+        guard workspace.active === target, let scope = target.mirrorScope, scope.account == account.session?.username,
+              !loading else { return }
+        let clean = MusicLink.Song(title: MusicLink.clean(song.title), artist: MusicLink.clean(song.artist),
+                                  version: MusicLink.clean(song.version), source: MusicLink.track(raw)?.url.absoluteString ?? "")
+        guard !clean.title.isEmpty, !clean.artist.isEmpty else { return }
+        if let track = MusicLink.track(clean.source),
+           target.snapshot.journals.compactMap(\.sharedSong).compactMap({ MusicLink.track($0.source) })
+               .contains(where: { $0.provider == track.provider && $0.id == track.id }) {
+            saveIssue = "这首歌已经在歌单里。"; return
+        }
+        do {
+            let data = try JSONEncoder().encode(clean)
+            let record = Journal(title: MusicLink.journalTitle,
+                                 body: MusicLink.journalMarker + String(decoding: data, as: UTF8.self))
+            try target.edit { $0.journals.append(record) }
+            dismiss()
+        } catch { saveIssue = error.localizedDescription }
     }
 }

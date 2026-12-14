@@ -84,7 +84,7 @@ final class HomeSummary {
             futurePlans=(int)model.list("plans").stream().filter(p->time(p,"when")>=now &&
                     !"已完成".equals(str(p,"state")) && !"已取消".equals(str(p,"state"))).count();
             openTodos=(int)model.list("todosV2").stream().filter(t->!t.optBoolean("done")).count();
-            journals=model.list("journals").size();
+            journals=(int)model.list("journals").stream().filter(j->!MusicLink.isEntry(j)).count();
         }
 
         String value(Card card) {

@@ -44,7 +44,7 @@ final class SharedSecureStore {
     void forgetAccount(String user) throws Exception {
         SharedPreferences.Editor edit=prefs.edit();
         for(String k:prefs.getAll().keySet()){
-            if(k.equals("last_session")||k.equals("account:"+user)||k.equals("profile:"+user)||k.startsWith("circle:"+user+":")||k.startsWith("edit:"+user+":")||k.startsWith("journal-agree:"+user+":")||k.startsWith("journal-seed:"+user+":")||k.equals("journal-enabled:"+user))
+            if(k.equals("last_session")||k.equals("chat-scope:"+user)||k.equals("account:"+user)||k.equals("profile:"+user)||k.startsWith("circle:"+user+":")||k.startsWith("edit:"+user+":")||k.startsWith("journal-agree:"+user+":")||k.startsWith("journal-seed:"+user+":")||k.equals("journal-enabled:"+user))
                 edit.remove(k);
         }
         if(!edit.commit())throw new java.io.IOException("device cleanup was not confirmed");

@@ -88,7 +88,7 @@ public final class MainActivity extends Activity {
     };
     private static final String APPEARANCE_PREFS="appearance", COLOR_KEY="accent";
     // Legacy page IDs are intentionally stable for saved navigation and notifications.
-    private static final String[] TABS={"首页","计划","足迹","回忆","我们"};
+    private static final String[] TABS={"首页","计划","足迹","回忆","我们","聊天"};
     private static final int[] TAB_ICONS={R.drawable.tab_home,R.drawable.tab_plans,R.drawable.tab_places,
             R.drawable.tab_memories,R.drawable.tab_us};
     private static final int[] TAB_FILLED={R.drawable.tab_home_filled,R.drawable.tab_plans_filled,
@@ -476,7 +476,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         RouteHandle top=pages.top();
         if(top!=null){top.dismiss();return;}
-        if(tab==1&&!isLocked()){switchMainTab(0);return;}
+        if((tab==1||tab==5)&&!isLocked()){switchMainTab(0);return;}
         super.onBackPressed();
     }
     private void switchMainTab(int destination) {
@@ -806,6 +806,7 @@ public final class MainActivity extends Activity {
             if(tab==1)hint(content,t("留一点期待给未来"));
             if(tab==0)home();
             else if(tab==1)plans();
+            else if(tab==5)chatMusicHub();
             else usPage();
         }
         root.addView(bottomBar(),-1,-2);
@@ -883,7 +884,6 @@ public final class MainActivity extends Activity {
 
     private View bottomBar(){
         View dock=PartnerDock.create(this,tab==2?3:tab,appLanguage,dockPalette(),n->{
-            if(n==5){openContact(true);return;}
             if(n!=tab&&!(n==3&&tab==2)){switchMainTab(n);return;}
             if(pageScroll!=null)pageScroll.scrollTo(0,0);
         });
@@ -893,6 +893,117 @@ public final class MainActivity extends Activity {
     private int[] dockPalette(){
         return new int[]{DiaryColor.mix(bg,paper,night?0.70:0.86),stroke,accent,muted,soft};
     }
+    private final ExecutorService musicNetwork=Executors.newSingleThreadExecutor();
+
+    private void chatMusicHub(){
+        entry(content,t("两人聊天"),"",R.drawable.tab_chat,()->openContact(true));
+        entry(content,t("共享歌单"),t("用自己的音乐 App 搜歌"),R.drawable.ic_journal,this::sharedMusic);
+    }
+    private boolean canShareMusic(){return model!=null&&mirrorStamp!=null&&!model.archived()&&!isLocked();}
+    private void sharedMusic(){
+        detail(t("共享歌单"),(ui,route)->{
+            if(!canShareMusic()){
+                hint(ui,t("请先绑定另一半，等待手帐完成首次同步。"));return;
+            }
+            action(ui,t("添加歌曲"),()->editSharedSong(route),true);
+            boolean any=false;
+            for(JSONObject row:model.order("journals","when",false)){
+                MusicLink.Song song=MusicLink.song(row);if(song==null)continue;
+                any=true;
+                entry(ui,song.title,song.artist+(song.version.isEmpty()?"":" · "+song.version),R.drawable.ic_journal,()->{
+                    LinearLayout options=dialogBody();
+                    Dialog[] optionsSheet={null};
+                    hint(options,song.search());
+                    action(options,t("复制搜索词"),()->{
+                        android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
+                        if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText(t("歌单搜索词"),song.search()));
+                            if(Build.VERSION.SDK_INT<33)toast(t("已复制"));}
+                    },true);
+                    action(options,t("删除"),()->new android.app.AlertDialog.Builder(this)
+                        .setMessage(t("双方都会移除这首歌。"))
+                        .setNegativeButton(t("取消"),null)
+                        .setPositiveButton(t("删除"),(confirm,which)->{
+                            if(!canShareMusic())return;
+                            try{String id=str(row,"id");commit(next->{if(MusicLink.isEntry(next.get("journals",id)))next.remove("journals",id);});
+                                afterDurable(()->{if(optionsSheet[0]!=null)optionsSheet[0].dismiss();clearRoutes();redraw();sharedMusic();});}
+                            catch(Exception bad){error(message(bad));}
+                        }).show(),false);
+                    optionsSheet[0]=showSheet(song.title,options);
+                });
+            }
+            if(!any)hint(ui,t("还没有歌曲"));
+        });
+    }
+    private void editSharedSong(RouteHandle route){
+        if(!canShareMusic())return;
+        final DiaryStore target=disk;
+        LinearLayout ui=dialogBody();
+        EditText link=field(ui,t("粘贴歌曲链接"),"",true);
+        link.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        EditText title=field(ui,t("歌名"),"",false), artist=field(ui,t("歌手"),"",false),
+            version=field(ui,t("版本（选填）"),"",false);
+        TextView notice=label("",13,muted,false);ui.addView(notice);
+        hint(ui,t("复制歌名、歌手和版本，在你自己的音乐 App 里搜索。"));
+        long[] request={0};
+        boolean[] looking={false};
+        java.util.concurrent.Future<?>[] job={null};
+        MusicLink.Song[] prior={new MusicLink.Song("","","","")};
+        SheetDialog sheet=new SheetDialog(t("添加歌曲"),ui,t("保存"),(dialog,button)->{
+            if(!canShareMusic()||disk!=target||looking[0])return;
+            MusicLink.Song song=new MusicLink.Song(text(title),text(artist),text(version),text(link));
+            if(song.title.isEmpty()||song.artist.isEmpty()){notice.setText(t("请填写歌名和歌手。"));return;}
+            MusicLink.Track source=MusicLink.track(song.source);
+            try{
+                commit(next->{
+                    if(source!=null)for(JSONObject row:next.order("journals","when",false)){
+                        MusicLink.Song existing=MusicLink.song(row);
+                        if(existing!=null&&source.same(MusicLink.track(existing.source)))
+                            throw new IllegalArgumentException(t("这首歌已经在歌单里。"));
+                    }
+                    next.save("journals",DiaryModel.object("id",DiaryModel.id(),"title",MusicLink.TITLE,
+                        "body",song.body(),"when",System.currentTimeMillis(),"photos",new JSONArray()));
+                });
+                afterDurable(()->{dialog.dismiss();route.dismiss();sharedMusic();});
+            }catch(Exception bad){notice.setText(message(bad));}
+        },false);
+        link.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){}
+            @Override public void afterTextChanged(android.text.Editable value){
+                long current=++request[0];
+                if(job[0]!=null)job[0].cancel(true);
+                if(text(title).equals(prior[0].title))title.setText("");
+                if(text(artist).equals(prior[0].artist))artist.setText("");
+                if(text(version).equals(prior[0].version))version.setText("");
+                prior[0]=new MusicLink.Song("","","","");
+                MusicLink.Track parsed=MusicLink.track(value.toString());
+                looking[0]=parsed!=null;
+                notice.setText(value.length()==0?"":t(parsed==null?"识别不了这个链接，可手动填写。":"正在识别歌曲…"));
+                if(parsed==null)return;
+                link.postDelayed(()->{
+                    if(!sheet.isShowing()||current!=request[0]||!canShareMusic()||disk!=target||musicNetwork.isShutdown())return;
+                    job[0]=musicNetwork.submit(()->{
+                        MusicLink.Song song=null;
+                        try{song=MusicLink.resolve(parsed);}catch(Exception ignored){}
+                        final MusicLink.Song found=song;
+                        runOnUiThread(()->{
+                            if(!sheet.isShowing()||current!=request[0]||!canShareMusic()||disk!=target)return;
+                            looking[0]=false;
+                            if(found==null){notice.setText(t("这个平台没有返回完整曲目信息，可手动填写。"));return;}
+                            if(text(title).isEmpty())title.setText(found.title);
+                            if(text(artist).isEmpty())artist.setText(found.artist);
+                            if(text(version).isEmpty())version.setText(found.version);
+                            prior[0]=found;
+                            notice.setText(t(found.version.isEmpty()?"已识别歌名和歌手，未发现明确的版本标签。":"已识别，请核对后添加。"));
+                        });
+                    });
+                },450);
+            }
+        });
+        sheet.setOnDismissListener(dialog->{++request[0];if(job[0]!=null)job[0].cancel(true);});
+        sheet.show();
+    }
+
     private void openContact(boolean chat){
         if(!alive()||!started||model==null||model.archived()||isLocked()||contactInFlight)return;
         Intent route=new Intent(this,PartnerContactActivity.class).putExtra("chat",chat);
@@ -2614,7 +2725,7 @@ public final class MainActivity extends Activity {
         section(ui,capsules?t("写给未来的信"):t("记下普通但想念的一天"));
         boolean any=false;
         for(JSONObject item:model.order("journals","when",false)){
-            if((time(item,"unlock")!=0)!=capsules)continue;
+            if(MusicLink.isEntry(item)||(time(item,"unlock")!=0)!=capsules)continue;
             any=true;
             reportJournalRow(ui,item,now);
         }
@@ -2622,6 +2733,7 @@ public final class MainActivity extends Activity {
     }
 
     private void reportJournalRow(LinearLayout ui,JSONObject item,long now){
+        if(MusicLink.isEntry(item))return;
         long when=time(item,"unlock");
         String title=MemoryReports.sealed(item,now)?t("尚未开启的时光胶囊"):str(item,"title");
         String subtitle=when!=0?reportFormat("开启日期 · {0}",stamp(when)):date(time(item,"when"));
@@ -3365,7 +3477,7 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy(){
-        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();
+        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();musicNetwork.shutdownNow();
         clearRoutes();
         for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
         for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();

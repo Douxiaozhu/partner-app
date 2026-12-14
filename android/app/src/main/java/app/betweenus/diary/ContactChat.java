@@ -80,6 +80,116 @@ final class ContactChat {
             return new Pending(string(value, "space"), string(value, "sender"), string(value, "id"), string(value, "cipher"));
         }
     }
+
+    static final class Quote {
+        final String quote, body;
+        Quote(String q,String b){quote=q;body=b;}
+    }
+    static Quote splitQuote(String text) {
+        if(text.startsWith("↪ ")){
+            int end=text.indexOf("\n\n");
+            if(end>2&&end+2<text.length()){
+                String q=text.substring(2,end);
+                if(q.codePointCount(0,q.length())<=84&&!q.contains("\n"))return new Quote(q,text.substring(end+2));
+            }
+        }
+        return new Quote(null,text);
+    }
+    static String excerpt(String text) {
+        String value=splitQuote(text).body.replaceAll("[\\s\\p{Z}]+"," ").trim();
+        return value.codePointCount(0,value.length())<=80?value:value.substring(0,value.offsetByCodePoints(0,79))+"…";
+    }
+    static String quoted(String text,String quote) {
+        return quote==null||quote.isEmpty()?text:"↪ "+excerpt(quote)+"\n\n"+text;
+    }
+    static boolean startsTimeGroup(long now,Long prior,java.time.ZoneId zone) {
+        return prior==null || now<prior || now-prior>=300_000
+            || !java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                .equals(java.time.Instant.ofEpochMilli(prior).atZone(zone).toLocalDate());
+    }
+    static String fingerprint(String text)throws Exception {
+        return encode(java.security.MessageDigest.getInstance("SHA-256").digest(utf8(text)));
+    }
+
+    /** Private, backup-excluded history. A second derivation separates file and network encryption. */
+    static final class HistoryDisk {
+        private static final int LIMIT=110*1024*1024;
+        private final java.nio.file.Path root;
+        HistoryDisk(java.nio.file.Path root){this.root=root;}
+        private String context(Scope scope){return "partner-android-chat-history-v1\n"+scope.space+"\n"+scope.actor+"\n"+scope.peer;}
+        private java.nio.file.Path file(Scope scope)throws Exception{return root.resolve(fingerprint(context(scope))+".sealed");}
+        private SecretKeySpec keyFor(Scope scope)throws Exception{
+            Mac mac=Mac.getInstance("HmacSHA256");
+            byte[] wire=scope.key.getEncoded();
+            try{
+                mac.init(new SecretKeySpec(wire,"HmacSHA256"));
+                return new SecretKeySpec(mac.doFinal(utf8(context(scope))),"AES");
+            }finally{java.util.Arrays.fill(wire,(byte)0);}
+        }
+        private Cipher cipher(int mode,Scope scope,byte[] iv)throws Exception{
+            Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(mode,keyFor(scope),new GCMParameterSpec(128,iv));
+            c.updateAAD(utf8(context(scope)));
+            return c;
+        }
+        synchronized List<Message> read(Scope scope){
+            try {
+                java.nio.file.Path p=file(scope);
+                long size=java.nio.file.Files.size(p);
+                if(size<29||size>LIMIT)return new ArrayList<>();
+                byte[] raw=java.nio.file.Files.readAllBytes(p);
+                if(raw.length<29||raw.length>LIMIT)return new ArrayList<>();
+                byte[] plain=cipher(Cipher.DECRYPT_MODE,scope,java.util.Arrays.copyOf(raw,12))
+                    .doFinal(raw,12,raw.length-12);
+                try{
+                    JSONArray rows=new JSONArray(decodeStrict(plain));
+                    if(rows.length()>10_000)throw local("bad_response");
+                    List<Message> saved=new ArrayList<>(rows.length());
+                    long prior=0;
+                    for(int i=0;i<rows.length();i++){
+                        JSONObject row=rows.getJSONObject(i);
+                        long seq=number(row,"seq",1),sent=number(row,"sent",1);
+                        String id=string(row,"id"),sender=string(row,"sender"),text=string(row,"text");
+                        if(!scope.member(sender)||!validID(id)||seq<=prior||blank(text))throw local("bad_response");
+                        saved.add(new Message(id,seq,sender,text,sent));prior=seq;
+                    }
+                    return saved;
+                }finally{java.util.Arrays.fill(plain,(byte)0);}
+            }catch(Exception empty){return new ArrayList<>();}
+        }
+        synchronized List<Message> append(Scope scope,Page page,long after)throws Exception{
+            List<Message> saved=read(scope);
+            long cursor=saved.isEmpty()?0:saved.get(saved.size()-1).seq;
+            if(cursor>=page.cursor)return saved;
+            if(cursor!=after||page.messages.isEmpty()||page.messages.get(page.messages.size()-1).seq!=page.cursor
+                ||saved.size()+page.messages.size()>10_000)throw local("bad_response");
+            for(Message item:page.messages){
+                if(item.seq<=cursor||!scope.member(item.sender)||!validID(item.id)||item.sent<1||blank(item.text))
+                    throw local("bad_response");
+                cursor=item.seq;
+                saved.add(item);
+            }
+            JSONArray json=new JSONArray();
+            for(Message row:saved)json.put(new JSONObject().put("id",row.id).put("seq",row.seq)
+                .put("sender",row.sender).put("text",row.text).put("sent",row.sent));
+            byte[] iv=new byte[12];RANDOM.nextBytes(iv);
+            byte[] clear=utf8(json.toString()), sealed;
+            try{sealed=cipher(Cipher.ENCRYPT_MODE,scope,iv).doFinal(clear);}
+            finally{java.util.Arrays.fill(clear,(byte)0);}
+            java.nio.file.Files.createDirectories(root);
+            java.nio.file.Path tmp=java.nio.file.Files.createTempFile(root,"chat-",".pending");
+            try{
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(tmp.toFile())){
+                    out.write(iv);out.write(sealed);out.getFD().sync();
+                }
+                java.nio.file.Files.move(tmp,file(scope),java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return saved;
+            }finally{java.nio.file.Files.deleteIfExists(tmp);}
+        }
+        synchronized void remove(Scope scope){try{java.nio.file.Files.deleteIfExists(file(scope));}catch(Exception ignored){}}
+    }
+
     static final class Receipt {
         final String space, id;
         final long seq, sent;

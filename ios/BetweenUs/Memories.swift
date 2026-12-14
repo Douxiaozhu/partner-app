@@ -65,7 +65,7 @@ struct JournalsView: View {
 
     var body: some View {
         let calendar = DiaryCalendar.calendar
-        let items = store.snapshot.journals.filter { !$0.isSharedAlbumPhoto && ($0.unlock != nil) == capsules }.sorted { $0.when > $1.when }
+        let items = store.snapshot.journals.filter { !$0.isSharedAlbumPhoto && !$0.isSharedSong && ($0.unlock != nil) == capsules }.sorted { $0.when > $1.when }
         let now = Date.now
         let earlier = items.filter {
             calendar.component(.year, from: $0.when) < calendar.component(.year, from: now) &&

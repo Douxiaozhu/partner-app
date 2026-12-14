@@ -40,7 +40,7 @@ final class MemoryReports {
     static List<HistoryRow> history(DiaryModel model,long now,ZoneId zone){
         List<HistoryRow> results=new ArrayList<>();
         for(JSONObject journal:model.list("journals"))
-            if(time(journal,"unlock")==0&&onPreviousYearSameDay(time(journal,"when"),now,zone))
+            if(!MusicLink.isEntry(journal)&&time(journal,"unlock")==0&&onPreviousYearSameDay(time(journal,"when"),now,zone))
                 results.add(new HistoryRow(journal,false));
         for(JSONObject date:model.list("dates"))
             if(onPreviousYearSameDay(time(date,"when"),now,zone))results.add(new HistoryRow(date,true));

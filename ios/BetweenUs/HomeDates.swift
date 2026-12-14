@@ -440,7 +440,7 @@ private enum HomeSummaryCard: String, CaseIterable, Identifiable {
         case .openWishes: (diary.wishes.filter { !$0.done }.count, "{0} 个")
         case .futurePlans: (diary.upcomingPlans(now: now).count, "{0} 项")
         case .openTodos: (diary.todos.filter { !$0.done }.count, "{0} 项")
-        case .journals: (diary.journals.filter { !$0.isSharedAlbumPhoto }.count, "{0} 篇")
+        case .journals: (diary.journals.filter { !$0.isSharedAlbumPhoto && !$0.isSharedSong }.count, "{0} 篇")
         case .together, .dateSpend, .giftSpend: (0, "{0} 项")
         }
     }
