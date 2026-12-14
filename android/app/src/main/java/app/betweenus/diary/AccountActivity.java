@@ -660,7 +660,7 @@ public final class AccountActivity extends PrivatePartnerActivity {
     private void pickPhoto() {
         try {
             selectingPhoto=true;
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+            launchPrivateExternal(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
                 .addCategory(Intent.CATEGORY_OPENABLE),PICK_AVATAR);
         } catch (RuntimeException noPicker) {selectingPhoto=false;setStatus("没有可用的照片选择器。");}
     }

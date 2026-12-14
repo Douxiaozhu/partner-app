@@ -16,16 +16,16 @@
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false" android:allowBackup="false" android:fullBackupContent="false"
         android:dataExtractionRules="@xml/extraction_rules" android:supportsRtl="true">
-        <activity android:name="app.betweenus.diary.MainActivity" android:exported="true" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name="app.betweenus.diary.MainActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name="app.betweenus.diary.AccountActivity" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
-        <activity android:name="app.betweenus.diary.SharedSpaceActivity" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
-        <activity android:name="app.betweenus.diary.PartnerContactActivity" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
-        <activity android:name="app.betweenus.diary.DateFootprintActivity" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name="app.betweenus.diary.AccountActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name="app.betweenus.diary.SharedSpaceActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name="app.betweenus.diary.PartnerContactActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name="app.betweenus.diary.DateFootprintActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <provider android:name="app.betweenus.diary.GiftCaptureProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false" android:grantUriPermissions="true"/>

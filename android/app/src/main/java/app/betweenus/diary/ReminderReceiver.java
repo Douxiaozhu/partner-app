@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
 import android.util.AtomicFile;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -73,20 +74,98 @@ public final class ReminderReceiver extends BroadcastReceiver {
     /** Legacy call sites can request background reconciliation without reading or writing the diary on UI. */
     static void schedule(Context context,DiaryModel ignored) { reschedule(context); }
 
-    private static AtomicFile indexFile(Context context) {
-        return new AtomicFile(new File(context.getNoBackupFilesDir(),ReminderIndex.FILE_NAME));
+    static final String TAP_SCOPE="reminderDiary", TAP_CAPABILITY="reminderCapability", TAP_RECORD="reminderRecord";
+    interface Snapshot { DiaryModel load() throws Exception; }
+    private static final String SCOPE_PREFS="reminder_scope_v1";
+    private static SharedPreferences selection(Context c){return c.getSharedPreferences(SCOPE_PREFS,Context.MODE_PRIVATE);}
+    private static AtomicFile indexFile(DiaryStore source) {
+        return new AtomicFile(new File(source.reminderBase().getParentFile(),ReminderIndex.FILE_NAME));
     }
 
-    private static File diaryFile(Context context) {
-        return new File(context.getNoBackupFilesDir(),"between-us.json");
+    /** Caller holds storage IO. Background delivery checks the authorized store again before reading. */
+    static synchronized void activate(Context c,DiaryStore source,Snapshot snapshot,String token,String circle)throws Exception{
+        if(!source.isMirror()||token==null||circle==null)return;
+        SharedSecureStore vault=new SharedSecureStore(c);
+        String raw=vault.get("last_session");
+        JSONObject session=raw==null?new JSONObject():new JSONObject(raw);
+        String owner=source.reminderOwner(),space=source.reminderSpace();
+        if(!owner.equals(session.optString("name"))||!token.equals(session.optString("token"))||
+            !circle.equals(vault.get("circle:"+owner+":"+space))||
+            !"yes-v1".equals(vault.get(DiaryJournalForeground.agreement(owner,space))))return;
+        SharedPreferences prefs=selection(c);
+        boolean changed=!source.reminderTag().equals(prefs.getString("tag",null))||active(c)==null;
+        if(changed)clearAlarmsAndNotices(c);
+        long now=System.currentTimeMillis();
+        // A same-scope heartbeat does not continuously read or rewrite the unchanged index.
+        if(!changed&&now-prefs.getLong("checked",0)<60_000)return;
+        {
+            if(!prefs.edit().putString("owner",owner).putString("space",space).putString("tag",source.reminderTag())
+                .putString("session",ReminderAuthority.hash("session",token)).putString("circle",ReminderAuthority.hash("circle",circle))
+                .putLong("checked",now).commit()){clearAlarmsAndNotices(c);return;}
+        }
+        if(findCurrent(source)==null)refresh(c,source,snapshot.load());
+        else if(changed)reschedule(c);
     }
 
-    /** Called by the serial storage worker only, after an atomic diary write (or on initial load). */
-    static synchronized void refresh(Context context,DiaryModel diary) {
-        AtomicFile file=indexFile(context);
+    /** A known sign-out, revoked session or changed pair cannot leave mirror alarms behind. */
+    static synchronized void detach(Context c,String owner,boolean allowLocal) {
+        SharedPreferences prefs=selection(c);
+        if(owner!=null&&!owner.equals(prefs.getString("owner",null)))return;
+        if(!prefs.contains("tag")&&allowLocal)return;
+        clearAlarmsAndNotices(c);
+        SharedPreferences.Editor next=prefs.edit().clear();
+        if(!allowLocal)next.putString("tag","blocked");
+        next.commit();
+        reschedule(c);
+    }
+
+    static synchronized void forgetDelivery(Context c,String owner,String space){
+        String tag=ReminderAuthority.mirrorTag(owner,space);
+        for(String kind:PREF)c.deleteSharedPreferences(kind+"-"+tag);
+    }
+    static synchronized void confirmPair(Context c,String owner,String space){
+        SharedPreferences prefs=selection(c);
+        if(prefs.contains("owner")&&(!owner.equals(prefs.getString("owner",null))||!space.equals(prefs.getString("space",null))))
+            detach(c,null,false);
+    }
+
+    private static DiaryStore active(Context c) {
+        try{
+            SharedPreferences prefs=selection(c);
+            String savedTag=prefs.getString("tag",null);
+            if(savedTag==null)return new DiaryStore(c);
+            String owner=prefs.getString("owner",null),space=prefs.getString("space",null);
+            if(owner==null||!SharedCipher.isID(space)||!owner.equals(SharedCipher.username(owner)))return null;
+            SharedSecureStore vault=new SharedSecureStore(c);
+            String raw=vault.get("last_session");
+            JSONObject session=raw==null?new JSONObject():new JSONObject(raw);
+            String circle=vault.get("circle:"+owner+":"+space);
+            if(!ReminderAuthority.live(owner,session.optString("name"),prefs.getString("session",null),session.optString("token",null),
+                prefs.getString("circle",null),circle,"yes-v1".equals(vault.get(DiaryJournalForeground.agreement(owner,space))),
+                prefs.getLong("checked",0),System.currentTimeMillis()))return null;
+            DiaryStore store=new DiaryStore(c,owner,space);
+            return store.reminderTag().equals(savedTag)&&store.reminderBase().isFile()?store:null;
+        }catch(Exception invalid){return null;}
+    }
+    private static String capability(Context c){
+        SharedPreferences prefs=selection(c);
+        String key=prefs.getString("tap",null);
+        if(key!=null)return key;
+        key=java.util.UUID.randomUUID().toString();
+        return prefs.edit().putString("tap",key).commit()?key:null;
+    }
+    static synchronized String activeTapScope(Context c,String proof){
+        if(proof==null||!proof.equals(selection(c).getString("tap",null)))return null;
+        DiaryStore source=active(c);
+        return source==null?null:source.reminderTag();
+    }
+
+    static synchronized void refresh(Context context,DiaryStore source,DiaryModel diary) {
+        AtomicFile file=indexFile(source);
         ReminderIndex index;
         try {
-            File base=diaryFile(context);
+            if(source.isMirror()&&!source.reminderBase().isFile()){file.delete();return;}
+            File base=source.reminderBase();
             index=ReminderIndex.fromDiary(diary,ZoneId.systemDefault(),base.length(),base.lastModified());
             byte[] bytes=index.root.toString().getBytes(StandardCharsets.UTF_8);
             if(bytes.length>INDEX_LIMIT) throw new IllegalStateException("提醒索引过大");
@@ -102,44 +181,57 @@ public final class ReminderReceiver extends BroadcastReceiver {
             file.delete();
             return;
         }
-        try { reconcile(context,index,System.currentTimeMillis(),false); }
-        catch(RuntimeException ignored) {
-            // A platform alarm or notification error does not invalidate this durable metadata.
-        }
+        DiaryStore allowed=active(context);
+        if(allowed==null||!allowed.reminderTag().equals(source.reminderTag()))return;
+        try { reconcile(context,index,source.reminderTag(),System.currentTimeMillis(),false); }
+        catch(RuntimeException ignored) { }
     }
 
-    private static ReminderIndex readCurrent(Context context) throws Exception {
-        File base=diaryFile(context);
+    private static ReminderIndex findCurrent(DiaryStore source) {
+        if(source==null)return null;
+        File base=source.reminderBase();
         long length=base.length(), modified=base.lastModified();
-        try(InputStream in=indexFile(context).openRead()) {
+        try(InputStream in=indexFile(source).openRead()) {
             String json=new String(DiaryStore.readBounded(in,INDEX_LIMIT),StandardCharsets.UTF_8);
             ReminderIndex index=ReminderIndex.read(json,length,modified);
-            return base.length()==length && base.lastModified()==modified ? index : null;
+            return base.length()==length&&base.lastModified()==modified?index:null;
+        }catch(Exception unusable){return null;}
+    }
+
+    private static void clearAlarmsAndNotices(Context c){
+        AlarmManager alarms=c.getSystemService(AlarmManager.class);
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(nm!=null)nm.cancelAll();
+        if(alarms!=null)for(int kind=TODO;kind<=ANNIVERSARY;kind++){
+            PendingIntent current=alarm(c,kind,PendingIntent.FLAG_NO_CREATE);
+            if(current!=null)alarms.cancel(current);
         }
     }
-
-    private static ReminderIndex findCurrent(Context context) {
-        try { return readCurrent(context); }
-        catch(Exception unusable) { return null; }
-    }
-
     private static void process(Context context) {
         try {
             ensureChannels(context);
+            DiaryStore selected;
             synchronized(ReminderReceiver.class) {
-                ReminderIndex index=findCurrent(context);
-                if(index!=null) { reconcile(context,index,System.currentTimeMillis(),true); return; }
+                selected=active(context);
+                if(selected==null){clearAlarmsAndNotices(context);return;}
+                ReminderIndex index=findCurrent(selected);
+                if(index!=null){reconcile(context,index,selected.reminderTag(),System.currentTimeMillis(),true);return;}
+                clearAlarmsAndNotices(context);
             }
-            // One-time upgrade or recovery of a missing/stale index; release the lock before the storage call.
-            new DiaryStore(context).load();
+            // Only the private diary may be used for upgrade recovery. A corrupt/missing paired
+            // index cannot trigger a mirror load on cold start; the authorized UI rebuilds it.
+            if(selected.isMirror())return;
+            selected.load();
             synchronized(ReminderReceiver.class) {
-                ReminderIndex index=findCurrent(context);
-                if(index!=null) reconcile(context,index,System.currentTimeMillis(),true);
+                DiaryStore current=active(context);
+                ReminderIndex index=findCurrent(current);
+                if(index!=null&&selected.reminderTag().equals(current.reminderTag()))
+                    reconcile(context,index,current.reminderTag(),System.currentTimeMillis(),true);
             }
-        } catch(Exception ignored) { /* Never expose private record data in a notification or diagnostic. */ }
+        }catch(Exception ignored){}
     }
 
-    private static void reconcile(Context c,ReminderIndex index,long now,boolean deliver) {
+    private static void reconcile(Context c,ReminderIndex index,String scope,long now,boolean deliver) {
         AlarmManager alarms=c.getSystemService(AlarmManager.class);
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         ZoneId zone=ZoneId.systemDefault();
@@ -150,13 +242,17 @@ public final class ReminderReceiver extends BroadcastReceiver {
             if(alarms!=null && current!=null) alarms.cancel(current);
             if(index.archived()) continue;
             List<ReminderQueue.Entry> queue=index.entries(kind,now,zone);
-            SharedPreferences sent=c.getSharedPreferences(PREF[kind],Context.MODE_PRIVATE);
+            SharedPreferences sent=c.getSharedPreferences(ReminderAuthority.LOCAL.equals(scope)?PREF[kind]:PREF[kind]+"-"+scope,Context.MODE_PRIVATE);
             purgeDeliveryState(sent,queue,now);
             if(kind==EXPENSE) clearOldExpenses(nm,queue,now);
-            else clearOldGrouped(c,nm,kind,queue,now,sent);
-            if(!canPost(c,nm,kind)) continue;
-            if(deliver) post(c,nm,kind,queue,ReminderQueue.due(queue,now,sent::contains),sent,now);
-            long next=ReminderQueue.next(queue,now,sent::contains);
+            else clearOldGrouped(c,nm,kind,queue,now,sent,scope);
+            boolean posting=canPost(c,nm,kind);
+            if(posting&&deliver)post(c,nm,kind,queue,ReminderQueue.due(queue,now,sent::contains),sent,now,scope);
+            long next=posting?ReminderQueue.next(queue,now,sent::contains):Long.MAX_VALUE;
+            if(kind==TODO&&!ReminderAuthority.LOCAL.equals(scope)){
+                long expiry=selection(c).getLong("checked",0)+ReminderAuthority.MAX_AGE;
+                if(expiry>now)next=Math.min(next,expiry);
+            }
             if(alarms!=null && next!=Long.MAX_VALUE)
                 scheduleAlarm(c,alarms,next,alarm(c,kind,PendingIntent.FLAG_UPDATE_CURRENT));
         }
@@ -238,7 +334,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
     }
 
     private static void clearOldGrouped(Context c,NotificationManager nm,int kind,List<ReminderQueue.Entry> queue,
-                                        long now,SharedPreferences sent) {
+                                        long now,SharedPreferences sent,String scope) {
         if(nm==null)return;
         Set<String> current=new HashSet<>();
         for(ReminderQueue.Entry entry:queue)
@@ -251,7 +347,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
             int count=ReminderQueue.unhandledCount(queue,now,sent::contains);
             if(count==0)nm.cancel(SUMMARY_NOTICE[kind]);
             else if(row.getNotification().number!=count && canPost(c,nm,kind)) {
-                try { publishSummary(c,nm,kind,count,reminderTap(c,kind)); }
+                try { publishSummary(c,nm,kind,count,reminderTap(c,kind,scope)); }
                 catch(RuntimeException ignored) { /* A failed redraw does not stop next alarms. */ }
             }
         }
@@ -284,10 +380,14 @@ public final class ReminderReceiver extends BroadcastReceiver {
         if(remove!=null)remove.apply();
     }
 
-    private static PendingIntent reminderTap(Context c,int kind) {
+    private static PendingIntent reminderTap(Context c,int kind,String scope) {return reminderTap(c,kind,scope,null);}
+    private static PendingIntent reminderTap(Context c,int kind,String scope,String id) {
+        Uri.Builder route=new Uri.Builder().scheme("partner-local").authority(kind==TODO?"todo-reminder":"anniversary-reminder").appendPath(scope);
+        if(id!=null)route.appendPath(id);
         return PendingIntent.getActivity(c,kind==TODO?0:566,new Intent(c,MainActivity.class)
-            .setData(new Uri.Builder().scheme("partner-local").authority(kind==TODO?"todo-reminder":"anniversary-reminder").build())
+            .setData(route.build())
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(TAP_SCOPE,scope).putExtra(TAP_CAPABILITY,capability(c)).putExtra(TAP_RECORD,id)
             .putExtra(kind==TODO?"todo":"anniversary",true),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -315,14 +415,14 @@ public final class ReminderReceiver extends BroadcastReceiver {
     }
 
     private static void postGrouped(Context c,NotificationManager nm,int kind,List<ReminderQueue.Entry> queue,
-                                    List<ReminderQueue.Entry> due,SharedPreferences sent,long now) {
-        PendingIntent tap=reminderTap(c,kind);
+                                    List<ReminderQueue.Entry> due,SharedPreferences sent,long now,String scope) {
+        PendingIntent tap=reminderTap(c,kind,scope);
         String description=tr(c,locked(c)?"你有一条新提醒。":kind==TODO?"有一项待办到时间了。":"今天有一个纪念日。");
         int indiv=ReminderQueue.individualCount(due.size()), shown=0;
         for(int i=0;i<indiv;i++) {
             ReminderQueue.Entry e=due.get(i);
             List<ReminderQueue.Entry> one=Collections.singletonList(e);
-            Notification notice=builder(c,kind,description,tap).setGroup(GROUP[kind])
+            Notification notice=builder(c,kind,description,reminderTap(c,kind,scope,e.id)).setGroup(GROUP[kind])
                 .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).build();
             if(!remember(sent,one,now))break;
             try { nm.notify(e.token(),NOTICE[kind],notice);shown++; }
@@ -337,18 +437,18 @@ public final class ReminderReceiver extends BroadcastReceiver {
     }
 
     private static void post(Context c,NotificationManager nm,int kind,List<ReminderQueue.Entry> queue,
-                             List<ReminderQueue.Entry> due,SharedPreferences sent,long now) {
+                             List<ReminderQueue.Entry> due,SharedPreferences sent,long now,String scope) {
         if(due.isEmpty())return;
         if(kind!=EXPENSE) {
-            postGrouped(c,nm,kind,queue,due,sent,now);
+            postGrouped(c,nm,kind,queue,due,sent,now,scope);
             return;
         }
         int delivered=0;
         for(ReminderQueue.Entry e:due) {
             if(delivered>=ReminderQueue.MAX_INDIVIDUAL)break;
-            Uri link=new Uri.Builder().scheme("partner-local").authority("expense-reminder").appendPath(e.id).build();
+            Uri link=new Uri.Builder().scheme("partner-local").authority("expense-reminder").appendPath(scope).appendPath(e.id).build();
             Intent open=new Intent(c,MainActivity.class).setData(link)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("expenseDate",e.id);
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(TAP_SCOPE,scope).putExtra(TAP_CAPABILITY,capability(c)).putExtra("expenseDate",e.id);
             PendingIntent tap=PendingIntent.getActivity(c,564,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Notification notice=builder(c,kind,tr(c,locked(c)?"你有一条新提醒。":"约会已结束，记一下这次的开支吧。"),tap).build();
             if(!sent.edit().putLong(e.token(),now).commit())return;
@@ -371,10 +471,11 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 // Use the normal Todo channel and visibility, but never modify diary or dedupe state.
                 // Serialize with archive cancellation so a queued test cannot appear after archiving.
                 synchronized(ReminderReceiver.class) {
-                    ReminderIndex index=findCurrent(app);
+                    DiaryStore source=active(app);
+                    ReminderIndex index=findCurrent(source);
                     if(index!=null && !index.archived() && canPost(app,nm,TODO)) {
                         nm.notify(TEST_NOTICE,builder(app,TODO,tr(app,locked(app)?"你有一条新提醒。":"这是一条测试提醒。"),
-                            reminderTap(app,TODO)).build());
+                            reminderTap(app,TODO,source.reminderTag())).build());
                         accepted=true;
                     }
                 }

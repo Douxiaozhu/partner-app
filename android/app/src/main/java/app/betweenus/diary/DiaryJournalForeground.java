@@ -45,19 +45,26 @@ final class DiaryJournalForeground {
     Result step(String requested,String requestedAccount)throws Exception {
         if(!running.getAsBoolean())throw stale();
         String saved=vault.get("last_session");
-        if(saved==null)return detached("");
+        if(saved==null){ReminderReceiver.detach(app,null,true);return detached("");}
         JSONObject localSession=new JSONObject(saved);
         user=SharedCipher.username(localSession.getString("name"));token=SharedCipher.key(localSession.getString("token"));
-        if(!"yes-v1".equals(vault.get("journal-enabled:"+user)))return detached("");
+        if(!"yes-v1".equals(vault.get("journal-enabled:"+user))){ReminderReceiver.detach(app,null,true);return detached("");}
         JSONObject pair;
         try{pair=SyncPilot.sharedCall("me",null,token);}
-        catch(SyncPilot.Problem p){if(p.status==401)return detached("登录已失效，请重新登录。");throw p;}
+        catch(SyncPilot.Problem p){
+            if(p.status==401){ReminderReceiver.detach(app,user,false);return detached("登录已失效，请重新登录。");}
+            if("pair_required".equals(p.code)||"space_changed".equals(p.code))ReminderReceiver.detach(app,user,false);
+            throw p;
+        }
         space=pair.optString("space","");
-        if(!pair.optBoolean("bound")||!SharedCipher.isID(space))return detached("");
+        if(!(pair.opt("bound") instanceof Boolean)){ReminderReceiver.detach(app,user,false);throw stale();}
+        if(!pair.optBoolean("bound")){ReminderReceiver.detach(app,null,true);return detached("");}
+        if(!SharedCipher.isID(space)){ReminderReceiver.detach(app,user,false);throw stale();}
+        ReminderReceiver.confirmPair(app,user,space);
         circle=vault.get("circle:"+user+":"+space);
-        if(circle==null)return detached("请先恢复共同空间密钥。");
+        if(circle==null){ReminderReceiver.detach(app,user,false);return detached("请先恢复共同空间密钥。");}
         SharedCipher.key(circle);
-        if(!"yes-v1".equals(vault.get(agreement(user,space))))return detached("");
+        if(!"yes-v1".equals(vault.get(agreement(user,space)))){ReminderReceiver.detach(app,user,false);return detached("");}
         active();
         if(!retainedScope.equals(user+":"+space+":"+circle)){retainedScope=user+":"+space+":"+circle;inbox.clear();mediaMemo.clear();cursor=0;}
         if(requested!=null){
@@ -76,13 +83,13 @@ final class DiaryJournalForeground {
         if(receivingScope!=null){receivingScope=null;inbox.clear();cursor=0;}
         JSONObject state=verify(SyncPilot.journalStatus(token));
         if(!state.getBoolean("consented"))state=verify(SyncPilot.journalConsent(token,space));
-        if(!state.getBoolean("ready"))return new Result(null,"正在等另一半确认共享历史。",false);
+        if(!state.getBoolean("ready")){ReminderReceiver.detach(app,user,false);return new Result(null,"正在等另一半确认共享历史。",false);}
         if(!state.getBoolean("imported")){
             if(!seed())return new Result(null,"正在同步你的历史记录和照片；已完成的部分会自动续上。",false,true);
             active();state=verify(SyncPilot.journalFinishImport(token,space));
             if(!state.getBoolean("imported"))throw stale();
         }
-        if(!state.getBoolean("live"))return new Result(null,"你的历史已上传，正在等另一半完成。",false);
+        if(!state.getBoolean("live")){ReminderReceiver.detach(app,user,false);return new Result(null,"你的历史已上传，正在等另一半完成。",false);}
         DiaryStore mirror=new DiaryStore(app,user,space);
         DiaryStore.MirrorRead prior=mirror.readMirror();
         if(prior.checkpoint==null&&!"empty".equals(prior.stamp))throw new IOException("共同手帐已有本机记录，本次没有覆盖。");
@@ -95,7 +102,7 @@ final class DiaryJournalForeground {
     }
     private Result receiveFromStart()throws Exception {
         JSONObject status=verify(SyncPilot.journalStatus(token));
-        if(!status.getBoolean("live"))throw new IOException("双方完成首次同步后，才能从头接收。");
+        if(!status.getBoolean("live")){ReminderReceiver.detach(app,user,false);throw new IOException("双方完成首次同步后，才能从头接收。");}
         DiaryStore mirror=new DiaryStore(app,user,space);
         DiaryStore.MirrorRead previous=mirror.readMirror();
         DiaryJournalProjection.Projection local=DiaryJournalProjection.collect(previous.model);
@@ -429,6 +436,7 @@ final class DiaryJournalForeground {
         }
         if(DiaryJournalDelta.checkpointCurrent(prior.checkpoint,cursor,inbox.values(),conflicts.keySet())){
             queue.pruneAccepted(prior.checkpoint.getJSONObject("records"));
+            active();mirror.activateReminders(token,circle);
             return new Result(mirror,conflicts.isEmpty()?"共同手帐已同步。":conflictNotice(),false);
         }
         Result result=install(mirror,prior,false,conflicts,applied);
@@ -539,11 +547,12 @@ final class DiaryJournalForeground {
                 try(OutputStream out=new FileOutputStream(staged)){DiaryJournalInbox.writePhoto(DiaryJournalProjection.id(addressed),parts,out);}
             }
             active();JSONObject status=verify(SyncPilot.journalStatus(token));
-            if(!status.getBoolean("live"))throw stale();
+            if(!status.getBoolean("live")){ReminderReceiver.detach(app,user,false);throw stale();}
             mirror.installMirror(candidate,incoming,prior.stamp,next);
         }finally{
             for(File file:incoming.values())file.delete();scratch.delete();
         }
+        active();mirror.activateReminders(token,circle);
         return new Result(mirror,rebuild?"已从头接收云端记录。":conflicts.isEmpty()?"共同手帐已同步。":conflictNotice(),false);
     }
 }

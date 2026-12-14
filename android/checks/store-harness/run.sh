@@ -22,7 +22,7 @@ stubs={
 'android/graphics/Color':'public class Color { public static final int WHITE=-1; }',
 'android/graphics/Matrix':'public class Matrix { public void setScale(float a,float b){} public void setRotate(float deg){} public void postScale(float a,float b){} public boolean isIdentity(){return true;} }',
 'android/media/ExifInterface':'public class ExifInterface { public static final String TAG_ORIENTATION="Orientation"; public ExifInterface(java.io.InputStream ignored){} public int getAttributeInt(String ignored,int d){return d;} }',
-'app/betweenus/diary/ReminderReceiver':'final class ReminderReceiver { static void refresh(android.content.Context c,DiaryModel model){} }',
+'app/betweenus/diary/ReminderReceiver':'final class ReminderReceiver { interface Snapshot { DiaryModel get() throws Exception; } static void refresh(android.content.Context c,DiaryStore disk,DiaryModel model){} static void activate(android.content.Context c,DiaryStore disk,Snapshot snapshot,String token,String circle){} static void forgetDelivery(android.content.Context c,String user,String space){} }',
 }
 for name,contents in stubs.items():
     out=Path(sys.argv[1])/(name+'.java')
@@ -32,7 +32,7 @@ PY
 src=app/src/main/java/app/betweenus/diary
 stubs=()
 while IFS= read -r f; do stubs+=("$f"); done < <(find "$scratch/src" -name '*.java')
-sources=("${stubs[@]}" "$src/DiaryModel.java" "$src/DiaryBackup.java" "$src/BackupCipher.java" "$src/DiaryStore.java" "$src/PhotoSizing.java" "$src/SharedCipher.java" checks/StoreFilesystemTest.java)
+sources=("${stubs[@]}" "$src/DiaryModel.java" "$src/DiaryBackup.java" "$src/BackupCipher.java" "$src/DiaryStore.java" "$src/PhotoSizing.java" "$src/SharedCipher.java" "$src/ReminderAuthority.java" "$src/AccountLocalCleanup.java" "$src/ContactChat.java" "$src/ChatLocation.java" checks/StoreFilesystemTest.java)
 if [[ -n "${ECJ_JAR:-}" ]]; then
   java -jar "$ECJ_JAR" -17 -proc:none -nowarn -cp "$ORG_JSON_JAR" -d "$scratch/classes" "${sources[@]}"
 else

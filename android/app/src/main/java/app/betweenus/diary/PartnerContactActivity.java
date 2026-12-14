@@ -69,7 +69,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     private volatile Scope scope;
     private ContactChat.Client chat;
     private ContactChat.HistoryDisk history;
-    private static final Object HISTORY_IO = new Object();
+    static final Object HISTORY_IO = new Object();
     private static final ContactResumePolicy.OneDraft<DraftReplay> EXPIRED_DRAFT=new ContactResumePolicy.OneDraft<>();
     private ContactChat.Message replying;
     private int shown = 100;
@@ -235,6 +235,9 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                     try{
                         Scope checked=serverScope(name,token);
                         try{
+                            ensureCurrent(checked);
+                            String hash=AccountLocalCleanup.chatHash(checked.space,checked.actor,checked.peer);
+                            if(hash!=null)vault.put("chat-cache:"+name+":"+hash,"v1");
                             vault.put("chat-scope:"+name,new JSONObject().put("session",ContactChat.fingerprint(token))
                                 .put("space",checked.space).put("actor",checked.actor).put("peer",checked.peer).toString());
                         }catch(Exception cacheUnavailable){}
@@ -385,7 +388,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                     ContactChat.Page page=chatClient.poll(after);
                     final List<ContactChat.Message> saved;
                     if(page.messages.isEmpty())saved=null;
-                    else synchronized(HISTORY_IO){saved=history.append(chatClient.scope,page,after);}
+                    else synchronized(HISTORY_IO){ensureCurrent(captured);saved=history.append(chatClient.scope,page,after);}
                     runOnUiThread(()->{if(!isDestroyed()&&valid&&scope==captured){
                         busy=false;
                         if(pending==null&&!sending)state.setVisibility(View.GONE);
@@ -961,7 +964,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         String position=item.coordinates; // Coordinates remain the query target; the optional label is only map UI.
         String label=Uri.encode(item.label).replace("(","%28").replace(")","%29");
         String query=position+(label.isEmpty()?"":"("+label+")");
-        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+position+"?q="+query)));}
+        try{launchPrivateExternal(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+position+"?q="+query)));}
         catch(ActivityNotFoundException|SecurityException ignored){showStatus(tr("这台手机没有可以打开位置的地图应用。"));}
     }
 
@@ -1131,7 +1134,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         Point current=peerPoint;
         if(!visible||!valid||current==null||peerUntil<=SystemClock.elapsedRealtime())return;
         String coordinate=current.lat+","+current.lon;
-        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+coordinate+"?q="+coordinate)));}
+        try{launchPrivateExternal(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+coordinate+"?q="+coordinate)));}
         catch(ActivityNotFoundException|SecurityException noApp){state.setText(tr("这台手机没有可以打开位置的地图应用。"));}
     }
 

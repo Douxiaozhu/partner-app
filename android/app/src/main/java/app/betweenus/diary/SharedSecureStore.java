@@ -13,10 +13,12 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 final class SharedSecureStore {
+    private static final Object VAULT_WRITE=new Object();
     private static final String ALIAS="Partner-SharedLocal-v1";
     private final SharedPreferences prefs;
-    SharedSecureStore(Context c){prefs=c.getSharedPreferences("partner_shared_secure_v1",Context.MODE_PRIVATE);}
-    private SecretKey key() throws Exception {
+    private final Context app;
+    SharedSecureStore(Context c){app=c.getApplicationContext();prefs=c.getSharedPreferences("partner_shared_secure_v1",Context.MODE_PRIVATE);}
+    private static synchronized SecretKey key() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
         KeyGenerator kg=KeyGenerator.getInstance("AES","AndroidKeyStore");
@@ -34,6 +36,21 @@ final class SharedSecureStore {
         return new String(c.doFinal(payload,12,payload.length-12),StandardCharsets.UTF_8);
     }
     void put(String name,String value) throws Exception {
+        if(!"last_session".equals(name)){synchronized(VAULT_WRITE){store(name,value);}return;}
+        synchronized(ReminderReceiver.class){
+            String prior;try{prior=get(name);}catch(Exception damaged){prior="invalid";}
+            if(!java.util.Objects.equals(prior,value)) {
+                // Session replacement invalidates mirror selection before the new account may see any data.
+                ReminderReceiver.detach(app,null,value==null);
+            }
+            synchronized(VAULT_WRITE){store(name,value);}
+        }
+    }
+    void restoreStagedKey(String name,String staged,String previous)throws Exception{
+        if(!name.startsWith("circle:"))throw new IllegalArgumentException();
+        synchronized(VAULT_WRITE){if(staged.equals(get(name)))store(name,previous);}
+    }
+    private void store(String name,String value) throws Exception {
         if(value==null){if(!prefs.edit().remove(name).commit())throw new IllegalStateException();return;}
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());
         c.updateAAD(name.getBytes(StandardCharsets.UTF_8));byte[] nonce=c.getIV(),tail=c.doFinal(value.getBytes(StandardCharsets.UTF_8));
@@ -42,12 +59,41 @@ final class SharedSecureStore {
         if(!prefs.edit().putString(name,Base64.getEncoder().encodeToString(buffer)).commit())throw new IllegalStateException();
     }
     void forgetAccount(String user) throws Exception {
-        SharedPreferences.Editor edit=prefs.edit();
-        for(String k:prefs.getAll().keySet()){
-            if(k.equals("last_session")||k.equals("chat-scope:"+user)||k.equals("account:"+user)||k.equals("profile:"+user)||k.startsWith("circle:"+user+":")||k.startsWith("edit:"+user+":")||k.startsWith("journal-agree:"+user+":")||k.startsWith("journal-seed:"+user+":")||k.equals("journal-enabled:"+user))
-                edit.remove(k);
+        if(!user.equals(SharedCipher.username(user)))throw new java.io.IOException("device cleanup was not confirmed");
+        java.util.Set<String> chatFiles=new java.util.HashSet<>();
+        java.util.Set<String> existing=prefs.getAll().keySet();
+        String cachePrefix="chat-cache:"+user+":";
+        for(String k:existing)if(k.startsWith(cachePrefix)&&AccountLocalCleanup.knownHash(k.substring(cachePrefix.length())))
+            chatFiles.add(k.substring(cachePrefix.length()));
+        boolean failed=false;
+        try{
+            String raw=get("chat-scope:"+user);
+            if(raw!=null){
+                org.json.JSONObject chat=new org.json.JSONObject(raw);
+                String hash=AccountLocalCleanup.chatHash(chat.optString("space"),chat.optString("actor"),chat.optString("peer"));
+                if(hash==null)failed=true;else chatFiles.add(hash);
+            }
+        }catch(Exception unknownLegacy){failed=true;}
+        synchronized(ReminderReceiver.class){
+            // Clear a session only if it belongs to the account actually deleted.
+            try{
+                String raw=get("last_session");
+                if(raw!=null&&user.equals(new org.json.JSONObject(raw).optString("name")))put("last_session",null);
+            }catch(Exception unreadable){failed=true;}
+            ReminderReceiver.detach(app,user,true);
         }
-        if(!edit.commit())throw new java.io.IOException("device cleanup was not confirmed");
+        boolean filesCleared=true;
+        try{DiaryStore.removeAccountCaches(app,user);}
+        catch(Exception failure){failed=true;filesCleared=false;}
+        try {
+            synchronized(PartnerContactActivity.HISTORY_IO){AccountLocalCleanup.chat(app.getNoBackupFilesDir().toPath(),chatFiles);}
+        }catch(Exception failure){failed=true;filesCleared=false;}
+        SharedPreferences.Editor edit=prefs.edit();
+        for(String k:existing)if(AccountLocalCleanup.key(k,user)){
+            // Retain only the known hashed cleanup registry on a failed filesystem pass.
+            if(!filesCleared&&(k.equals("chat-scope:"+user)||k.startsWith(cachePrefix)))continue;
+            edit.remove(k);
+        }
+        if(!edit.commit()||failed)throw new java.io.IOException("device cleanup was not confirmed");
     }
-
 }

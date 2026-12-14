@@ -151,6 +151,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        DeviceAuthentication.watchScreenOff(this);
         enableChromeWindow();
         navigationHost=new FrameLayout(this);
         setContentView(navigationHost);
@@ -168,7 +169,6 @@ public final class MainActivity extends Activity {
             String uri=state.getString("cameraUri","");
             if(!uri.isEmpty()) cameraUri=Uri.parse(uri);
         }
-        if (state==null && getIntent().getBooleanExtra("todo",false)) { tab=1; planMode=3; }
         diaryColor=DiaryColor.fromId(getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE).getString(COLOR_KEY,""));
         appLanguage=getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE).getString("language","zh-Hans");
         if(!LocalCopy.supported(appLanguage))appLanguage="zh-Hans";
@@ -178,21 +178,42 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if(privateTrip!=null){AppLockTrips.PROCESS.revoke(privateTrip);privateTrip=null;privateTripRequest=-1;}
+        privateTripReturned=false;
         openFromNotification(intent);
     }
+    private Intent checkingReminder;
     private void openFromNotification(Intent intent) {
-        if(disk!=null && disk.isMirror())return;
-        if(checkingAccount || onboardingRequired || model==null || bootError!=null || model.archived() || intent==null || isLocked() || !started)return;
-        if(intent.getBooleanExtra("todo",false)){
-            intent.removeExtra("todo");planMode=3;switchMainTab(1);
-        }
-        if(intent.getBooleanExtra("anniversary",false)){
-            intent.removeExtra("anniversary");anniversaries();return;
-        }
-        String dateID=intent.getStringExtra("expenseDate");
-        if(dateID==null)return;
-        intent.removeExtra("expenseDate");
-        openDateByID(dateID);
+        if(checkingAccount||onboardingRequired||model==null||bootError!=null||intent==null||
+            checkingReminder==intent||isLocked()||!started)return;
+        String clicked=intent.getStringExtra(ReminderReceiver.TAP_SCOPE);
+        if(clicked==null)return; // Ignore old, unscoped notification extras.
+        final DiaryStore shown=disk;
+        String proof=intent.getStringExtra(ReminderReceiver.TAP_CAPABILITY);
+        checkingReminder=intent;
+        FILES.execute(()->{
+            String active=ReminderReceiver.activeTapScope(getApplicationContext(),proof);
+            runOnUiThread(()->{
+                if(checkingReminder==intent)checkingReminder=null;
+                if(!alive()||intent!=getIntent()||!started||isLocked()||model==null)return;
+                if(!clicked.equals(active)){intent.removeExtra(ReminderReceiver.TAP_SCOPE);return;}
+                if(disk!=shown||!ReminderAuthority.canRoute(active,disk.reminderTag(),clicked)){
+                    if(disk!=shown)openFromNotification(intent);
+                    return; // Cold start may still be opening the authenticated mirror.
+                }
+                intent.removeExtra(ReminderReceiver.TAP_SCOPE);
+                if(model.archived())return;
+                String record=intent.getStringExtra(ReminderReceiver.TAP_RECORD);
+                if(intent.getBooleanExtra("todo",false)){
+                    planMode=3;switchMainTab(1);
+                    JSONObject row=record==null?null:model.get("todosV2",record);
+                    if(row!=null&&!row.optBoolean("done"))todoDetail(row);
+                }else if(intent.getBooleanExtra("anniversary",false)){
+                    JSONObject row=record==null?null:model.get("special",record);
+                    if(row!=null)anniversaryEditor(row);else anniversaries();
+                }else if(intent.hasExtra("expenseDate"))openDateByID(intent.getStringExtra("expenseDate"));
+            });
+        });
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(request,permissions,grants);
@@ -237,8 +258,8 @@ public final class MainActivity extends Activity {
     private void launchFootprint(String date) {
         if(!alive()||!started||isLocked()||model==null||model.archived()||busy||model.get("dates",date)==null)return;
         footprintSource=disk;footprintDate=date;
-        startActivityForResult(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,DateFootprintActivity.class)
-            .putExtra(DateFootprintActivity.DATE,date).putExtra("language",appLanguage)),FOOTPRINT_RESULT);
+        launchPrivateChild(new Intent(this,DateFootprintActivity.class)
+            .putExtra(DateFootprintActivity.DATE,date).putExtra("language",appLanguage),FOOTPRINT_RESULT);
     }
     private void receiveFootprint(int result,Intent data) {
         final DiaryStore origin=footprintSource;final String date=footprintDate;
@@ -275,8 +296,8 @@ public final class MainActivity extends Activity {
     private AccountActivity.Header accountHeader;
     private void accountEntry(boolean welcome){
         if(!alive()||isLocked())return;
-        startActivityForResult(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,AccountActivity.class)
-            .putExtra("welcome",welcome).putExtra("language",appLanguage)),
+        launchPrivateChild(new Intent(this,AccountActivity.class)
+            .putExtra("welcome",welcome).putExtra("language",appLanguage),
             welcome?WELCOME_RESULT:ACCOUNT_RESULT);
     }
     private void maybeShowWelcome(){
@@ -401,7 +422,10 @@ public final class MainActivity extends Activity {
                             journalState=requested==null?"网络暂不可用，稍后自动重试。本机改动已保留。":"连接暂不稳定，稍后自动继续接收。";
                         }else if(problem instanceof SyncPilot.Problem){
                             SyncPilot.Problem api=(SyncPilot.Problem)problem;
-                            if((api.status==401||"pair_required".equals(api.code)||"space_changed".equals(api.code))&&disk.isMirror())selectPairedDiary(null,null);
+                            if(api.status==401||"pair_required".equals(api.code)||"space_changed".equals(api.code)){
+                                FILES.execute(()->ReminderReceiver.detach(getApplicationContext(),null,false));
+                                if(disk.isMirror())selectPairedDiary(null,null);
+                            }
                             journalState=SyncPilot.explain(problem);
                         }else{
                             String value=problem.getMessage();
@@ -445,7 +469,7 @@ public final class MainActivity extends Activity {
                     for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
                     scrollPositions.clear();photoCache.evictAll();afterUnlock=null;writeSuccess=null;
                     disk=chosen;model=loaded;personalExpenses=own;mirrorStamp=r==null?null:r.stamp;bootError=null;if(!sameScope){tab=0;planMode=0;memoriesMode=0;}
-                    redraw();shown.run();
+                    redraw();shown.run();openFromNotification(getIntent());
                 });
             }catch(Exception e){runOnUiThread(()->{busy=false;receivingMirror=false;deferredMirrorStatus=null;if(alive()&&disk==before)showWhenUnlocked(()->error(message(e)));});}
         });
@@ -645,7 +669,7 @@ public final class MainActivity extends Activity {
     private void entry(LinearLayout target,String title,String sub,Runnable next){
         entry(target,title,sub,tab==0?R.drawable.ic_heart:TAB_ICONS[tab],next);
     }
-    private void entry(LinearLayout target,String title,String sub,int iconId,Runnable next){
+    private TextView entry(LinearLayout target,String title,String sub,int iconId,Runnable next){
         LinearLayout group;
         View last=target.getChildCount()==0?null:target.getChildAt(target.getChildCount()-1);
         if(last instanceof LinearLayout && last.getTag()==ENTRY_GROUP){
@@ -664,7 +688,8 @@ public final class MainActivity extends Activity {
                 new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));
         LinearLayout words=column();words.setMinimumWidth(0);
         words.addView(label(title,16,ink,true));
-        if(sub!=null&&!sub.isEmpty())words.addView(label(sub,13,muted,false));
+        TextView subtitle=sub!=null&&!sub.isEmpty()?label(sub,13,muted,false):null;
+        if(subtitle!=null)words.addView(subtitle);
         item.addView(words,new LinearLayout.LayoutParams(0,-2,1));
         if(next!=null){
             ImageView arrow=icon(R.drawable.ic_chevron,night?0xFF727278:0xFFA2A2AA,14);
@@ -672,6 +697,7 @@ public final class MainActivity extends Activity {
             item.addView(arrow,params);touch(item,Color.TRANSPARENT,0);
             item.setFocusable(true);item.setClickable(true);item.setOnClickListener(v->next.run());
         }
+        return subtitle;
     }
     private void emptyState(LinearLayout target,int iconId,String title,String subtitle,String button,Runnable callback){
         LinearLayout empty=card(target,paper);empty.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1004,10 +1030,10 @@ public final class MainActivity extends Activity {
 
     private void openContact(boolean chat){
         if(!alive()||!started||model==null||model.archived()||isLocked()||contactInFlight)return;
-        Intent route=PrivatePartnerActivity.fromUnlockedMain(new Intent(this,PartnerContactActivity.class).putExtra("chat",chat).putExtra("language",appLanguage));
+        Intent route=new Intent(this,PartnerContactActivity.class).putExtra("chat",chat).putExtra("language",appLanguage);
         if(chat)route.putExtra("language",appLanguage).putExtra("dockPalette",dockPalette());
         contactInFlight=true;
-        try{startActivityForResult(route,CONTACT_RESULT);}
+        try{launchPrivateChild(route,CONTACT_RESULT);}
         catch(RuntimeException failed){contactInFlight=false;throw failed;}
     }
     private void segments(LinearLayout target,String[] titles,int selected,java.util.function.IntConsumer change){
@@ -2959,8 +2985,8 @@ public final class MainActivity extends Activity {
         account.setFocusable(true);account.setContentDescription(name+", "+sub);
         account.setOnClickListener(v->accountEntry(false));
         entry(content,t("绑定另一半"),t("绑定状态与同步"),R.drawable.ic_people,()->{
-            if(model!=null&&!model.archived()&&!isLocked())startActivityForResult(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,SharedSpaceActivity.class)
-                .putExtra("language",appLanguage)),JOURNAL_SETTINGS_RESULT);
+            if(model!=null&&!model.archived()&&!isLocked())launchPrivateChild(new Intent(this,SharedSpaceActivity.class)
+                .putExtra("language",appLanguage),JOURNAL_SETTINGS_RESULT);
         });
         section(content,t("设置"));
         entry(content,t("打开设置"),t("摘要、语言、资料和备份"),R.drawable.ic_settings,this::showSettings);
@@ -3358,7 +3384,12 @@ public final class MainActivity extends Activity {
             entry(ui,t("待补开支"),pending>0?pending+t(" 场约会还没记开支"):t("没有待补的开支"),()->pendingExpenses(30));
             action(ui,t("＋ 记录礼物支出"),()->editFrom(dialog,()->expenseEditor(null,"送礼","")),true);
             Map<String,LinearLayout> boxes=new java.util.LinkedHashMap<>();
-            Runnable refreshed=()->{for(Map.Entry<String,LinearLayout> pair:boxes.entrySet())exchangeSummary(pair.getValue(),pair.getKey());};
+            List<Runnable> detailUpdates=new ArrayList<>();
+            Runnable refreshed=()->{
+                if(pages.top()!=dialog)return;
+                for(Map.Entry<String,LinearLayout> pair:boxes.entrySet())exchangeSummary(pair.getValue(),pair.getKey());
+                for(Runnable update:detailUpdates)update.run();
+            };
             action(ui,t("获取历史汇率"),()->updateLedgerRates(refreshed,true),false);
             for(String kind:new String[]{"约会","送礼"}){
                 DiaryModel book=expensesFor(kind);
@@ -3366,7 +3397,10 @@ public final class MainActivity extends Activity {
                 LinearLayout estimate=column();ui.addView(estimate,-1,-2);boxes.put(kind,estimate);exchangeSummary(estimate,kind);
                 for(JSONObject e:book.order("expensesV2","date",false))if(kind.equals(str(e,"kind"))){
                     String p=model.placeLabel(str(model.get("dates",str(e,"dateID")),"place"));
-                    entry(ui,str(e,"title"),moneyText(e)+exchangeDetail(e)+(p.isEmpty()?"":" · "+p)+(array(e,"photos").length()>0?" · "+array(e,"photos").length()+" 张照片":""),()->editFrom(dialog,()->expenseEditor(e,kind,str(e,"dateID"))));
+                    String tail=(p.isEmpty()?"":" · "+p)+(array(e,"photos").length()>0?" · "+array(e,"photos").length()+t(" 张照片"):"");
+                    TextView subtitle=entry(ui,str(e,"title"),moneyText(e)+exchangeDetail(e)+tail,R.drawable.ic_journal,
+                        ()->editFrom(dialog,()->expenseEditor(e,kind,str(e,"dateID"))));
+                    if(subtitle!=null)detailUpdates.add(()->subtitle.setText(moneyText(e)+exchangeDetail(e)+tail));
                 }
             }
             if(moneyPrefs().getBoolean("automaticRates",false))updateLedgerRates(refreshed,false);
@@ -3475,7 +3509,7 @@ public final class MainActivity extends Activity {
         if(gift!=null && "送礼".equals(str(gift,"kind"))) expenseEditor(gift,"送礼","");
     }
     private boolean lockEnabled(){return getSharedPreferences("privacy",MODE_PRIVATE).getBoolean("lock",false);}
-    private boolean isLocked(){return lockEnabled()&&(!unlocked||privacyCover);}
+    private boolean isLocked(){return lockEnabled()&&(!unlocked||privacyCover||lockGeneration!=AppLockTrips.PROCESS.generation());}
     private int lockGraceSeconds(){
         return AppLockRules.graceSeconds(getSharedPreferences("privacy",MODE_PRIVATE).getInt("graceSeconds",0));
     }
@@ -3501,6 +3535,22 @@ public final class MainActivity extends Activity {
             if(current!=null)current.dismiss();
             appLockSettings();
         });
+    }
+    private AppLockTrips.Pass privateTrip;
+    private int privateTripRequest=-1;
+    private boolean privateTripReturned;
+    private long lockGeneration=-1,authGeneration=-1;
+    private android.os.CancellationSignal authCancellation;
+    private boolean inProtectedTrip(){return AppLockTrips.PROCESS.valid(privateTrip);}
+    private void launchPrivateChild(Intent intent,int request){
+        if(!started||isLocked()||intent.getComponent()==null)return;
+        AppLockTrips.PROCESS.revoke(privateTrip);
+        privateTrip=AppLockTrips.PROCESS.issue(getTaskId(),intent.getComponent().getClassName(),null);
+        privateTripRequest=request;privateTripReturned=false;
+        try{startActivityForResult(intent.putExtra(PrivatePartnerActivity.GATE,privateTrip.token),request);}
+        catch(RuntimeException denied){
+            AppLockTrips.PROCESS.revoke(privateTrip);privateTrip=null;privateTripRequest=-1;throw denied;
+        }
     }
     private void launchPrivateExternal(Intent intent,int request){
         ignorePriorMirrorResult=false;
@@ -3537,7 +3587,7 @@ public final class MainActivity extends Activity {
     }
     private void setLock(boolean enabled){
         getSharedPreferences("privacy",MODE_PRIVATE).edit().putBoolean("lock",enabled).apply();
-        unlocked=true;
+        unlocked=true;lockGeneration=AppLockTrips.PROCESS.generation();
         if(enabled)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ReminderReceiver.reschedule(this);redraw();
@@ -3552,13 +3602,22 @@ public final class MainActivity extends Activity {
             else action(ui,t("验证身份后开启"),()->{d.dismiss();authenticate(true);},true);
         });
     }
+    @Override public void onConfigurationChanged(Configuration newConfig){
+        super.onConfigurationChanged(newConfig);
+        // Geometry/insets update in place. Keep an unsaved form/route alive through rotation and appearance changes.
+        if(pages.top()==null&&sheets.isEmpty()&&privateDialogs.isEmpty()&&editorOwner==null)redraw();
+        else { night=(newConfig.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+            WindowChrome.appearance(getWindow(),night); }
+    }
     @Override protected void onStart(){
         super.onStart();started=true;
         if(lockEnabled()){
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             if(stoppedAt>=0){
                 long now=SystemClock.elapsedRealtime(), away=now-stoppedAt;
-                boolean possibleExternal=externalInWindow(now);
+                boolean needFresh=lockGeneration!=AppLockTrips.PROCESS.generation()||!DeviceAuthentication.interactive(this);
+                if(needFresh&&!authenticating)unlocked=false;
+                boolean possibleExternal=!needFresh&&(externalInWindow(now)||inProtectedTrip()||privateTripReturned);
                 ordinaryLockDue=AppLockRules.shouldLock(true,lockGraceSeconds(),away,false);
                 if(AppLockRules.shouldLock(true,lockGraceSeconds(),away,possibleExternal))unlocked=false;
                 // A matching result, not merely an in-flight request, activates the external exemption.
@@ -3573,7 +3632,7 @@ public final class MainActivity extends Activity {
         started=false;stoppedAt=SystemClock.elapsedRealtime();
         if(lockEnabled()){
             privacyCover=true;
-            if(launchingExternal!=-1||preservingExternalForm)hideExternalWindows();
+            if(launchingExternal!=-1||preservingExternalForm||inProtectedTrip())hideExternalWindows();
             else{
                 clearRoutes();
                 for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
@@ -3585,6 +3644,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();musicNetwork.shutdownNow();rateNetwork.shutdownNow();
+        AppLockTrips.PROCESS.revoke(privateTrip);
+        if(authCancellation!=null)authCancellation.cancel();
         clearRoutes();
         for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
         for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
@@ -3603,9 +3664,12 @@ public final class MainActivity extends Activity {
         journalVisible.set(true);startJournalConnectionWatcher();queueJournal(1000);
         reloadAccountHeader();
         if(privacyCover){
-            if(ordinaryLockDue&&(!externalResultReturned||!externalInWindow(SystemClock.elapsedRealtime())))unlocked=false;
+            boolean verifiedReturn=DeviceAuthentication.interactive(this)&&lockGeneration==AppLockTrips.PROCESS.generation()&&
+                (privateTripReturned||externalResultReturned&&externalInWindow(SystemClock.elapsedRealtime()));
+            if(ordinaryLockDue&&!verifiedReturn)unlocked=false;
             privacyCover=false;redraw();
         }
+        privateTripReturned=false;
         if(externalResultReturned)clearPrivateExternal();
         ZoneId live=ZoneId.systemDefault();
         if(!zone.equals(live)){zone=live;dayFmt=dayFmt.withZone(zone);timeFmt=timeFmt.withZone(zone);redraw();}
@@ -3629,36 +3693,20 @@ public final class MainActivity extends Activity {
     private void authenticate(boolean toggle){authenticate(toggle,null);}
     private void authenticate(boolean toggle,Runnable whenVerified){
         if(authenticating||!alive())return;
-        KeyguardManager manager=getSystemService(KeyguardManager.class);
-        if(manager==null||!manager.isDeviceSecure()){
+        if(!DeviceAuthentication.available(this)){
             error(lockEnabled()?t("应用锁需要设备锁屏密码。请先在系统设置中配置，再解锁。"):t("请先在系统设置中启用锁屏密码或图案。"));
             return;
         }
-        authenticating=true;verifiedAction=whenVerified;
-        if(Build.VERSION.SDK_INT>=30){
-            try{
-                int authenticators=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG|
-                        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL;
-                new BiometricPrompt.Builder(this).setTitle(t("验证身份")).setSubtitle(t("伴侣 · 应用锁"))
-                    .setAllowedAuthenticators(authenticators).build()
-                    .authenticate(new android.os.CancellationSignal(),getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
-                        @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult ignored){authSuccess(toggle);}
-                        @Override public void onAuthenticationError(int code,CharSequence err){
-                            authenticating=false;verifiedAction=null;if(alive()&&started)toast(t("身份验证未完成。"));
-                        }
-                    });
-                return;
-            }catch(RuntimeException ignored){/* Device credential remains available. */}
-        }
+        authenticating=true;verifiedAction=whenVerified;authGeneration=AppLockTrips.PROCESS.generation();
         try{
-            Intent screen=manager.createConfirmDeviceCredentialIntent(t("验证身份"),t("伴侣 · 应用锁"));
-            if(screen==null)throw new IllegalStateException();
-            startActivityForResult(screen,toggle?DEVICE_CREDENTIAL+1:DEVICE_CREDENTIAL);
+            authCancellation=DeviceAuthentication.begin(this,appLanguage,toggle?DEVICE_CREDENTIAL+1:DEVICE_CREDENTIAL,
+                ()->authSuccess(toggle),()->{authenticating=false;verifiedAction=null;if(alive()&&started)toast(t("身份验证未完成。"));});
         }catch(RuntimeException e){authenticating=false;verifiedAction=null;error(t("无法打开系统身份验证。"));}
     }
     private void authSuccess(boolean toggle){
-        authenticating=false;if(!alive())return;
-        unlocked=true;privacyCover=false;stoppedAt=-1L;
+        authenticating=false;authCancellation=null;
+        if(!alive()||!DeviceAuthentication.interactive(this)||authGeneration!=AppLockTrips.PROCESS.generation()){verifiedAction=null;return;}
+        unlocked=true;lockGeneration=AppLockTrips.PROCESS.generation();privacyCover=false;stoppedAt=-1L;
         if(toggle)setLock(!lockEnabled());else redraw();
         Runnable completion=verifiedAction;verifiedAction=null;
         if(completion!=null)showWhenUnlocked(completion);
@@ -4029,6 +4077,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==privateTripRequest&&privateTripRequest>=0){
+            privateTripReturned=AppLockTrips.PROCESS.consumeReturn(privateTrip);
+            AppLockTrips.PROCESS.revoke(privateTrip);privateTrip=null;privateTripRequest=-1;
+        }
         if(request==WELCOME_RESULT){
             welcomeOpened=false;
             if(result!=RESULT_OK){finish();return;}
@@ -4037,6 +4089,16 @@ public final class MainActivity extends Activity {
         }
         if(request==ACCOUNT_RESULT){reloadAccountHeader();nextJournalPoll=0;queueJournal(1000);return;}
         if(request==JOURNAL_SETTINGS_RESULT){
+            if(result==RESULT_OK&&data!=null&&data.getBooleanExtra("privateDiaryRequired",false)&&disk.isMirror()){
+                disk=new DiaryStore(getApplicationContext());
+                mirrorStamp=null;personalExpenses=null;receiveScope=null;receiveAccount=null;deferredMirrorStatus=null;
+                afterUnlock=null;writeSuccess=null;photoCache.evictAll();scrollPositions.clear();clearRoutes();
+                for(SheetDialog sheet:new ArrayList<>(sheets))sheet.dismissImmediately();
+                for(Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
+                for(Dialog dialog:new ArrayList<>(suspendedWindows))dialog.dismiss();
+                suspendedWindows.clear();preservingExternalForm=false;
+                tab=0;planMode=0;memoriesMode=0;open();
+            }
             String requested=data==null?null:data.getStringExtra("receiveScope");
             if(result==RESULT_OK&&SharedCipher.isID(requested)){
                 receiveScope=requested;receiveAccount=data.getStringExtra("receiveAccount");deferredMirrorStatus=null;tab=0;

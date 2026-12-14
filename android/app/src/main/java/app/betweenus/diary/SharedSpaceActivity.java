@@ -15,20 +15,16 @@ import android.view.WindowInsets;
 import android.os.Build;
 import android.view.WindowManager;
 import android.widget.*;
-import java.time.LocalDate;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Explicit shared area: never imports or opens the private DiaryModel. */
+/** Binding settings only. Actual journal editing lives on the ordinary diary screens. */
 public final class SharedSpaceActivity extends PrivatePartnerActivity {
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
-    private LinearLayout login, pairing, shared, rows, tools, journalSetup, receiveTools;
+    private LinearLayout login, pairing, tools, journalSetup, receiveTools;
     private TextView state;
-    private EditText incoming, title, date, story;
-    private Spinner kind;
+    private EditText incoming;
     private boolean busy, bound, agreed, waitingForOwnInvite;
     private final Handler poll=new Handler(Looper.getMainLooper());
     private final Runnable ticker=new Runnable(){@Override public void run(){
@@ -36,7 +32,6 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         poll.postDelayed(this,10000);
     }};
     private String token,username,space,circle;
-    private JSONObject edit;
     private boolean screenReady, loadedSession;
     private Runnable deferredScreenUpdate;
     private SharedSecureStore vault;
@@ -60,9 +55,8 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         state=label(root,"先创建你自己的账号。");state.setTextIsSelectable(true);
         login=section(root);
         button(login,"注册或登录",()->{
-            startActivity(PrivatePartnerActivity.fromUnlockedMain(new Intent(this,AccountActivity.class)
-                .putExtra("language",getIntent().getStringExtra("language"))));
-            finish();
+            launchPrivateNested(new Intent(this,AccountActivity.class)
+                .putExtra("language",getIntent().getStringExtra("language")));
         });
         pairing=section(root);incoming=field(pairing,"粘贴对方发来的完整绑定码",true);
         button(pairing,"刷新绑定状态",this::refresh);
@@ -81,16 +75,6 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
                 if(!bound||!agreed||circle==null||!SharedCipher.isID(space))return;
                 setResult(RESULT_OK,new Intent().putExtra("receiveScope",space).putExtra("receiveAccount",username));finish();
             }).show());
-        shared=section(root);
-        button(shared,"刷新共同记录",this::refresh);
-        button(shared,"重试待发送改动",this::retry);
-        button(shared,"放弃待发送改动",()->confirm("放弃本机的待发送改动？已经同步的内容不会被撤回。",this::discard));
-        title=field(shared,"共同记录标题",false);date=field(shared,"日期 yyyy-MM-dd",false);
-        story=new EditText(this);story.setHint(tr("两个人都能看到的备注（可选）"));story.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);shared.addView(story);
-        kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{tr("计划"),tr("约会"),tr("想去"),tr("共同愿望")}));shared.addView(kind);
-        button(shared,"保存到共同空间",()->save(false));button(shared,"新建一条",()->select(null));
-        button(shared,"删除当前记录",()->{if(edit!=null)confirm("删除这条共同记录？",()->save(true));});
-        rows=section(shared);
         tools=section(root);button(tools,"备用恢复密钥",()->copyStored("account:"+username,"备用恢复密钥"));
         button(tools,"备份手帐同步密钥",()->{if(bound&&space!=null)copyStored("circle:"+username+":"+space,"手帐同步密钥");});
         button(tools,"恢复手帐同步密钥",()->{if(bound&&space!=null)restoreCircle();});
@@ -98,7 +82,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         button(tools,"屏蔽或举报对方",()->{if(bound&&space!=null)report();});
         button(tools,"永久删除账号",this::deleteAccount);
         button(tools,"退出登录",this::logout);
-        select(null);show();
+        show();
     }
     @Override protected void onPrivateReady(){
         screenReady=true;
@@ -113,6 +97,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             return ()->{username=savedUser.optString("name");token=savedUser.optString("token");refresh();};
         });
     }
+    @Override protected void onPrivateNestedChanged(){loadedSession=false;}
     private String tr(String key){return LocalCopy.text(getIntent().getStringExtra("language"),key);}
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout section(LinearLayout l){LinearLayout child=column();l.addView(child);return child;}
@@ -128,7 +113,6 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
     private void show(){
         login.setVisibility(token==null?View.VISIBLE:View.GONE);
         pairing.setVisibility(token!=null&&!bound?View.VISIBLE:View.GONE);
-        shared.setVisibility(View.GONE);
         receiveTools.setVisibility(token!=null&&bound&&circle!=null&&agreed?View.VISIBLE:View.GONE);
         tools.setVisibility(token==null?View.GONE:View.VISIBLE);
         journalSetup.setVisibility(token!=null&&bound&&circle!=null&&!agreed?View.VISIBLE:View.GONE);
@@ -143,7 +127,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             }catch(Exception e){
                 boolean expired=e instanceof SyncPilot.Problem&&"login_required".equals(((SyncPilot.Problem)e).code);
                 if(expired)try{vault.put("last_session",null);}catch(Exception ignored){}
-                runOnUiThread(()->runWhenReady(()->{busy=false;if(expired)reset();state.setText(tr(SyncPilot.explain(e))+(bound?tr(" 若有待发送项，可点重试。"):""));show();}));
+                runOnUiThread(()->runWhenReady(()->{busy=false;if(expired)reset();state.setText(tr(SyncPilot.explain(e)));show();}));
             }
         });
     }
@@ -163,7 +147,6 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             String k=paired&&SharedCipher.isID(id)?vault.get("circle:"+u+":"+id):null;
             final boolean accepted=k!=null&&"yes-v1".equals(vault.get(DiaryJournalForeground.agreement(u,id)));
             return ()->{
-                if(space==null||!space.equals(id)||!paired){select(null);}
                 space=id;bound=paired;circle=k;agreed=accepted;
                 if(waitingForOwnInvite&&paired&&accepted){setResult(RESULT_OK);finish();return;}
                 state.setText(tr(!paired?"等待和另一半绑定。":k==null?"已绑定。这台设备还缺手帐密钥，请使用备份恢复。":
@@ -228,74 +211,26 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             try{
                 result=rpc("join",new JSONObject().put("invite",parts[1]),t);
             }catch(SyncPilot.Problem denied){
-                if(denied.status>=400&&denied.status<500&&staged&&parts[2].equals(vault.get(slotKey))){
+                if(denied.status>=400&&denied.status<500&&staged){
                     // Preserve a key if a prior request accepted the invitation but its response was lost.
                     JSONObject observed=rpc("me",null,t);
-                    if(!observed.optBoolean("bound")||!parts[0].equals(observed.optString("space")))vault.put(slotKey,existing);
+                    if(!observed.optBoolean("bound")||!parts[0].equals(observed.optString("space")))vault.restoreStagedKey(slotKey,parts[2],existing);
                 }
                 throw denied;
             }
-            if(!parts[0].equals(result.getString("space")))throw new IllegalArgumentException("绑定服务器返回了不同的空间编号。");
+            if(!parts[0].equals(result.optString("space",null))){
+                if(staged)vault.restoreStagedKey(slotKey,parts[2],existing);
+                throw new IllegalArgumentException("绑定服务器返回了不同的空间编号。");
+            }
             rememberBindingAgreement(u,parts[0]);
             return ()->{incoming.setText("");setResult(RESULT_OK);finish();};
         });
     }
-    private static final String[] KINDS={"plan","date","place","wish"};
-    private void select(JSONObject existing){
-        edit=existing;
-        title.setText(existing==null?"":existing.optString("title"));
-        date.setText(existing==null?LocalDate.now().toString():existing.optString("day"));
-        story.setText(existing==null?"":existing.optString("notes"));
-        kind.setSelection(existing==null?0:Math.max(0,java.util.Arrays.asList(KINDS).indexOf(existing.optString("kind"))));
-    }
-    private void save(boolean delete){
-        if(!bound||space==null||circle==null||delete&&edit==null)return;
-        String id=edit==null?UUID.randomUUID().toString():edit.optString("id"),s=space,k=circle,t=token;
-        int base=edit==null?0:edit.optInt("version");String label=title.getText().toString().trim(),when=date.getText().toString().trim();
-        String notes=story.getText().toString().trim(),category=KINDS[kind.getSelectedItemPosition()];
-        String pending="edit:"+username+":"+s;
-        run(()->{
-            if(vault.get(pending)!=null)throw new IllegalArgumentException("有一项改动尚未确认。请先重试或放弃。");
-            String cipher=null;
-            if(!delete){
-                if(label.isEmpty()||label.length()>120||notes.length()>1500)throw new IllegalArgumentException("请填写标题，备注不要超过 1500 字。");
-                try{if(!when.matches("20[0-9]{2}-[0-9]{2}-[0-9]{2}")||!LocalDate.parse(when).toString().equals(when))throw new Exception();}
-                catch(Exception invalid){throw new IllegalArgumentException("请输入有效的日期，例如 2026-12-11。");}
-                cipher=SharedCipher.seal(s,id,k,new JSONObject().put("title",label).put("day",when).put("notes",notes).put("kind",category).toString());
-            }
-            JSONObject draft=new JSONObject().put("space",s).put("id",id).put("base",base).put("deleted",delete)
-                .put("cipher",cipher==null?JSONObject.NULL:cipher);
-            vault.put(pending,draft.toString());sendDraft(t,pending,draft);
-            return ()->{select(null);refresh();};
-        });
-    }
-    private void sendDraft(String t,String cache,JSONObject draft)throws Exception{
-        JSONObject ack=rpc("entries",draft,t);
-        if(!draft.getString("id").equals(ack.optString("id"))||ack.optInt("version")!=draft.getInt("base")+1)
-            throw new SyncPilot.Problem(200,"unexpected_response");
-        vault.put(cache,null);
-    }
-    private void retry(){
-        String cache="edit:"+username+":"+space,t=token;
-        run(()->{
-            String raw=vault.get(cache);if(raw==null)return ()->state.setText(tr("没有待发送的改动。"));
-            sendDraft(t,cache,new JSONObject(raw));return ()->{select(null);refresh();};
-        });
-    }
-    private void discard(){
-        String cache="edit:"+username+":"+space;
-        run(()->{vault.put(cache,null);return ()->{select(null);refresh();};});
-    }
-    private void render(JSONArray data){
-        rows.removeAllViews();if(data.length()==0)label(rows,"还没有共同记录。");
-        for(int i=0;i<data.length();i++){
-            JSONObject row=data.optJSONObject(i);if(row!=null)button(rows,row.optString("day")+" · "+row.optString("title"),()->select(row));
-        }
-    }
     private void confirm(String text,Runnable action){privateDialog().setTitle(tr(text)).setNegativeButton(tr("取消"),null).setPositiveButton(tr("确认"),(d,w)->action.run()).show();}
+    private void pairStopped(){setResult(RESULT_OK,new Intent().putExtra("privateDiaryRequired",true));}
     private void leave(){
         String current=space,t=token;
-        run(()->{rpc("leave",new JSONObject().put("space",current),t);return ()->{circle=null;bound=false;space=null;select(null);refresh();};});
+        run(()->{rpc("leave",new JSONObject().put("space",current),t);ReminderReceiver.detach(getApplicationContext(),username,true);return ()->{pairStopped();circle=null;bound=false;space=null;refresh();};});
     }
     private void report(){
         final String s=space,t=token;
@@ -304,7 +239,8 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         privateDialog().setTitle(tr("屏蔽或举报对方")).setItems(labels,(d,i)->
             confirm("屏蔽后将停止两人的手帐同步。举报只发送类别，不发送记录正文。确定？",()->run(()->{
                 rpc("block_report",new JSONObject().put("space",s).put("category",codes[i]==null?JSONObject.NULL:codes[i]),t);
-                return ()->{circle=null;bound=false;space=null;select(null);refresh();};
+                ReminderReceiver.detach(getApplicationContext(),username,true);
+                return ()->{pairStopped();circle=null;bound=false;space=null;refresh();};
             }))).setNegativeButton(tr("取消"),null).show();
     }
     private void deleteAccount(){
@@ -343,7 +279,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
                         boolean cleared=true;
                         try{vault.forgetAccount(signedAs);}catch(Exception localFailure){cleared=false;}
                         final boolean done=cleared;
-                        return ()->{reset();state.setText(tr(done?"账号及相关的线上手帐已删除。私人手帐未改动。":"线上账号已删除；本机登录信息未确认清除，请在系统设置中核对。"));};
+                        return ()->{pairStopped();reset();state.setText(tr(done?"账号及相关的线上手帐已删除。私人手帐未改动。":"线上账号已删除；本机登录信息未确认清除，请在系统设置中核对。"));};
                     }finally{AccountPassword.clear(typed);}
                 });
             }).create();
@@ -357,10 +293,10 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             boolean revoked;
             try{rpc("logout",new JSONObject(),t);revoked=true;}catch(Exception e){revoked=false;}
             vault.put("last_session",null);final boolean ok=revoked;
-            return ()->{reset();state.setText(tr(ok?"已退出登录。":"本机已退出，未能确认线上会话撤销。"));};
+            return ()->{pairStopped();reset();state.setText(tr(ok?"已退出登录。":"本机已退出，未能确认线上会话撤销。"));};
         });
     }
-    private void reset(){token=null;username=null;space=null;circle=null;bound=false;incoming.setText("");select(null);render(new JSONArray());}
+    private void reset(){token=null;username=null;space=null;circle=null;bound=false;incoming.setText("");}
     private void copyStored(String key,String name){
         run(()->{String saved=vault.get(key);return ()->{if(saved==null){state.setText(tr("本机未保存此密钥。"));return;}showSecret(name+" · 请保存在自己的安全位置",saved);};});
     }
@@ -398,7 +334,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         if(label.startsWith("绑定码"))dialog.setNeutralButton(tr("发送邀请"),(d,w)->{
             Intent message=new Intent(Intent.ACTION_SEND).setType("text/plain")
                    .putExtra(Intent.EXTRA_TEXT,tr("在「伴侣 → 我们 → 绑定另一半」粘贴下面的绑定码。只发给你，30 分钟内可用。\n")+code);
-            try{startActivity(Intent.createChooser(message,tr("私发给另一半")));}catch(android.content.ActivityNotFoundException e){state.setText(tr("找不到可以分享的 App，请先复制。"));}
+            try{launchPrivateExternal(Intent.createChooser(message,tr("私发给另一半")));}catch(android.content.ActivityNotFoundException e){state.setText(tr("找不到可以分享的 App，请先复制。"));}
         });
         dialog.show();
     }

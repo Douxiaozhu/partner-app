@@ -71,6 +71,10 @@ final class DiaryStore {
         legacyMedia=space==null?new File(rootDir,"media"):media;
     }
     boolean isMirror(){return mirror!=null;}
+    File reminderBase(){return base;}
+    String reminderTag(){return isMirror()?ReminderAuthority.mirrorTag(owner,mirror):ReminderAuthority.LOCAL;}
+    String reminderOwner(){return owner;}
+    String reminderSpace(){return mirror;}
     String scope(){return isMirror()?owner+"/"+mirror:null;}
     private void ensureMirrorRoot()throws IOException {
         if(!isMirror()||rootDir.isDirectory())return;
@@ -107,7 +111,7 @@ final class DiaryStore {
             }
             previousPhotos=result.usedMedia();
             cleanOldOrphans(previousPhotos);
-            if(!migrated&&!isMirror()) ReminderReceiver.refresh(app,result);
+            if(!migrated) ReminderReceiver.refresh(app,this,result);
             return result;
         }
     }
@@ -141,7 +145,7 @@ final class DiaryStore {
                 synchronized(ReminderReceiver.class){
                     Files.move(tmp.toPath(),base.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
                     durable=syncDirectory(rootDir);
-                    if(!isMirror())ReminderReceiver.refresh(app,next);
+                    ReminderReceiver.refresh(app,this,next);
                 }
             }finally{tmp.delete();}
             // On a filesystem unable to fsync a directory, preserve old references for rollback/recovery.
@@ -149,6 +153,24 @@ final class DiaryStore {
             previousPhotos=used;
             for(String key:added)ACTIVE_PHOTOS.remove(photo(key).getPath());
             cleanOldOrphans(used);
+        }
+    }
+
+    void activateReminders(String token,String circle)throws Exception{
+        synchronized(IO){
+            ReminderReceiver.activate(app,this,this::load,token,circle);
+        }
+    }
+
+    static void removeAccountCaches(Context app,String owner)throws IOException{
+        synchronized(IO){
+            File root=app.getNoBackupFilesDir();
+            File spaces=new File(new File(root,"paired-journal-v4"),owner);
+            java.nio.file.Path folder=spaces.toPath();
+            if(!Files.isSymbolicLink(folder)&&!Files.isSymbolicLink(folder.getParent()))
+                for(File child:java.util.Optional.ofNullable(spaces.listFiles()).orElseGet(()->new File[0]))
+                    if(SharedCipher.isID(child.getName()))ReminderReceiver.forgetDelivery(app,owner,child.getName());
+            AccountLocalCleanup.diary(root.toPath(),owner);
         }
     }
 
