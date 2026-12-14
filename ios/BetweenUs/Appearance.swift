@@ -1,42 +1,6 @@
 import SwiftUI
 import UIKit
 
-enum AppCopy {
-    private static let lock=NSLock()
-    nonisolated(unsafe) private static var active:SupportedLocale = .simplified
-    static var current:SupportedLocale {
-        get { lock.lock();defer {lock.unlock()};return active }
-        set { lock.lock();defer {lock.unlock()};active=newValue }
-    }
-
-    private static let catalogs: [String: [String: String]] = {
-        guard let url = Bundle.main.url(forResource: "Translations", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let map = try? JSONDecoder().decode([String: [String: String]].self, from: data) else { return [:] }
-        return map
-    }()
-
-    static func text(_ key: String, in locale: SupportedLocale = current) -> String {
-        catalogs[locale.rawValue]?[key] ?? key
-    }
-}
-
-func L(_ key: String) -> String { AppCopy.text(key) }
-func LF(_ key: String, _ values: String...) -> String {
-    let template = L(key)
-    // Substitute against the original template, not text inserted from private records.
-    var result = ""
-    var i = template.startIndex
-    while i < template.endIndex {
-        if template[i] == "{", let end = template[i...].firstIndex(of: "}"),
-           let slot = Int(template[template.index(after: i)..<end]), values.indices.contains(slot) {
-            result += values[slot]
-            i = template.index(after: end)
-        } else { result.append(template[i]); i = template.index(after: i) }
-    }
-    return result
-}
-
 private struct IconChoice: Identifiable {
     let id: String
     let name: String

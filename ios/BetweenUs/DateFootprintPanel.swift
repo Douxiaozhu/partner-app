@@ -227,20 +227,20 @@ struct DateFootprintPanel: View {
         Form {
             Section {
                 if session.running {
-                    Label("正在前台采样", systemImage:"record.circle").foregroundStyle(.red)
+                    Label(L("正在前台采样"), systemImage:"record.circle").foregroundStyle(.red)
                     Button(L("立即记一个点")) { session.sampleNow() }.disabled(session.pending)
-                    Button("停止采样", role:.destructive) { session.stop() }
+                    Button(L("停止采样"), role:.destructive) { session.stop() }
                 } else {
-                    Button("开始采样") { confirmStart = true }
+                    Button(L("开始采样")) { confirmStart = true }
                         .disabled(session.points.count >= DateFootprintSampler.maxPoints)
                 }
-                if !session.issue.isEmpty { Text(session.issue).foregroundStyle(.secondary) }
-                if !info.isEmpty { Text(info).foregroundStyle(.secondary) }
+                if !session.issue.isEmpty { Text(L(session.issue)).foregroundStyle(.secondary) }
+                if !info.isEmpty { Text(L(info)).foregroundStyle(.secondary) }
             } footer: {
-                Text("约每 5 分钟记录一个位置。锁屏、离开本页或进入后台都会停止。采样点只保存在本机，不会备份或分享。")
+                Text(L("约每 5 分钟记录一个位置。锁屏、离开本页或进入后台都会停止。采样点只保存在本机，不会备份或分享。"))
             }
-            Section("本机采样点") {
-                if session.points.isEmpty { Text("还没有采样点").foregroundStyle(.secondary) }
+            Section(L("本机采样点")) {
+                if session.points.isEmpty { Text(L("还没有采样点")).foregroundStyle(.secondary) }
                 ForEach(session.points.reversed(), id: \.measured) { point in
                     Button {
                         session.stop()
@@ -249,44 +249,44 @@ struct DateFootprintPanel: View {
                     } label: {
                         VStack(alignment:.leading, spacing:4) {
                             Text(Date(timeIntervalSince1970:Double(point.measured) / 1_000).formatted(date:.abbreviated,time:.shortened))
-                            Text(String(format:"%.5f, %.5f · 约 %.0f 米",point.lat,point.lon,point.accuracy))
+                            Text(LF("{0}, {1} · 约 {2} 米",String(format:"%.5f",point.lat),String(format:"%.5f",point.lon),point.accuracy.formatted(.number.precision(.fractionLength(0)))))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
-                if !session.points.isEmpty { Button("删除全部采样点",role:.destructive) { confirmClear=true } }
+                if !session.points.isEmpty { Button(L("删除全部采样点"),role:.destructive) { confirmClear=true } }
             }
         }
         .opacity(phase == .active ? 1 : 0)
         .accessibilityHidden(phase != .active)
-        .navigationTitle("私密约会足迹")
+        .navigationTitle(L("私密约会足迹"))
         .task(id:belongsTo) { session.load(date:dateID,owner:belongsTo) }
         .onChange(of: phase) { _, value in if value == .background { session.stop(); picked=nil } }
         .onChange(of: belongsTo) { _, _ in session.stop(); picked=nil }
         .onDisappear { session.stop(); picked=nil }
-        .confirmationDialog("开始记录位置？",isPresented:$confirmStart,titleVisibility:.visible) {
-            Button("仅此次开始") { session.start() }
-            Button("取消",role:.cancel){}
-        } message: { Text("仅在这页开启后采样，约每 5 分钟一次。原始位置仅你本机可见。") }
-        .confirmationDialog("删除此次约会的本机采样点？",isPresented:$confirmClear,titleVisibility:.visible) {
-            Button("删除",role:.destructive) { session.clear() }
-            Button("取消",role:.cancel){}
+        .confirmationDialog(L("开始记录位置？"),isPresented:$confirmStart,titleVisibility:.visible) {
+            Button(L("仅此次开始")) { session.start() }
+            Button(L("取消"),role:.cancel){}
+        } message: { Text(L("仅在这页开启后采样，约每 5 分钟一次。原始位置仅你本机可见。")) }
+        .confirmationDialog(L("删除此次约会的本机采样点？"),isPresented:$confirmClear,titleVisibility:.visible) {
+            Button(L("删除"),role:.destructive) { session.clear() }
+            Button(L("取消"),role:.cancel){}
         }
         .sheet(isPresented: Binding(get: {picked != nil}, set: {if !$0 {picked=nil}})) {
             NavigationStack {
                 Form {
-                    TextField("地点名称", text:$label)
-                    Text("确认后只会保存所选地点，替换此次约会的主地点。已绑定时，这个地点会按手帐规则同步给对方。")
+                    TextField(L("地点名称"), text:$label)
+                    Text(L("确认后只会保存所选地点，替换此次约会的主地点。已绑定时，这个地点会按手帐规则同步给对方。"))
                         .font(.footnote).foregroundStyle(.secondary)
-                    Button("确认设为约会地点") { confirmSave=true }.disabled(label.clean.isEmpty || label.clean.count>80)
+                    Button(L("确认设为约会地点")) { confirmSave=true }.disabled(label.clean.isEmpty || label.clean.count>80)
                 }
                 .opacity(phase == .active ? 1 : 0)
                 .accessibilityHidden(phase != .active)
-                .navigationTitle("使用这个位置")
-                .toolbar { ToolbarItem(placement:.cancellationAction) {Button("取消"){picked=nil}} }
-                .confirmationDialog("保存此地点到约会手帐？", isPresented:$confirmSave, titleVisibility:.visible) {
-                    Button("保存地点") { save() }
-                    Button("取消",role:.cancel) {}
+                .navigationTitle(L("使用这个位置"))
+                .toolbar { ToolbarItem(placement:.cancellationAction) {Button(L("取消")){picked=nil}} }
+                .confirmationDialog(L("保存此地点到约会手帐？"), isPresented:$confirmSave, titleVisibility:.visible) {
+                    Button(L("保存地点")) { save() }
+                    Button(L("取消"),role:.cancel) {}
                 }
             }
         }

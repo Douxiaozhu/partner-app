@@ -232,7 +232,7 @@ struct ContactChatPanel: View {
     private func statusBubble(_ message:String,caption:String) -> some View {
         let body=ContactChat.QuoteText.split(message).body
         return VStack(alignment:.trailing,spacing:4) {
-            Text(ContactChat.LocationText.summary(body) ?? body)
+            Text(ContactChat.LocationText.summary(body).map { location in location == "位置" ? L(location) : location } ?? body)
             Text(L(caption)).font(.caption2).foregroundStyle(.secondary)
         }.padding(.horizontal,11).padding(.vertical,8).background(outgoing,in:.rect(cornerRadius:13))
             .frame(maxWidth:.infinity,alignment:.trailing)

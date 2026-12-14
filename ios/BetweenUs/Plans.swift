@@ -142,7 +142,7 @@ struct PlansView: View {
             Toggle(L("只看尚未完成"), isOn: $unfinished)
             Picker(L("分类"), selection: $goalCategory) {
                 Text(L("全部")).tag("")
-                ForEach(categories, id: \.self) { Text($0).tag($0) }
+                ForEach(categories, id: \.self) { Text(L($0)).tag($0) }
             }
         }
         let values = data.goals.filter {

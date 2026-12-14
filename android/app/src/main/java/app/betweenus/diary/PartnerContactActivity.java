@@ -249,11 +249,11 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 });
                 runOnUiThread(()->{
                     if(!visible)return;
-                    scope=loaded;location=loc;valid=true;state.setText("已连接。");
+                    scope=loaded;location=loc;valid=true;state.setText(tr("已连接。"));
                     start.setEnabled(true);handler.post(heartbeat);
                 });
             }catch(Exception e){
-                runOnUiThread(()->{if(visible)state.setText(problem(e));});
+                runOnUiThread(()->{if(visible)state.setText(tr(problem(e)));});
             }
         });
     }
@@ -409,7 +409,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         v.setSaveEnabled(false);return v;
     }
     private Button tool(String title,String a11y,Runnable action) {
-        Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setContentDescription(a11y);
+        Button b=new Button(this);b.setText(tr(title));b.setAllCaps(false);b.setContentDescription(a11y);
         b.setMinimumWidth(0);b.setMinimumHeight(0);b.setMinWidth(0);b.setMinHeight(0);b.setPadding(dp(8),0,dp(8),0);
         b.setOnClickListener(w->action.run()); return b;
     }
@@ -973,16 +973,16 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
 
     private void confirmShare(){
         if(!visible||!valid||sharing!=null)return;
-        privateDialog().setTitle("共享我的实时位置？")
-            .setMessage("只会开启你自己的共享，另一半不会自动开启。离开本页或锁屏会停止。")
-            .setNeutralButton("大致位置",(d,w)->beginShare(false))
-            .setPositiveButton("精确位置",(d,w)->beginShare(true)).setNegativeButton("取消",null).show();
+        privateDialog().setTitle(tr("共享我的实时位置？"))
+            .setMessage(tr("只会开启你自己的共享，另一半不会自动开启。离开本页或锁屏会停止。"))
+            .setNeutralButton(tr("大致位置"),(d,w)->beginShare(false))
+            .setPositiveButton(tr("精确位置"),(d,w)->beginShare(true)).setNegativeButton(tr("取消"),null).show();
     }
 
     private void beginShare(boolean precise){
         if(!visible||!valid||sharing!=null)return;
         UUID id=UUID.randomUUID();sharing=id;tick=0;
-        mine.setText("正在等待本机定位…");start.setVisibility(View.GONE);stop.setVisibility(View.VISIBLE);
+        mine.setText(tr("正在等待本机定位…"));start.setVisibility(View.GONE);stop.setVisibility(View.VISIBLE);
         if(!sensor.start(id,1800,precise)&&id.equals(sharing))stopShare("未开启定位，请检查系统权限。");
     }
 
@@ -1020,7 +1020,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 runOnUiThread(()->{
                     if(!visible||!id.equals(sharing)){revoke(sender,confirmed);return;}
                     lease=confirmed;locationExpiry=deadline;uploading=false;
-                    mine.setText(fix.approximate?"正在共享大致位置。":"正在共享实时位置。");
+                    mine.setText(tr(fix.approximate?"正在共享大致位置。":"正在共享实时位置。"));
                 });
             }catch(Exception e){
                 revoke(sender,active);
@@ -1040,16 +1040,16 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         sharing=null;ContactLocationWire.Lease ended=lease;lease=null;uploading=false;
         if(sensor!=null)sensor.stop();
         revoke(location,ended);
-        if(mine!=null){mine.setText(text);start.setVisibility(View.VISIBLE);stop.setVisibility(View.GONE);}
+        if(mine!=null){mine.setText(tr(text));start.setVisibility(View.VISIBLE);stop.setVisibility(View.GONE);}
     }
 
     private void expirePeer(){
         if(peerPoint==null||peerUntil<=SystemClock.elapsedRealtime()){
             peerPoint=null;peerUntil=0;
-            peer.setText("对方暂无可用的实时位置。");map.setVisibility(View.GONE);
+            peer.setText(tr("对方暂无可用的实时位置。"));map.setVisibility(View.GONE);
         }else{
             boolean approx=peerPoint.approximate||peerPoint.accuracy>100;
-            peer.setText(approx?"对方正在共享大致位置。":"对方正在共享位置。");
+            peer.setText(tr(approx?"对方正在共享大致位置。":"对方正在共享位置。"));
             map.setVisibility(View.VISIBLE);
         }
     }
@@ -1069,7 +1069,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         if(peer!=null){stopShare("共享已停止。");peerPoint=null;expirePeer();start.setEnabled(false);}
         replying=null;updateQuote();updateSend();
         if(chatDialog!=null)chatDialog.dismiss();
-        showStatus(chatMode?tr(problem(e)):problem(e));
+        showStatus(tr(problem(e)));
     }
     private static boolean pairGone(Exception e){
         String code=e instanceof SyncPilot.Problem?((SyncPilot.Problem)e).code:e instanceof ContactChat.Problem?((ContactChat.Problem)e).code:"";
@@ -1130,13 +1130,17 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         TextView header=label(root,title);header.setTypeface(null,Typeface.BOLD);header.setTextSize(24);
         return root;
     }
+    private static String screenCopy(LinearLayout root,String title){
+        android.content.Context context=root.getContext();
+        return context instanceof Activity ? LocalCopy.text(((Activity)context).getIntent().getStringExtra("language"),title):title;
+    }
     static TextView label(LinearLayout root,String title){
-        TextView l=new TextView(root.getContext());l.setText(title);l.setTextSize(16);l.setSaveEnabled(false);
+        TextView l=new TextView(root.getContext());l.setText(screenCopy(root,title));l.setTextSize(16);l.setSaveEnabled(false);
         int v=(int)(6*root.getResources().getDisplayMetrics().density);l.setPadding(0,v,0,v);
         root.addView(l,new LinearLayout.LayoutParams(-1,-2));return l;
     }
     static Button button(LinearLayout root,String title,Runnable action){
-        Button b=new Button(root.getContext());b.setText(title);b.setAllCaps(false);
+        Button b=new Button(root.getContext());b.setText(screenCopy(root,title));b.setAllCaps(false);
         b.setOnClickListener(v->action.run());root.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;
     }
 }

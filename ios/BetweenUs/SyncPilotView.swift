@@ -1,3 +1,4 @@
+#if DEBUG
 import SwiftUI
 import CryptoKit
 import UIKit
@@ -293,3 +294,5 @@ struct SyncPilotView: View {
         catch let e as CocoaError where e.code == .fileNoSuchFile { }
     }
 }
+
+#endif

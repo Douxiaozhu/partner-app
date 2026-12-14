@@ -82,27 +82,27 @@ struct PartnerBindingView: View {
     var body:some View{
         Form{
             Section{
-                Text("绑定后，直接在原来的页面查看和编辑手帐。")
-                if busy{ProgressView("正在处理…")}
-                if !status.isEmpty{Text(status).foregroundStyle(.secondary)}
+                Text(L("绑定后，直接在原来的页面查看和编辑手帐。"))
+                if busy{ProgressView(L("正在处理…"))}
+                if !status.isEmpty{Text(L(status)).foregroundStyle(.secondary)}
             }
             if token == nil {
                 if !busy {
                     Section {
                         NavigationLink { AccountCenterView() } label: { Label(L("注册或登录"), systemImage: "person.crop.circle") }
-                    } footer: { Text("登录账号后才能绑定另一半。") }
+                    } footer: { Text(L("登录账号后才能绑定另一半。")) }
                 }
             } else {
                 if !bound{pairSection}
                 if bound&&circle != nil{
-                    Section("同步状态"){
-                        if !journal.message.isEmpty { Text(journal.message) }
+                    Section(L("同步状态")){
+                        if !journal.message.isEmpty { Text(L(journal.message)) }
                         if journal.mayConfirm {
-                            Button("启用自动同步"){consentOpen=true}
+                            Button(L("启用自动同步")){consentOpen=true}
                         } else {
                             if journal.receivingFromStart { ProgressView() }
-                            if !journal.receiveMessage.isEmpty { Text(journal.receiveMessage).foregroundStyle(.secondary) }
-                            Button("从头接收云端记录") { receiveOpen=true }
+                            if !journal.receiveMessage.isEmpty { Text(L(journal.receiveMessage)).foregroundStyle(.secondary) }
+                            Button(L("从头接收云端记录")) { receiveOpen=true }
                                 .disabled(journal.receivingFromStart || busy)
                                 .accessibilityIdentifier("partner.journal.receiveFromStart")
                         }
@@ -112,18 +112,18 @@ struct PartnerBindingView: View {
                 accountSection
             }
             if scene == .active && !showBackup.isEmpty{
-                Section(backupTitle){
+                Section(L(backupTitle)){
                     Text(showBackup).font(.system(.footnote,design:.monospaced)).textSelection(.enabled)
-                    Button("复制"){
+                    Button(L("复制")){
                         UIPasteboard.general.setItems([["public.utf8-plain-text":showBackup]],
                             options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(90)])
                     }
-                    Button("隐藏"){showBackup=""}
+                    Button(L("隐藏")){showBackup=""}
                 }
             }
         }
         .disabled(busy)
-        .navigationTitle("绑定另一半")
+        .navigationTitle(L("绑定另一半"))
         .task(id: onlineAccount.session?.token) { resume() }
         .task(id: scene == .active ? token : nil) {
             guard scene == .active, token != nil else { return }
@@ -145,8 +145,8 @@ struct PartnerBindingView: View {
                 leftAt=nil
             }
         }
-        .confirmationDialog(confirmation ?? "", isPresented:$confirmOpen,titleVisibility:.visible){
-            Button("确认",role:.destructive){
+        .confirmationDialog(L(confirmation ?? ""), isPresented:$confirmOpen,titleVisibility:.visible){
+            Button(L("确认"),role:.destructive){
                 switch confirmation {
                 case "解除绑定后，双方都不能再在线查看旧空间。": leave()
                 case "永久删除账号和相关线上数据？": deleteAccount()
@@ -154,10 +154,10 @@ struct PartnerBindingView: View {
                 }
                 confirmation=nil
             }
-            Button("取消",role:.cancel){confirmation=nil}
+            Button(L("取消"),role:.cancel){confirmation=nil}
         } message: {
             if confirmation == "永久删除账号和相关线上数据？" {
-                Text("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。")
+                Text(L("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。"))
             }
         }
         .alert(L("输入密码以删除账号"), isPresented: $deletePasswordOpen) {
@@ -171,68 +171,68 @@ struct PartnerBindingView: View {
         } message: {
             Text(L("此操作不可撤销。私人手帐和对方的账号不会被删。"))
         }
-        .confirmationDialog(bindingAction == true ? "生成绑定码并同意同步？" : "绑定并同意同步？",
+        .confirmationDialog(L(bindingAction == true ? "生成绑定码并同意同步？" : "绑定并同意同步？"),
                             isPresented: $bindingDialog, titleVisibility: .visible) {
-            Button(bindingAction == true ? "同意并生成绑定码" : "同意并绑定") {
+            Button(L(bindingAction == true ? "同意并生成绑定码" : "同意并绑定")) {
                 let creating = bindingAction == true
                 bindingAction = nil
                 if creating { createInvite() } else { join() }
             }
-            Button("取消", role: .cancel) { bindingAction = nil }
+            Button(L("取消"), role: .cancel) { bindingAction = nil }
         } message: {
-            Text("双方同意绑定后，现有手帐和之后的修改自动同步。对方可以查看和编辑。账号姓名、账号头像和本机礼物开销（含照片）不会共享。")
+            Text(L("双方同意绑定后，现有手帐和之后的修改自动同步。对方可以查看和编辑。账号姓名、账号头像和本机礼物开销（含照片）不会共享。"))
         }
-        .confirmationDialog("为已有绑定启用自动同步？",isPresented:$consentOpen,titleVisibility:.visible) {
-            Button("同意并自动同步") {
+        .confirmationDialog(L("为已有绑定启用自动同步？"),isPresented:$consentOpen,titleVisibility:.visible) {
+            Button(L("同意并自动同步")) {
                 guard bound,let space,let token else {return}
                 run { try journal.consent(account:account,space:space,token:token,workspace:workspace) }
             }
-            Button("取消",role:.cancel){}
+            Button(L("取消"),role:.cancel){}
         } message: {
-            Text("双方确认后，原手帐中的约会、日记、计划、地点、开支、照片和资料会加密合并。另一半能查看和编辑。本机礼物开销及照片、时光胶囊、系统日历和设备设置不会共享；原手帐保留。")
+            Text(L("双方确认后，原手帐中的约会、日记、计划、地点、开支、照片和资料会加密合并。另一半能查看和编辑。本机礼物开销及照片、时光胶囊、系统日历和设备设置不会共享；原手帐保留。"))
         }
-        .confirmationDialog("从头接收云端记录？",isPresented:$receiveOpen,titleVisibility:.visible) {
-            Button("开始接收") {
+        .confirmationDialog(L("从头接收云端记录？"),isPresented:$receiveOpen,titleVisibility:.visible) {
+            Button(L("开始接收")) {
                 guard bound,let space,let token else {return}
                 run { try journal.receiveFromStart(account:account,space:space,token:token) }
             }
-            Button("取消",role:.cancel){}
+            Button(L("取消"),role:.cancel){}
         } message: {
-            Text("仅在这台 iPhone 重新下载和验证云端手帐。不解绑、不清空原手帐，也不要求另一半重传。本机有未同步的修改时会停止，不会覆盖。接收期间请保持 App 打开。")
+            Text(L("仅在这台 iPhone 重新下载和验证云端手帐。不解绑、不清空原手帐，也不要求另一半重传。本机有未同步的修改时会停止，不会覆盖。接收期间请保持 App 打开。"))
         }
-        .confirmationDialog("屏蔽或举报对方",isPresented:$reportOpen,titleVisibility:.visible){
-            Button("仅屏蔽",role:.destructive){block(nil)}
-            Button("举报骚扰并屏蔽",role:.destructive){block("harassment")}
-            Button("举报不当内容并屏蔽",role:.destructive){block("inappropriate")}
-            Button("举报垃圾信息并屏蔽",role:.destructive){block("spam")}
-            Button("取消",role:.cancel){}
-        } message:{Text("屏蔽后将停止两人的手帐同步。举报只发送类别和相关账号标识，不发送记录正文。")}
+        .confirmationDialog(L("屏蔽或举报对方"),isPresented:$reportOpen,titleVisibility:.visible){
+            Button(L("仅屏蔽"),role:.destructive){block(nil)}
+            Button(L("举报骚扰并屏蔽"),role:.destructive){block("harassment")}
+            Button(L("举报不当内容并屏蔽"),role:.destructive){block("inappropriate")}
+            Button(L("举报垃圾信息并屏蔽"),role:.destructive){block("spam")}
+            Button(L("取消"),role:.cancel){}
+        } message:{Text(L("屏蔽后将停止两人的手帐同步。举报只发送类别和相关账号标识，不发送记录正文。"))}
 
     }
     private var pairSection:some View {
-        Section("绑定另一半"){
-            Button(outgoingInvite.isEmpty ? "生成绑定码" : "重新生成绑定码"){bindingAction = true; bindingDialog = true}
+        Section(L("绑定另一半")){
+            Button(L(outgoingInvite.isEmpty ? "生成绑定码" : "重新生成绑定码")){bindingAction = true; bindingDialog = true}
             if scene == .active && !outgoingInvite.isEmpty {
-                Text("绑定码已生成，30 分钟内有效。重新生成会使旧码失效。").font(.footnote)
-                Button("复制绑定码"){
+                Text(L("绑定码已生成，30 分钟内有效。重新生成会使旧码失效。")).font(.footnote)
+                Button(L("复制绑定码")){
                     UIPasteboard.general.setItems([["public.utf8-plain-text":outgoingInvite]],
                         options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(90)])
                     status="绑定码已复制，请只发给另一半。"
                 }
                 ShareLink(item:outgoingInvite) {
-                    Label("发送绑定码",systemImage:"square.and.arrow.up")
+                    Label(L("发送绑定码"),systemImage:"square.and.arrow.up")
                 }
             }
-            SecureField("输入对方发来的完整绑定码",text:$incoming).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("确认绑定"){bindingAction = false; bindingDialog = true}.disabled(incoming.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-            Button("刷新绑定状态"){run{try await refresh()}}
-            Button("撤销未使用的绑定码"){run{_ = try await rpc(.cancelInvite,empty);clearInvite();try await refresh()}}
+            SecureField(L("输入对方发来的完整绑定码"),text:$incoming).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button(L("确认绑定")){bindingAction = false; bindingDialog = true}.disabled(incoming.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            Button(L("刷新绑定状态")){run{try await refresh()}}
+            Button(L("撤销未使用的绑定码")){run{_ = try await rpc(.cancelInvite,empty);clearInvite();try await refresh()}}
         }
     }
     private var keyRestoreSection:some View{
-        Section("恢复手帐同步密钥"){
-            SecureField("粘贴你备份的手帐同步密钥",text:$restoreCircle).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("恢复并刷新"){
+        Section(L("恢复手帐同步密钥")){
+            SecureField(L("粘贴你备份的手帐同步密钥"),text:$restoreCircle).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button(L("恢复并刷新")){
                 let raw=restoreCircle
                 run{
                     guard bound, let s=space, let token else {return}
@@ -275,14 +275,14 @@ struct PartnerBindingView: View {
         Section(L("账户安全")) {
             Button(L("备份备用恢复密钥")){showKey("account:"+account,L("备用恢复密钥 · 请妥善保管"))}
             if let space,bound {
-                Button("备份手帐同步密钥"){showKey(circleKey(space),"手帐同步密钥 · 请单独备份")}.disabled(circle==nil)
-                Button("屏蔽或举报对方",role:.destructive){reportOpen=true}
-                Button("解除绑定",role:.destructive){askConfirm("解除绑定后，双方都不能再在线查看旧空间。")}
+                Button(L("备份手帐同步密钥")){showKey(circleKey(space),"手帐同步密钥 · 请单独备份")}.disabled(circle==nil)
+                Button(L("屏蔽或举报对方"),role:.destructive){reportOpen=true}
+                Button(L("解除绑定"),role:.destructive){askConfirm("解除绑定后，双方都不能再在线查看旧空间。")}
             }
-            Link("隐私政策", destination: URL(string: SharedCipher.host + "/privacy")!)
-            Link("支持", destination: URL(string: SharedCipher.host + "/support")!)
-            Button("永久删除账号",role:.destructive){askConfirm("永久删除账号和相关线上数据？")}
-            Button("退出登录",role:.destructive){logout()}
+            Link(L("隐私政策"), destination: URL(string: SharedCipher.host + "/privacy")!)
+            Link(L("支持"), destination: URL(string: SharedCipher.host + "/support")!)
+            Button(L("永久删除账号"),role:.destructive){askConfirm("永久删除账号和相关线上数据？")}
+            Button(L("退出登录"),role:.destructive){logout()}
         }
     }
     private func askConfirm(_ message:String){confirmation=message;confirmOpen=true}

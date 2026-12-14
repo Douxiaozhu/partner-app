@@ -32,7 +32,7 @@ assert 'rounded: true' in card and 'rounded: false' in card
 assert '.fileExporter(' in card and 'contentType: .png' in card
 
 translations = json.loads((app / 'Translations.json').read_text())
-assert set(translations) == {'en', 'zh-Hant', 'ja', 'ko'}
+assert set(translations) == {'zh-Hans', 'en', 'zh-Hant', 'ja', 'ko'}
 for strings in translations.values():
     assert all(strings.get(k) for k in ('昵称与头像', '恋爱开始日期', '语言与颜色', '主题颜色', '经典红心', '雾靛蓝', '午夜', '薄荷青'))
 assets = app / 'Assets.xcassets'

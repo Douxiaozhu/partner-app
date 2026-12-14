@@ -85,8 +85,8 @@ struct AppSettingsView: View {
     var body: some View {
         List {
             Section {
-                Link("隐私政策", destination: URL(string: SharedCipher.host + "/privacy")!)
-                Link("支持", destination: URL(string: SharedCipher.host + "/support")!)
+                Link(L("隐私政策"), destination: URL(string: SharedCipher.host + "/privacy")!)
+                Link(L("支持"), destination: URL(string: SharedCipher.host + "/support")!)
             }
             accountSection
             Section(L("个性化")) {

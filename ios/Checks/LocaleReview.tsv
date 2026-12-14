@@ -1,0 +1,281 @@
+简体中文|Simplified Chinese|簡體中文|簡体字中国語|중국어 간체
+{0} 张|{0} photos|{0} 張|{0} 枚|사진 {0}장
+{0} 项|{0} items|{0} 項|{0} 件|{0}개
+子任务|Subtasks|子任務|サブタスク|하위 할 일
+搜索|Search|搜尋|検索|검색
+高|High|高|高|높음
+已结束|Ended|已結束|終了済み|종료됨
+备注|Notes|備註|メモ|메모
+无|None|無|なし|없음
+解锁|Unlock|解鎖|ロック解除|잠금 해제
+餐饮|Food & Drink|餐飲|飲食|식음료
+交通|Transport|交通|交通|교통
+公园|Park|公園|公園|공원
+分类|Category|分類|カテゴリ|카테고리
+关联约会|Linked date|關聯約會|関連するデート|연결된 데이트
+删除约会？|Delete this date?|刪除約會？|このデートを削除しますか？|이 데이트를 삭제할까요?
+删除约会|Delete date|刪除約會|デートを削除|데이트 삭제
+删除计划|Delete plan|刪除計畫|予定を削除|계획 삭제
+删除地点|Delete place|刪除地點|場所を削除|장소 삭제
+全部约会计划|All date plans|全部約會計畫|すべてのデート予定|모든 데이트 계획
+创建计划并写入所选日历？|Create plans and save them to the selected calendar?|建立計畫並寫入所選行事曆？|予定を作成して選択したカレンダーに保存しますか？|계획을 만들고 선택한 캘린더에 저장할까요?
+原日历事件找不到或已变更。不会改动其他日历事件。|The linked calendar event is missing or has changed. No other events will be affected.|找不到原行事曆活動，或活動已變更。不會更動其他活動。|関連するカレンダーの予定が見つからないか、変更されています。他の予定は変更されません。|연결된 일정이 없거나 변경되었습니다. 다른 일정은 변경하지 않습니다.
+取消会移除已关联的日历事件。|Cancelling removes the linked calendar event.|取消計畫會移除已關聯的行事曆活動。|キャンセルすると関連するカレンダーの予定が削除されます。|취소하면 연결된 캘린더 일정이 삭제됩니다.
+已添加到提醒事项|Added to Reminders|已加入提醒事項|リマインダーに追加済み|미리 알림에 추가됨
+所选日历现在不可写入。请重新选择。|You can no longer write to this calendar. Choose another one.|無法寫入所選行事曆，請重新選擇。|選択したカレンダーに書き込めません。別のカレンダーを選んでください。|선택한 캘린더에 쓸 수 없습니다. 다른 캘린더를 선택해 주세요.
+提醒时间|Reminder time|提醒時間|通知時刻|알림 시간
+无法保存本地照片。|Could not save the photo to this device.|無法將照片儲存到本機。|写真をこの端末に保存できませんでした。|이 기기에 사진을 저장할 수 없습니다.
+无法创建本地照片。|Could not create the photo file.|無法建立本機照片檔案。|写真ファイルを作成できませんでした。|사진 파일을 만들 수 없습니다.
+无法找到需要保存的一张照片。|A photo to be saved could not be found.|找不到要儲存的一張照片。|保存する写真が見つかりませんでした。|저장할 사진을 찾을 수 없습니다.
+无法撤销。系统不会自动保留一份可恢复的副本，请先导出你需要的记录。|This cannot be undone. No recovery copy is kept automatically. Export anything you want to keep first.|此操作無法復原。系統不會自動保留可復原的副本，請先匯出要保留的記錄。|この操作は元に戻せません。復元用のコピーは自動で保存されません。残しておきたい記録は先に書き出してください。|이 작업은 되돌릴 수 없습니다. 복구용 사본은 자동으로 저장되지 않습니다. 필요한 기록은 먼저 내보내 주세요.
+无法生成汇率查询。|Could not prepare the exchange-rate request.|無法建立匯率查詢。|為替レートの照会を作成できませんでした。|환율 조회 요청을 만들 수 없습니다.
+无法读取 PNG 图片。|Could not read the PNG image.|無法讀取 PNG 圖片。|PNG 画像を読み込めませんでした。|PNG 이미지를 읽을 수 없습니다.
+无法读取备份。请选择本 App 导出的完整 JSON 文件。|Could not read this backup. Choose a complete JSON file exported from Partner.|無法讀取備份。請選擇由本 App 匯出的完整 JSON 檔案。|バックアップを読み込めませんでした。このアプリから書き出した完全な JSON ファイルを選んでください。|백업을 읽을 수 없습니다. 이 앱에서 내보낸 전체 JSON 파일을 선택해 주세요.
+日历权限未开启。你仍然可以只保存手帐计划。|Calendar access is off. You can still save the plan in your journal.|尚未開放行事曆權限，仍可將計畫儲存在手帳。|カレンダーへのアクセスが許可されていません。予定は手帳にのみ保存できます。|캘린더 접근 권한이 꺼져 있습니다. 계획은 일기에만 저장할 수 있습니다.
+旧版约会|Legacy date entry|舊版約會|旧形式のデート|이전 버전 데이트
+暂时无法搜索|Search unavailable|暫時無法搜尋|現在検索できません|지금은 검색할 수 없음
+查看关联约会|View linked date|查看關聯約會|関連するデートを表示|연결된 데이트 보기
+没有找到可写入的日历。|No writable calendars were found.|找不到可寫入的行事曆。|書き込み可能なカレンダーが見つかりませんでした。|쓸 수 있는 캘린더가 없습니다.
+缺少日历同步权限。|Calendar sync needs permission.|缺少行事曆同步權限。|カレンダー同期の権限がありません。|캘린더 동기화 권한이 없습니다.
+解除后，日历里的原事件会保留。|Unlinking keeps the original event in Calendar.|解除關聯後，原活動仍會保留在行事曆中。|連携を解除しても、元の予定はカレンダーに残ります。|연결을 해제해도 원래 캘린더 일정은 유지됩니다.
+仅显示重复到访|Repeat visits only|只顯示重複造訪|再訪した場所のみ表示|재방문만 표시
+保存到列表|Save to list|儲存至列表|リストに保存|목록에 저장
+保留地点|Keep this place|保留地點|残す場所|유지할 장소
+全部|All|全部|すべて|전체
+到访|Visits|造訪|訪問|방문
+地点已移除|Place removed|地點已移除|場所が削除されました|장소가 삭제됨
+安排|Plan|安排|予定|일정
+安排时间|Schedule|安排時間|日時を設定|시간 정하기
+将复制|What will be copied|將複製|コピーする内容|복사할 내용
+已保存|Saved|已儲存|保存済み|저장됨
+待发生|Upcoming|即將發生|今後の予定|예정
+提醒事项|Reminders|提醒事項|リマインダー|미리 알림
+搜索地点|Search places|搜尋地點|場所を検索|장소 검색
+新增共同愿望|Add shared goal|新增共同願望|ふたりの目標を追加|공동 목표 추가
+添加计划|Add plan|新增計畫|予定を追加|계획 추가
+状态|Status|狀態|ステータス|상태
+留下约会照片|Save a photo of your date|留下約會照片|デートの写真を残す|데이트 사진 남기기
+目标|Goals|目標|目標|목표
+类别|Category|類別|カテゴリ|카테고리
+类型|Type|類型|種類|유형
+约会总览|Dates overview|約會總覽|デートの概要|데이트 개요
+约会或旅行标题|Date or trip title|約會或旅行標題|デートまたは旅行のタイトル|데이트 또는 여행 제목
+约会类型|Date type|約會類型|デートの種類|데이트 유형
+约会统计|Date statistics|約會統計|デートの統計|데이트 통계
+约会视图|Date view|約會檢視|デートの表示|데이트 보기
+编辑地点|Edit place|編輯地點|場所を編集|장소 편집
+编辑计划|Edit plan|編輯計畫|予定を編集|계획 편집
+解除同步|Unlink sync|解除同步|連携を解除|동기화 연결 해제
+运动|Exercise|運動|運動|운동
+进度|Progress|進度|進捗|진행률
+选一条约会来关联|Choose a date to link|選擇要關聯的約會|関連付けるデートを選択|연결할 데이트 선택
+低|Low|低|低|낮음
+普通|Normal|普通|普通|보통
+其他|Other|其他|その他|기타
+居家 *|At home *|居家 *|おうち *|집에서 *
+截止日|Due date|截止日|期限|마감일
+景点|Attraction|景點|観光地|명소
+最近一次|Most recent|最近一次|最近|가장 최근
+地图标记|Map pin|地圖標記|地図のピン|지도 핀
+已选择地图标记|Map pin selected|已選擇地圖標記|地図のピンを選択済み|지도 핀 선택됨
+点地图标记，查看关联约会。|Tap a map pin to see linked dates.|點選地圖標記即可查看關聯約會。|地図のピンをタップすると関連するデートを表示できます。|지도 핀을 탭하면 연결된 데이트를 볼 수 있습니다.
+金额不输入千位分隔符。不同货币不会合并计算。|Omit thousands separators. Different currencies are totaled separately.|金額不加千位分隔符。不同幣別不合併計算。|金額には桁区切りを入力しないでください。異なる通貨は個別に集計します。|금액에 천 단위 구분 기호를 넣지 마세요. 다른 통화는 따로 합산합니다.
+选一张头像|Choose a profile photo|選一張頭像|プロフィール写真を選ぶ|프로필 사진 선택
+支持|Support|支援|サポート|지원
+退出登录|Sign out|登出|ログアウト|로그아웃
+本机已退出，未能确认线上会话撤销。|Signed out on this device. The server session could not be confirmed revoked.|已在本機登出，未能確認線上工作階段已撤銷。|この端末からログアウトしました。サーバーのセッションが終了したか確認できませんでした。|이 기기에서 로그아웃했습니다. 서버 세션이 해제되었는지는 확인하지 못했습니다.
+本机私人手帐不受影响。|Your private journal on this device is unchanged.|本機私人手帳不受影響。|この端末の個人用手帳に影響はありません。|이 기기의 비공개 일기는 그대로 유지됩니다.
+绑定期间不能批量清除或从文件覆盖手帐。|Unpair before bulk deletion or replacing the journal from a file.|綁定期間無法批次刪除或從檔案覆蓋手帳。|ペア設定中は手帳の一括削除やファイルからの上書きはできません。|연결 중에는 일기를 일괄 삭제하거나 파일로 덮어쓸 수 없습니다.
+绑定并启用同步后，双方可查看和编辑加密同步的手帐。礼物开支和时光胶囊不会共享。本地导出的备份未加密，请妥善保管。|After pairing and enabling sync, both partners can view and edit the encrypted synced journal. Gift expenses and time capsules stay private. Exported backups are not encrypted; keep them safe.|綁定並啟用同步後，雙方都能查看與編輯加密同步的手帳。禮物支出與時光膠囊不會共享。本機匯出的備份未加密，請妥善保管。|ペア設定後に同期を有効にすると、暗号化して同期した手帳をふたりで閲覧・編集できます。ギフトの支出とタイムカプセルは共有されません。書き出したバックアップは暗号化されないため、大切に保管してください。|연결하고 동기화를 켜면 두 사람 모두 암호화되어 동기화된 일기를 보고 편집할 수 있습니다. 선물 지출과 타임캡슐은 공유되지 않습니다. 내보낸 백업은 암호화되지 않으니 안전하게 보관해 주세요.
+只删除手帐计划，保留日历事件|Delete only the journal plan; keep the calendar event|只刪除手帳計畫，保留行事曆活動|手帳の予定のみ削除し、カレンダーの予定は残す|일기의 계획만 삭제하고 캘린더 일정은 유지
+发送中…|Sending…|傳送中…|送信中…|전송 중…
+未确认发送|Delivery unconfirmed|尚未確認傳送|送信を確認できません|전송 확인 안 됨
+放弃|Discard|放棄|破棄|포기
+已停止重试。若对方已经收到，不会撤回该消息。|Retry stopped. A message already received will not be recalled.|已停止重試。若對方已收到，不會收回該訊息。|再試行を停止しました。相手に届いているメッセージは取り消されません。|재시도를 중지했습니다. 상대방이 이미 받은 메시지는 회수되지 않습니다.
+还没收到发送确认，可以重试。|No send confirmation yet. You can retry.|尚未收到傳送確認，可再試一次。|送信を確認できませんでした。再試行できます。|전송 확인을 받지 못했습니다. 다시 시도할 수 있습니다.
+连接不稳定，稍后重试。|Connection unstable. Try again shortly.|連線不穩定，請稍後重試。|接続が不安定です。しばらくしてから再試行してください。|연결이 불안정합니다. 잠시 후 다시 시도해 주세요.
+请输入消息。|Enter a message.|請輸入訊息。|メッセージを入力してください。|메시지를 입력해 주세요.
+消息太长，请分成几条发送。|This message is too long. Send it in smaller parts.|訊息太長，請分成數則傳送。|メッセージが長すぎます。分けて送信してください。|메시지가 너무 깁니다. 여러 번에 나누어 보내 주세요.
+发送太快，请稍后再试。|You're sending too quickly. Try again shortly.|傳送太頻繁，請稍後重試。|送信が多すぎます。少し待ってから再試行してください。|너무 빠르게 보내고 있습니다. 잠시 후 다시 시도해 주세요.
+无法安全读取聊天数据。|Could not read the chat safely.|無法安全讀取聊天資料。|チャットを安全に読み込めませんでした。|채팅 데이터를 안전하게 읽을 수 없습니다.
+暂时无法发送或接收消息。|Can't send or receive messages right now.|暫時無法傳送或接收訊息。|現在メッセージを送受信できません。|지금은 메시지를 보내거나 받을 수 없습니다.
+登录或绑定已失效，请重新打开。|Your session or pairing expired. Reopen chat.|登入或綁定已失效，請重新開啟聊天。|ログインまたはペア設定が無効です。チャットを開き直してください。|로그인 또는 연결이 만료되었습니다. 채팅을 다시 열어 주세요.
+聊天暂未开放。|Chat is not available yet.|聊天功能尚未開放。|チャットはまだ利用できません。|채팅을 아직 사용할 수 없습니다.
+聊天的绑定状态已变化，请重新打开。|Your chat pairing changed. Reopen chat.|聊天的綁定狀態已變更，請重新開啟。|チャットのペア設定が変更されました。開き直してください。|채팅 연결이 변경되었습니다. 다시 열어 주세요.
+聊天记录已达目前的保存上限。|This chat has reached its current storage limit.|聊天記錄已達目前的儲存上限。|チャット履歴が現在の保存上限に達しました。|채팅 기록이 현재 저장 한도에 도달했습니다.
+先登录并绑定另一半。|Sign in and pair with your partner first.|請先登入並綁定另一半。|まずログインしてパートナーとペア設定してください。|먼저 로그인하고 상대방과 연결해 주세요.
+暂时无法连接，稍后重试。|Unable to connect. Try again shortly.|暫時無法連線，請稍後重試。|接続できません。しばらくしてから再試行してください。|연결할 수 없습니다. 잠시 후 다시 시도해 주세요.
+查看绑定|View pairing|查看綁定|ペア設定を確認|연결 확인
+正在连接…|Connecting…|正在連線…|接続中…|연결 중…
+登录或绑定已变化，请重新确认。|Your sign-in or pairing changed. Check it before continuing.|登入或綁定狀態已變更，請重新確認。|ログインまたはペア設定が変更されました。確認してください。|로그인 또는 연결이 변경되었습니다. 다시 확인해 주세요.
+绑定另一半后才能使用。|Pair with your partner to use this feature.|綁定另一半後才能使用。|パートナーとペア設定すると利用できます。|상대방과 연결한 뒤 사용할 수 있습니다.
+这台手机需要先恢复手帐同步密钥。|Restore the journal sync key on this device first.|這台手機需要先復原手帳同步金鑰。|この端末で手帳の同期キーを先に復元してください。|먼저 이 기기에서 일기 동기화 키를 복구해 주세요.
+这项功能暂未开放。|This feature isn't available yet.|這項功能尚未開放。|この機能はまだ利用できません。|이 기능을 아직 사용할 수 없습니다.
+立即记一个点|Record a point now|立即記錄一個位置|今すぐ地点を記録|지금 위치 기록
+正在前台采样|Recording while open|正在前景採樣|アプリを開いている間に記録中|앱을 사용하는 동안 기록 중
+停止采样|Stop recording|停止採樣|記録を停止|기록 중지
+开始采样|Start recording|開始採樣|記録を開始|기록 시작
+约每 5 分钟记录一个位置。锁屏、离开本页或进入后台都会停止。采样点只保存在本机，不会备份或分享。|A point is recorded about every 5 minutes. Recording stops if you lock the screen, leave this page, or leave the app. Points are stored on this device only, with no backup or sharing.|約每 5 分鐘記錄一個位置。鎖定螢幕、離開本頁或切至背景會停止。位置僅儲存於本機，不會備份或分享。|約5分ごとに地点を記録します。画面をロックしたり、このページやアプリを離れたりすると停止します。地点はこの端末だけに保存され、バックアップや共有は行われません。|약 5분마다 위치를 기록합니다. 화면을 잠그거나 이 페이지 또는 앱을 벗어나면 중지됩니다. 위치는 이 기기에만 저장되며 백업하거나 공유하지 않습니다.
+本机采样点|Points on this device|本機採樣點|この端末の記録地点|이 기기의 위치 기록
+还没有采样点|No points yet|尚無採樣點|記録された地点はありません|아직 기록된 위치 없음
+删除全部采样点|Delete all points|刪除所有採樣點|すべての地点を削除|모든 위치 기록 삭제
+私密约会足迹|Private date footprints|私人約會足跡|非公開のデート足あと|비공개 데이트 발자취
+开始记录位置？|Start recording points?|開始記錄位置？|地点を記録しますか？|위치를 기록할까요?
+仅此次开始|Start for this date|僅此次開始|今回のデートで開始|이번 데이트만 시작
+仅在这页开启后采样，约每 5 分钟一次。原始位置仅你本机可见。|Once started, points are recorded on this screen about every 5 minutes. The raw points stay private on this device.|僅在本頁開啟後約每 5 分鐘採樣一次。原始位置僅本機可見。|開始すると、この画面で約5分ごとに地点を記録します。位置の原データはこの端末にのみ残ります。|시작하면 이 화면에서 약 5분마다 위치를 기록합니다. 원본 위치는 이 기기에서만 볼 수 있습니다.
+删除此次约会的本机采样点？|Delete this date's local points?|刪除這次約會的本機採樣點？|今回のデートで記録した地点を削除しますか？|이번 데이트의 기기 내 위치 기록을 삭제할까요?
+确认后只会保存所选地点，替换此次约会的主地点。已绑定时，这个地点会按手帐规则同步给对方。|Only the selected place is saved and replaces this date's main location. If paired, that place syncs under your journal settings.|只會儲存所選地點，並替換這次約會的主要地點。已綁定時，此地點會按手帳同步規則分享給另一半。|選択した場所だけを保存し、このデートのメインの場所を置き換えます。ペア設定済みの場合、手帳の設定に従ってその場所を同期します。|선택한 장소만 저장하고 이번 데이트의 주요 장소를 바꿉니다. 연결되어 있다면 일기 설정에 따라 그 장소가 동기화됩니다.
+确认设为约会地点|Set as date location|設為約會地點|デートの場所に設定|데이트 장소로 설정
+使用这个位置|Use this location|使用此位置|この位置を使用|이 위치 사용
+保存此地点到约会手帐？|Save this place to the date journal?|將此地點儲存至約會手帳？|この場所をデートの手帳に保存しますか？|이 장소를 데이트 일기에 저장할까요?
+保存地点|Save place|儲存地點|場所を保存|장소 저장
+{0}, {1} · 约 {2} 米|{0}, {1} · about {2} m|{0}, {1} · 約 {2} 公尺|{0}, {1} · 約 {2} m|{0}, {1} · 약 {2}m
+定位权限已关闭。|Location permission is off.|定位權限已關閉。|位置情報の権限がオフになっています。|위치 권한이 꺼져 있습니다.
+定位精度已变化，采样已停止。|Location accuracy changed. Recording stopped.|定位精確度已變更，已停止採樣。|位置情報の精度が変わったため、記録を停止しました。|위치 정확도가 변경되어 기록을 중지했습니다.
+已保存所选地点。其余采样点仍只在本机。|Selected place saved. All other points stay on this device.|已儲存所選地點。其他採樣點仍僅儲存於本機。|選択した場所を保存しました。他の地点はこの端末にのみ残ります。|선택한 장소를 저장했습니다. 다른 위치 기록은 이 기기에만 남습니다.
+已达到这次约会的采样上限。|You've reached the point limit for this date.|已達本次約會的採樣上限。|今回のデートで記録できる地点の上限に達しました。|이번 데이트의 위치 기록 한도에 도달했습니다.
+无法保存到本机，已停止采样。|Could not save to this device. Recording stopped.|無法儲存到本機，已停止採樣。|端末に保存できなかったため、記録を停止しました。|기기에 저장할 수 없어 기록을 중지했습니다.
+无法保存地点，原记录未更改。|Could not save the place. The original record is unchanged.|無法儲存地點，原記錄未變更。|場所を保存できませんでした。元の記録は変更されていません。|장소를 저장하지 못했습니다. 기존 기록은 변경되지 않았습니다.
+无法删除本机采样，请稍后重试。|Could not delete the local points. Try again shortly.|無法刪除本機採樣點，請稍後重試。|端末の記録地点を削除できませんでした。しばらくしてから再試行してください。|기기 내 위치 기록을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.
+无法读取此约会的本机采样资料。没有覆盖原数据。|Could not read this date's local points. Nothing was overwritten.|無法讀取這次約會的本機採樣資料。原資料未覆蓋。|今回のデートで記録した地点を読み込めませんでした。元のデータは上書きしていません。|이번 데이트의 기기 내 위치 기록을 읽을 수 없습니다. 기존 데이터는 덮어쓰지 않았습니다.
+暂时没有有效位置，会等下一个采样时间。|No valid location yet. Recording will retry at the next interval.|暫無有效位置，將於下次採樣時重試。|有効な位置がありません。次の記録時刻に再試行します。|유효한 위치가 없습니다. 다음 기록 시간에 다시 시도합니다.
+本次没有有效位置，会等下一个采样时间。|No valid point this time. Recording will retry at the next interval.|本次沒有有效位置，將於下次採樣時重試。|今回は有効な位置を取得できませんでした。次の記録時刻に再試行します。|이번에는 유효한 위치를 얻지 못했습니다. 다음 기록 시간에 다시 시도합니다.
+未获得使用 App 时的位置权限。|Location permission while using the app was not granted.|未授予使用 App 時的位置權限。|アプリ使用中の位置情報へのアクセスが許可されていません。|앱 사용 중 위치 권한이 허용되지 않았습니다.
+对方的位置|Partner's location|另一半的位置|パートナーの位置|상대방 위치
+对方的大致位置|Partner's approximate location|另一半的大致位置|パートナーのおおよその位置|상대방의 대략적인 위치
+对方暂无可用的实时位置|No live location from your partner|另一半暫無即時位置|パートナーの現在地はありません|상대방의 실시간 위치 없음
+本次位置仅供碰面参考。|Use this location as a guide for meeting up.|此次位置僅供碰面參考。|この位置は待ち合わせの目安です。|이 위치는 만남을 위한 참고용입니다.
+打开地图导航|Get directions in Maps|開啟地圖導航|マップで経路を表示|지도에서 길찾기
+正在等待有效定位…|Waiting for a location…|正在等待有效定位…|位置情報を取得中…|위치 확인 중…
+你的实时位置正在共享|Your live location is being shared|正在分享你的即時位置|現在地を共有中|내 실시간 위치 공유 중
+剩余约 {0} 分钟|About {0} minutes left|剩餘約 {0} 分鐘|残り約 {0} 分|약 {0}분 남음
+停止共享|Stop sharing|停止分享|共有を停止|공유 중지
+共享我的位置 · 30 分钟|Share my location · 30 min|分享我的位置 · 30 分鐘|現在地を共有 · 30分|내 위치 공유 · 30분
+我的位置|My location|我的位置|自分の位置|내 위치
+仅绑定的另一半可见。退出本页、锁屏或到期停止发送，不保存轨迹。|Only your paired partner can see this. Sharing stops when you leave this screen, lock your device, or time runs out. No route is stored.|僅綁定的另一半可見。離開本頁、鎖定螢幕或到期即停止分享，不儲存軌跡。|ペア設定したパートナーだけが閲覧できます。この画面を離れる、画面をロックする、または期限を迎えると共有が停止し、移動経路は保存されません。|연결된 상대방만 볼 수 있습니다. 이 화면을 벗어나거나 화면을 잠그거나 시간이 끝나면 공유가 중지됩니다. 이동 경로는 저장하지 않습니다.
+共享我的实时位置？|Share my live location?|分享我的即時位置？|現在地を共有しますか？|내 실시간 위치를 공유할까요?
+开始共享|Start sharing|開始分享|共有を開始|공유 시작
+只会分享你的位置，不会开启对方的定位。离开本页会停止。|Only your location is shared. Your partner's location is not turned on. Leaving this page stops sharing.|只會分享你的位置，不會開啟另一半的定位。離開本頁即停止分享。|共有するのはあなたの位置だけです。パートナーの位置共有は開始されません。この画面を離れると共有を停止します。|내 위치만 공유되며 상대방의 위치 확인은 시작되지 않습니다. 이 화면을 벗어나면 공유가 중지됩니다.
+离开前台后已停止共享。|Sharing stopped when you left the app.|離開前景後已停止分享。|アプリを離れたため共有を停止しました。|앱을 벗어나 공유가 중지되었습니다.
+共享已到期。|Location sharing expired.|位置分享到期。|位置共有の期限が切れました。|위치 공유 시간이 끝났습니다.
+没有获得定位权限，已停止共享。|Location access was not granted. Sharing stopped.|未授予定位權限，已停止分享。|位置情報の権限がないため共有を停止しました。|위치 권한이 없어 공유를 중지했습니다.
+定位权限或精度已变化，已停止共享。|Location permission or accuracy changed. Sharing stopped.|定位權限或精確度已變更，已停止分享。|位置情報の権限または精度が変わったため共有を停止しました。|위치 권한 또는 정확도가 변경되어 공유를 중지했습니다.
+定位暂不可用，已停止共享。|Location unavailable. Sharing stopped.|暫無法定位，已停止分享。|位置情報を取得できないため共有を停止しました。|위치를 확인할 수 없어 공유를 중지했습니다.
+连接不稳定，正在重试位置共享。|Connection unstable. Retrying location sharing.|連線不穩定，正在重試分享位置。|接続が不安定です。位置共有を再試行しています。|연결이 불안정합니다. 위치 공유를 다시 시도하는 중입니다.
+备份格式无效。|Invalid backup format.|備份格式無效。|バックアップの形式が無効です。|백업 형식이 올바르지 않습니다.
+备份记录格式不一致。|Inconsistent backup records.|備份記錄格式不一致。|バックアップ内の記録の形式が一致しません。|백업 기록의 형식이 일치하지 않습니다.
+备份金额或汇率无效。|Invalid amount or exchange rate in the backup.|備份中的金額或匯率無效。|バックアップの金額または為替レートが無効です。|백업 내 금액 또는 환율이 올바르지 않습니다.
+无法安全读取应用锁设置。|Could not read the app lock setting securely.|無法安全讀取 App 鎖定設定。|アプリロック設定を安全に読み込めませんでした。|앱 잠금 설정을 안전하게 읽을 수 없습니다.
+封存状态、约会时间或开支状态无效。|Invalid archive status, date time, or spending status.|封存狀態、約會時間或支出狀態無效。|アーカイブの状態、デートの時刻、または支出の状態が無効です。|보관 상태, 데이트 시간 또는 지출 상태가 올바르지 않습니다.
+手帐已封存，或这条约会已不存在。|The journal is archived or this date no longer exists.|手帳已封存，或這筆約會已不存在。|手帳はアーカイブ済みか、このデートは削除されています。|일기가 보관되었거나 이 데이트가 더 이상 없습니다.
+手帐已经封存，或封存日期无效。|The journal is already archived, or the archive date is invalid.|手帳已封存，或封存日期無效。|手帳はすでにアーカイブされているか、アーカイブの日付が無効です。|일기가 이미 보관되었거나 보관 날짜가 올바르지 않습니다.
+未选地点|No place selected|尚未選擇地點|場所未選択|선택된 장소 없음
+注册|Register|註冊|登録|가입
+绑定后，直接在原来的页面查看和编辑手帐。|Once paired, view and edit the journal in its usual pages.|綁定後，直接在原有頁面查看及編輯手帳。|ペア設定後は、いつもの画面で手帳を閲覧・編集できます。|연결한 뒤 기존 화면에서 일기를 보고 편집할 수 있습니다.
+登录账号后才能绑定另一半。|Sign in before pairing with your partner.|登入帳號後才能綁定另一半。|ペア設定するにはログインしてください。|로그인한 뒤 상대방과 연결할 수 있습니다.
+同步状态|Sync status|同步狀態|同期状況|동기화 상태
+启用自动同步|Enable automatic sync|啟用自動同步|自動同期を有効にする|자동 동기화 켜기
+从头接收云端记录|Re-download cloud records|重新接收雲端記錄|クラウドの記録を再取得|클라우드 기록 다시 받기
+从头接收云端记录？|Re-download cloud records?|重新接收雲端記錄？|クラウドの記録を再取得しますか？|클라우드 기록을 다시 받을까요?
+仅在这台 iPhone 重新下载和验证云端手帐。不解绑、不清空原手帐，也不要求另一半重传。本机有未同步的修改时会停止，不会覆盖。接收期间请保持 App 打开。|Only this iPhone will re-download and verify the cloud journal. Nothing is unpaired or erased and your partner won't need to upload again. This stops rather than overwrites unsynced edits. Keep the app open during the download.|只在這台 iPhone 重新下載及驗證雲端手帳。不解除綁定、不清除原手帳，也不需另一半重新上傳。若本機有未同步的修改，會停止而不覆蓋。接收期間請保持 App 開啟。|このiPhoneでのみクラウドの手帳を再取得して確認します。ペア設定や元の手帳はそのままで、相手による再送は不要です。未同期の変更があれば上書きせずに停止します。受信中はアプリを開いたままにしてください。|이 iPhone에서만 클라우드 일기를 다시 내려받아 확인합니다. 연결을 해제하거나 기존 일기를 지우지 않으며 상대방이 다시 올릴 필요도 없습니다. 동기화되지 않은 수정이 있으면 덮어쓰지 않고 중단합니다. 받는 동안 앱을 열어 두세요.
+复制|Copy|複製|コピー|복사
+隐藏|Hide|隱藏|非表示|숨기기
+确认|Confirm|確認|確認|확인
+你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。|Neither partner will be able to access the synced online journal. This can't be undone. The private journal and your partner's account aren't deleted.|你與另一半將無法再存取已同步的線上手帳，且無法復原。私人手帳及另一半的帳號不會刪除。|ふたりとも同期済みのオンライン手帳を利用できなくなります。この操作は元に戻せません。個人用の手帳や相手のアカウントは削除されません。|두 사람 모두 동기화된 온라인 일기에 접근할 수 없게 됩니다. 되돌릴 수 없습니다. 비공개 일기와 상대방의 계정은 삭제되지 않습니다.
+生成绑定码并同意同步？|Create a pairing code and agree to sync?|產生綁定碼並同意同步？|ペアコードを作成して同期に同意しますか？|연결 코드를 만들고 동기화에 동의할까요?
+绑定并同意同步？|Pair and agree to sync?|綁定並同意同步？|ペア設定して同期に同意しますか？|연결하고 동기화에 동의할까요?
+同意并生成绑定码|Agree and create pairing code|同意並產生綁定碼|同意してペアコードを作成|동의하고 연결 코드 만들기
+同意并绑定|Agree and pair|同意並綁定|同意してペア設定|동의하고 연결
+双方同意绑定后，现有手帐和之后的修改自动同步。对方可以查看和编辑。账号姓名、账号头像和本机礼物开销（含照片）不会共享。|After both agree to pair, existing records and future edits sync automatically. Your partner can view and edit them. Account names, account photos, and local gift spending (including photos) are not shared.|雙方同意綁定後，已有手帳與後續修改會自動同步。另一半可以查看及編輯。帳號名稱、帳號頭像和本機禮物支出（含照片）不會共享。|ふたりがペア設定に同意すると、既存の手帳と今後の編集内容が自動で同期され、相手も閲覧・編集できます。アカウント名、プロフィール写真、端末に保存されたギフト支出（写真を含む）は共有されません。|두 사람이 연결에 동의하면 기존 일기와 이후 수정이 자동으로 동기화됩니다. 상대방도 보고 편집할 수 있습니다. 계정 이름, 프로필 사진, 이 기기의 선물 지출(사진 포함)은 공유되지 않습니다.
+为已有绑定启用自动同步？|Enable automatic sync for this pair?|為現有綁定啟用自動同步？|このペア設定で自動同期を有効にしますか？|이 연결에 자동 동기화를 켤까요?
+同意并自动同步|Agree and sync automatically|同意並自動同步|同意して自動同期|동의하고 자동 동기화
+双方确认后，原手帐中的约会、日记、计划、地点、开支、照片和资料会加密合并。另一半能查看和编辑。本机礼物开销及照片、时光胶囊、系统日历和设备设置不会共享；原手帐保留。|After both confirm, dates, journal entries, plans, places, spending, photos, and relationship details are encrypted and merged for both partners to view and edit. Local gift expenses and photos, time capsules, system calendars, and device settings are not shared. The original journal stays on this device.|雙方確認後，舊手帳中的約會、日記、計畫、地點、開支、照片及資料會加密合併，另一半可以查看及編輯。本機禮物支出及照片、時光膠囊、系統行事曆與裝置設定不會共享；原手帳會保留。|ふたりが確認すると、元のデート、日記、予定、場所、支出、写真、関係の情報が暗号化されて統合され、ふたりで閲覧・編集できます。端末内のギフト支出と写真、タイムカプセル、システムカレンダー、端末設定は共有されません。元の手帳は残ります。|두 사람이 확인하면 기존 데이트, 일기, 계획, 장소, 지출, 사진 및 관계 정보가 암호화되어 병합되며 두 사람 모두 보고 편집할 수 있습니다. 기기 내 선물 지출과 사진, 타임캡슐, 시스템 캘린더, 기기 설정은 공유되지 않습니다. 기존 일기는 유지됩니다.
+开始接收|Start download|開始接收|受信を開始|받기 시작
+屏蔽或举报对方|Block or report partner|封鎖或檢舉另一半|パートナーをブロックまたは報告|상대방 차단 또는 신고
+仅屏蔽|Block only|僅封鎖|ブロックのみ|차단만
+举报骚扰并屏蔽|Report harassment and block|檢舉騷擾並封鎖|嫌がらせを報告してブロック|괴롭힘 신고 및 차단
+举报不当内容并屏蔽|Report inappropriate content and block|檢舉不當內容並封鎖|不適切なコンテンツを報告してブロック|부적절한 콘텐츠 신고 및 차단
+举报垃圾信息并屏蔽|Report spam and block|檢舉垃圾訊息並封鎖|スパムを報告してブロック|스팸 신고 및 차단
+屏蔽后将停止两人的手帐同步。举报只发送类别和相关账号标识，不发送记录正文。|Blocking stops journal sync. A report sends only the category and relevant account identifiers, not the contents of your records.|封鎖後會停止手帳同步。檢舉只會傳送類別及相關帳號識別資訊，不會傳送記錄內容。|ブロックすると手帳の同期は停止します。報告ではカテゴリと関連するアカウント識別子のみを送信し、記録の内容は送りません。|차단하면 일기 동기화가 중지됩니다. 신고할 때는 유형과 관련 계정 식별자만 전송하고 기록 내용은 보내지 않습니다.
+生成绑定码|Create pairing code|產生綁定碼|ペアコードを作成|연결 코드 만들기
+重新生成绑定码|Regenerate pairing code|重新產生綁定碼|ペアコードを作成し直す|연결 코드 다시 만들기
+绑定码已生成，30 分钟内有效。重新生成会使旧码失效。|Your pairing code is ready for 30 minutes. Generating a new one invalidates the old one.|綁定碼已產生，30 分鐘內有效。再次產生會使舊碼失效。|ペアコードは発行から30分間有効です。作り直すと前のコードは無効になります。|연결 코드는 30분 동안 유효합니다. 새로 만들면 기존 코드는 만료됩니다.
+复制绑定码|Copy pairing code|複製綁定碼|ペアコードをコピー|연결 코드 복사
+绑定码已复制，请只发给另一半。|Pairing code copied. Share it only with your partner.|已複製綁定碼，請只傳給另一半。|ペアコードをコピーしました。相手にだけ送ってください。|연결 코드를 복사했습니다. 상대방에게만 보내 주세요.
+发送绑定码|Share pairing code|傳送綁定碼|ペアコードを共有|연결 코드 공유
+输入对方发来的完整绑定码|Enter the full pairing code from your partner|輸入另一半傳來的完整綁定碼|相手から受け取ったペアコードをすべて入力|상대방에게 받은 전체 연결 코드 입력
+确认绑定|Confirm pairing|確認綁定|ペア設定を確認|연결 확인
+刷新绑定状态|Refresh pairing status|重新整理綁定狀態|ペア設定の状態を更新|연결 상태 새로고침
+撤销未使用的绑定码|Revoke unused pairing code|撤銷未使用的綁定碼|未使用のペアコードを無効にする|사용하지 않은 연결 코드 취소
+恢复手帐同步密钥|Restore journal sync key|復原手帳同步金鑰|手帳の同期キーを復元|일기 동기화 키 복구
+粘贴你备份的手帐同步密钥|Paste your backed-up journal sync key|貼上已備份的手帳同步金鑰|バックアップした手帳の同期キーを貼り付け|백업한 일기 동기화 키를 붙여넣기
+恢复并刷新|Restore and refresh|復原並重新整理|復元して更新|복구 후 새로고침
+请等两边确认同步后再恢复密钥。|Wait for both partners to confirm sync before restoring the key.|請等雙方確認同步後再復原金鑰。|ふたりが同期に同意してからキーを復元してください。|두 사람이 동기화를 확인한 뒤 키를 복구해 주세요.
+云端暂没有记录能验证新密钥，本机原密钥已保留。|No cloud record can verify the new key yet. The existing key remains on this device.|雲端還沒有可驗證新金鑰的記錄，原有金鑰已保留。|新しいキーを確認できるクラウドの記録がまだありません。既存のキーは端末に残っています。|새 키를 검증할 클라우드 기록이 아직 없습니다. 기기의 기존 키는 유지했습니다.
+备份手帐同步密钥|Back up journal sync key|備份手帳同步金鑰|手帳の同期キーをバックアップ|일기 동기화 키 백업
+手帐同步密钥 · 请单独备份|Journal sync key · keep a separate backup|手帳同步金鑰 · 請另行備份|手帳の同期キー · 別にバックアップしてください|일기 동기화 키 · 별도로 백업해 주세요
+解除绑定|Unpair|解除綁定|ペア設定を解除|연결 해제
+解除绑定后，双方都不能再在线查看旧空间。|After unpairing, neither partner can access the old cloud journal.|解除綁定後，雙方都無法再在線上查看舊手帳。|ペア設定を解除すると、どちらも以前のクラウド手帳を利用できなくなります。|연결을 해제하면 두 사람 모두 이전 클라우드 일기에 접근할 수 없습니다.
+永久删除账号和相关线上数据？|Permanently delete the account and its online data?|永久刪除帳號及相關線上資料？|アカウントと関連するオンラインデータを完全に削除しますか？|계정 및 관련 온라인 데이터를 영구 삭제할까요?
+已退出登录。|Signed out.|已登出。|ログアウトしました。|로그아웃했습니다.
+等待和另一半绑定。|Waiting to pair with your partner.|等待與另一半綁定。|パートナーとのペア設定を待っています。|상대방과의 연결을 기다리고 있습니다.
+已绑定，但这台设备还缺手帐同步密钥。|Paired, but the journal sync key is missing on this device.|已綁定，但此裝置缺少手帳同步金鑰。|ペア設定済みですが、この端末に手帳の同期キーがありません。|연결되었지만 이 기기에 일기 동기화 키가 없습니다.
+已绑定。返回首页即可查看手帐同步状态。|Paired. Return to Home to check sync status.|已綁定。返回首頁即可查看手帳同步狀態。|ペア設定が完了しました。ホームで同期状況を確認できます。|연결되었습니다. 홈에서 일기 동기화 상태를 확인할 수 있습니다.
+绑定码已生成，请复制或发送给另一半。|Pairing code ready. Copy it or share it with your partner.|綁定碼已產生，請複製或傳送給另一半。|ペアコードを作成しました。コピーするか相手に送ってください。|연결 코드를 만들었습니다. 복사하거나 상대방에게 보내 주세요.
+绑定码与本机已保存的手帐同步密钥不一致。|The pairing code doesn't match the journal sync key stored on this device.|綁定碼與本機已儲存的手帳同步金鑰不符。|ペアコードがこの端末の手帳同期キーと一致しません。|연결 코드가 이 기기에 저장된 일기 동기화 키와 일치하지 않습니다.
+无法读取本机保存的密钥。|Could not read the key saved on this device.|無法讀取本機儲存的金鑰。|この端末に保存したキーを読み込めませんでした。|이 기기에 저장된 키를 읽을 수 없습니다.
+无法安全保存到本机。|Could not save securely to this device.|無法安全儲存到本機。|この端末に安全に保存できませんでした。|이 기기에 안전하게 저장할 수 없습니다.
+无法从本机删除登录态。|Could not remove this device's sign-in session.|無法刪除本機登入工作階段。|この端末のログインセッションを削除できませんでした。|이 기기의 로그인 세션을 삭제할 수 없습니다.
+无法确认本机密钥已清除。|Could not confirm that local keys were removed.|無法確認本機金鑰已清除。|端末内のキーが削除されたか確認できませんでした。|기기 내 키가 삭제되었는지 확인할 수 없습니다.
+本机未保存备用恢复密钥。|No recovery key is saved on this device.|本機未儲存備用復原金鑰。|この端末に復旧キーが保存されていません。|이 기기에 복구 키가 저장되어 있지 않습니다.
+本机没有此密钥。|This key isn't on this device.|本機沒有此金鑰。|この端末にキーがありません。|이 기기에 이 키가 없습니다.
+账号和相关线上数据已删除，私人手帐不受影响。|The account and its online data were deleted. Your private journal is unchanged.|帳號及相關線上資料已刪除。私人手帳不受影響。|アカウントと関連するオンラインデータを削除しました。個人用手帳は変更されていません。|계정과 관련 온라인 데이터를 삭제했습니다. 비공개 일기는 그대로 유지됩니다.
+线上账号已删除；本机登录信息未确认清除。|The online account was deleted. Removal of local sign-in information could not be confirmed.|線上帳號已刪除，尚無法確認本機登入資料已清除。|オンラインのアカウントは削除されました。端末のログイン情報が消去されたかは確認できませんでした。|온라인 계정은 삭제되었습니다. 기기 내 로그인 정보가 지워졌는지는 확인하지 못했습니다.
+操作未完成。请检查连接或核对本机密钥；已存的待发送项可以重试。|That didn't finish. Check the connection or the device key. Saved pending changes can be retried.|操作未完成。請檢查連線或確認本機金鑰，已儲存的待傳送項目可重試。|操作が完了しませんでした。接続または端末のキーを確認してください。保存済みの送信待ち項目は再試行できます。|작업을 완료하지 못했습니다. 연결이나 기기 키를 확인해 주세요. 저장된 전송 대기 항목은 다시 시도할 수 있습니다.
+请先和另一半绑定。|Pair with your partner first.|請先與另一半綁定。|まずパートナーとペア設定してください。|먼저 상대방과 연결해 주세요.
+先恢复这台设备上的手帐同步密钥。|Restore the journal sync key on this device first.|請先復原此裝置上的手帳同步金鑰。|この端末の手帳同期キーを先に復元してください。|이 기기의 일기 동기화 키를 먼저 복구해 주세요.
+确认后才会加密共享这台设备的旧记录和照片。|Existing records and photos on this device will be encrypted and shared only after you confirm.|確認後，才會加密並共享此裝置上的原有記錄及照片。|確認後に限り、この端末にある既存の記録や写真を暗号化して共有します。|확인한 후에만 이 기기의 기존 기록과 사진을 암호화하여 공유합니다.
+你已确认，等另一半确认后才会上传。|You confirmed. Uploading waits for your partner to confirm too.|你已確認，待另一半也確認後才會上傳。|あなたは確認済みです。相手も確認するまでアップロードされません。|확인했습니다. 상대방도 확인한 뒤에 업로드합니다.
+已启用自动同步，正在检查绑定状态。|Automatic sync is on. Checking pairing status.|已啟用自動同步，正在檢查綁定狀態。|自動同期を有効にしました。ペア設定を確認しています。|자동 동기화를 켰습니다. 연결 상태를 확인하는 중입니다.
+正在准备从头接收云端记录…|Preparing to re-download cloud records…|正在準備重新接收雲端記錄…|クラウドの記録を再取得する準備中…|클라우드 기록을 다시 받을 준비 중…
+正在从头下载并核对云端记录…|Re-downloading and verifying cloud records…|正在重新下載及核對雲端記錄…|クラウドの記録を再取得して確認中…|클라우드 기록을 다시 내려받아 확인 중…
+正在验证并恢复本机的共享记录…|Verifying and restoring shared records on this device…|正在驗證並復原本機的共享記錄…|この端末に共有記録を確認して復元中…|이 기기의 공유 기록을 확인하고 복구하는 중…
+正在下载并验证共同手帐…|Downloading and verifying the shared journal…|正在下載及驗證共同手帳…|共有手帳をダウンロードして確認中…|공유 일기를 내려받아 확인 중…
+正在上传这台设备的历史记录和照片…|Uploading existing records and photos from this device…|正在上傳此裝置的歷史記錄與照片…|この端末の既存の記録や写真をアップロード中…|이 기기의 기존 기록과 사진을 업로드하는 중…
+正在同步本机修改…|Syncing edits from this device…|正在同步本機修改…|この端末で行った変更を同期中…|이 기기에서 수정한 내용을 동기화하는 중…
+本机已同步。|This device is synced.|本機已同步。|この端末は同期済みです。|이 기기의 동기화가 완료되었습니다.
+共同手帐已同步。|Shared journal synced.|共同手帳已同步。|共有手帳を同期しました。|공유 일기를 동기화했습니다.
+共同手帐已同步，原手帐未被覆盖。|Shared journal synced. The original journal wasn't overwritten.|共同手帳已同步，原手帳並未覆蓋。|共有手帳を同期しました。元の手帳は上書きされていません。|공유 일기를 동기화했습니다. 기존 일기는 덮어쓰지 않았습니다.
+本机旧记录已合并，等另一半完成后自动在首页显示。|This device's existing records were merged. They'll appear on Home once your partner finishes.|本機原有記錄已合併，待另一半完成後會自動顯示在首頁。|この端末の既存の記録を統合しました。相手の処理が終わるとホームに表示されます。|이 기기의 기존 기록을 병합했습니다. 상대방이 완료하면 홈에 표시됩니다.
+双方完成首次同步后，才能从头接收。|Both partners must complete the initial sync before records can be re-downloaded.|雙方都完成首次同步後，才能重新接收記錄。|ふたりが初回の同期を終えてから記録を再取得できます。|두 사람이 처음 동기화를 완료한 뒤에 기록을 다시 받을 수 있습니다.
+已从头接收完成。可返回首页、计划或回忆查看。|Finished downloading your records again. View them in Home, Plans, or Memories.|已完成重新接收。可回到首頁、計畫或回憶查看。|記録の再取得が完了しました。ホーム、予定、思い出で確認できます。|기록을 다시 받았습니다. 홈, 계획 또는 추억에서 확인할 수 있습니다.
+首次同步后，原手帐又有修改。两边都保留，未替换本机记录。|The original journal changed after the first sync. Both versions were kept; local records weren't replaced.|首次同步後，原手帳又有修改。雙方版本都已保留，未替換本機記錄。|初回同期後に元の手帳が変更されました。両方の版を保持し、端末の記録は置き換えていません。|첫 동기화 후 기존 일기가 수정되었습니다. 두 버전을 모두 유지했으며 기기의 기록은 바꾸지 않았습니다.
+双方修改了同一条记录。两边的改动都保留，没有覆盖。|Both partners edited the same record. Neither edit was overwritten.|雙方修改了同一筆記錄。兩邊的改動都已保留，未覆蓋。|ふたりが同じ記録を編集しました。どちらの変更も上書きしていません。|두 사람이 같은 기록을 수정했습니다. 어느 쪽도 덮어쓰지 않았습니다.
+双方资料不同，保留先合并的共同资料；你的原资料仍在本机。|The relationship details differ. The first merged version is shared, and your original is still on this device.|雙方資料不同，保留先合併的共同資料；你的原資料仍在本機。|ふたりの関係情報が異なるため、先に統合した内容を共有します。元の情報はこの端末に残ります。|두 사람의 관계 정보가 달라 먼저 병합한 정보를 공유합니다. 원본은 이 기기에 남아 있습니다.
+有记录在两边同时改过。本机与云端版本都保留，其他记录仍可同步。|A record was edited on both sides. Both versions were kept, and other records can still sync.|有記錄在兩邊同時修改。本機與雲端版本均已保留，其他記錄仍可同步。|両方で編集された記録があります。端末とクラウドの両方の版を保持し、他の記録は引き続き同期できます。|양쪽에서 수정된 기록이 있습니다. 기기와 클라우드의 버전을 모두 유지했고 다른 기록은 계속 동기화할 수 있습니다.
+有记录在两边同时改过。本机版本已保留，关联记录暂未合并。|A record was edited on both sides. The local version was kept and linked records weren't merged yet.|有記錄在兩邊同時修改。本機版本已保留，關聯記錄暫未合併。|両方で編集された記録があります。端末の版を保持し、関連する記録はまだ統合していません。|양쪽에서 수정된 기록이 있습니다. 기기의 버전을 유지했고 연결된 기록은 아직 병합하지 않았습니다.
+同步未完成。原手帐和本机修改已保留，请检查网络或重试。|Sync didn't finish. The original journal and local edits were kept. Check your connection or retry.|同步未完成。原手帳與本機修改已保留，請檢查網路或重試。|同期が完了しませんでした。元の手帳と端末の変更は保持されています。接続を確認するか、再試行してください。|동기화를 완료하지 못했습니다. 기존 일기와 기기 내 수정 사항을 유지했습니다. 연결을 확인하거나 다시 시도해 주세요.
+同步请求过多，稍后自动重试。|Too many sync requests. Retrying automatically shortly.|同步請求過多，稍後將自動重試。|同期リクエストが多すぎます。しばらくして自動的に再試行します。|동기화 요청이 너무 많습니다. 잠시 후 자동으로 다시 시도합니다.
+网络暂不可用，稍后自动重试。本机改动已保留。|Network unavailable. Retrying automatically shortly. Local edits were kept.|暫無法連線，稍後將自動重試。本機改動已保留。|ネットワークを利用できません。しばらくして自動的に再試行します。端末の変更は保持されています。|네트워크를 사용할 수 없습니다. 잠시 후 자동으로 다시 시도합니다. 기기 내 수정 사항을 유지했습니다.
+连接暂不稳定，稍后自动继续接收。|Connection unstable. Downloading will resume automatically.|連線暫不穩定，稍後會自動繼續接收。|接続が不安定です。しばらくして自動的に受信を再開します。|연결이 불안정합니다. 잠시 후 자동으로 받기를 계속합니다.
+绑定或同步权限已变化，请核对后再试。|Pairing or sync authorization changed. Check it and try again.|綁定或同步權限已變更，請確認後重試。|ペア設定または同期の許可が変わりました。確認してから再試行してください。|연결 또는 동기화 권한이 변경되었습니다. 확인 후 다시 시도해 주세요.
+请确认当前绑定和同步密钥后再试。|Check your current pairing and sync key before retrying.|請確認目前的綁定與同步金鑰後，再試一次。|現在のペア設定と同期キーを確認してから再試行してください。|현재 연결과 동기화 키를 확인한 뒤 다시 시도해 주세요.
+这台 iPhone 还有未同步或未核对的更改，已停止重新接收。本机记录未被覆盖。|This iPhone has unsynced or unverified edits, so the download stopped. Local records were not overwritten.|此 iPhone 尚有未同步或未核對的修改，重新接收已停止。本機記錄未覆蓋。|このiPhoneに未同期または未確認の変更があるため、再取得を停止しました。端末の記録は上書きされていません。|이 iPhone에 동기화되지 않았거나 확인되지 않은 수정 사항이 있어 다시 받기를 중지했습니다. 기기의 기록은 덮어쓰지 않았습니다.
+重新接收未完成。本机记录未被覆盖，请核对网络和绑定状态后重试。|Re-download incomplete. Local records were kept. Check your connection and pairing before retrying.|重新接收尚未完成。本機記錄未覆蓋，請確認網路與綁定狀態後重試。|再取得が完了しませんでした。端末の記録は上書きされていません。接続とペア設定を確認してから再試行してください。|다시 받기를 완료하지 못했습니다. 기기 기록은 덮어쓰지 않았습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.
+重新接收未完成。本机记录未被覆盖，请检查网络或重试。|Re-download incomplete. Local records weren't overwritten. Check your connection or try again.|重新接收尚未完成。本機記錄未覆蓋，請檢查網路或重試。|再取得が完了しませんでした。端末の記録は上書きされていません。接続を確認するか、再試行してください。|다시 받기를 완료하지 못했습니다. 기기 기록은 덮어쓰지 않았습니다. 네트워크를 확인하거나 다시 시도해 주세요.
+共同手帐同步数据不完整或已变化。本机手帐未改动。|Shared journal sync data is incomplete or has changed. The local journal is unchanged.|共同手帳同步資料不完整或已變更。本機手帳未改動。|共有手帳の同期データが不完全か変更されています。端末の手帳は変更されていません。|공유 일기의 동기화 데이터가 불완전하거나 변경되었습니다. 기기 일기는 변경하지 않았습니다.
+共同手帐记录或照片格式不兼容，本机内容没有更改。|A shared journal entry or photo is incompatible. Nothing on this device was changed.|共同手帳的記錄或照片格式不相容。本機內容未變更。|共有手帳の記録または写真の形式に互換性がありません。端末の内容は変更されていません。|공유 일기 기록 또는 사진 형식이 호환되지 않습니다. 이 기기의 내용은 변경하지 않았습니다.
+共同手帐登录或绑定已变化。|Shared journal sign-in or pairing changed.|共同手帳登入或綁定已變更。|共有手帳のログインまたはペア設定が変更されました。|공유 일기의 로그인 또는 연결이 변경되었습니다.
+共同手帐范围无效。|Invalid shared journal scope.|共同手帳範圍無效。|共有手帳の範囲が無効です。|공유 일기의 범위가 올바르지 않습니다.
+同步确认不匹配，稍后自动重试。|Sync acknowledgement didn't match. Retrying automatically shortly.|同步確認不符，稍後將自動重試。|同期の確認が一致しませんでした。後で自動的に再試行します。|동기화 확인이 일치하지 않습니다. 잠시 후 자동으로 다시 시도합니다.
+同步请求批次无效。|Invalid batch of sync requests.|同步請求批次無效。|同期リクエストの一括処理が無効です。|동기화 요청 묶음이 올바르지 않습니다.
+无法安全处理待同步数据，原手帐未改动。|Could not safely process pending sync data. The original journal is unchanged.|無法安全處理待同步資料，原手帳未改動。|同期待ちのデータを安全に処理できませんでした。元の手帳は変更されていません。|동기화 대기 데이터를 안전하게 처리할 수 없습니다. 기존 일기는 변경하지 않았습니다.
+共同手帐照片无效，未更改本机手帐。|A shared journal photo is invalid. The local journal is unchanged.|共同手帳照片無效，本機手帳未更改。|共有手帳の写真が無効です。端末の手帳は変更されていません。|공유 일기의 사진이 올바르지 않습니다. 기기 일기는 변경하지 않았습니다.
+共同手帐账号已变化。|The shared journal account changed.|共同手帳帳號已變更。|共有手帳のアカウントが変更されました。|공유 일기 계정이 변경되었습니다.
+共同手帐账号无效。|Invalid shared journal account.|共同手帳帳號無效。|共有手帳のアカウントが無効です。|공유 일기 계정이 올바르지 않습니다.
+同步检查点超出范围。|Sync checkpoint is out of range.|同步檢查點超出範圍。|同期のチェックポイントが範囲外です。|동기화 체크포인트가 허용 범위를 벗어났습니다.
+封存仅适用于私人手帐。|Only private journals can be archived.|只有私人手帳可封存。|個人用手帳のみアーカイブできます。|비공개 일기만 보관할 수 있습니다.
+手帐或账号已变化，已取消本次同步。|The journal or account changed, so sync was cancelled.|手帳或帳號已變更，已取消此次同步。|手帳またはアカウントが変更されたため、今回の同期を中止しました。|일기 또는 계정이 변경되어 이번 동기화를 취소했습니다.
+正在处理手帐，请稍后再同步。|The journal is busy. Try syncing again shortly.|正在處理手帳，請稍後再同步。|手帳を処理中です。しばらくしてから同期してください。|일기를 처리 중입니다. 잠시 후 다시 동기화해 주세요.
+请在私人手帐中恢复备份。|Restore the backup in the private journal.|請在私人手帳中復原備份。|個人用手帳でバックアップを復元してください。|비공개 일기에서 백업을 복구해 주세요.
+居家|At home|居家|おうち|집에서

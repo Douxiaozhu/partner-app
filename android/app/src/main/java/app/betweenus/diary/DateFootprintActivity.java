@@ -75,13 +75,15 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
                     stop("定位权限被取消或更改，采样已停止。");return;
                 }
                 if(visible&&recording){
-                    status.setText("这个间隔没有取得有效点位，等下一个间隔。");
+                    status.setText(tr("这个间隔没有取得有效点位，等下一个间隔。"));
                     scheduleNext();rebuild();
                 }
             }
         });
     }
 
+    private String tr(String key){return LocalCopy.text(getIntent().getStringExtra("language"),key);}
+    private String format(String key,Object... args){return LocalCopy.format(getIntent().getStringExtra("language"),key,args);}
     private String currentOwner()throws Exception{
         String raw=new SharedSecureStore(this).get("last_session");
         return raw==null?"offline":new JSONObject(raw).getString("name");
@@ -98,9 +100,9 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
                 List<DateFootprintSampler.Point> saved=loaded.read();
                 runOnUiThread(()->{
                     if(!visible)return;
-                    owner=active;store=loaded;points=saved;ready=true;status.setText("当前没有采样。");rebuild();
+                    owner=active;store=loaded;points=saved;ready=true;status.setText(tr("当前没有采样。"));rebuild();
                 });
-            }catch(Exception e){runOnUiThread(()->{if(visible)status.setText("无法安全打开本机足迹，未改动已有数据。");});}
+            }catch(Exception e){runOnUiThread(()->{if(visible)status.setText(tr("无法安全打开本机足迹，未改动已有数据。"));});}
         });
     }
 
@@ -112,14 +114,14 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
         recordNow.setVisibility(recording?View.VISIBLE:View.GONE);
         recordNow.setEnabled(recording&&activeFix==null&&!saveInFlight);
         erase.setEnabled(ready&&!recording&&!points.isEmpty()&&!saveInFlight);
-        PartnerContactActivity.label(rows,"本机采样："+points.size()+" 笔");
+        PartnerContactActivity.label(rows,format("%1$d 笔足迹",points.size()));
         if(points.isEmpty())return;
-        DateTimeFormatter time=DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault());
+        DateTimeFormatter time=DateTimeFormatter.ofPattern("MM-dd HH:mm",LocalCopy.locale(getIntent().getStringExtra("language"))).withZone(ZoneId.systemDefault());
         for(int i=points.size()-1;i>=0;i--){
             DateFootprintSampler.Point p=points.get(i);
             if(p.measured>4_102_444_800_000L)continue;
             String label=time.format(Instant.ofEpochMilli(p.measured));
-            Button row=PartnerContactActivity.button(rows,label+" · "+(p.accuracy>100?"大致位置":"位置样本"),
+            Button row=PartnerContactActivity.button(rows,label+" · "+tr(p.accuracy>100?"大致位置":"位置样本"),
                 ()->pick(p,label));
             row.setEnabled(!recording&&!saveInFlight);
         }
@@ -127,11 +129,11 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
 
     private void confirmStart(){
         if(!ready||!visible||recording||waiting||points.size()>=DateFootprintSampler.MAX_POINTS)return;
-        privateDialog().setTitle("为这次约会开始采样？")
-            .setMessage("现在尝试记录第一笔，之后每隔 5 分钟。坐标仅保存在这台手机；要加入手帐须另行确认。")
-            .setNeutralButton("大致位置",(d,w)->prepare(false))
-            .setPositiveButton("精确位置",(d,w)->prepare(true))
-            .setNegativeButton("取消",null).show();
+        privateDialog().setTitle(tr("为这次约会开始采样？"))
+            .setMessage(tr("现在尝试记录第一笔，之后每隔 5 分钟。坐标仅保存在这台手机；要加入手帐须另行确认。"))
+            .setNeutralButton(tr("大致位置"),(d,w)->prepare(false))
+            .setPositiveButton(tr("精确位置"),(d,w)->prepare(true))
+            .setNegativeButton(tr("取消"),null).show();
     }
     private boolean allowed(){
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED||
@@ -144,12 +146,12 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
             waiting=true;
             try{requestPermissions(wantPrecise?new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION}
                 :new String[]{Manifest.permission.ACCESS_COARSE_LOCATION},ASK_PERMISSION);}
-            catch(RuntimeException e){waiting=false;status.setText("无法打开定位权限设置。");}
+            catch(RuntimeException e){waiting=false;status.setText(tr("无法打开定位权限设置。"));}
         }
     }
     private void begin(){
         if(!visible||!ready||recording||!allowed()||!policy.start(date,SystemClock.elapsedRealtime()))return;
-        recording=true;status.setText("已开启采样，正在尝试获取第一个点位。");
+        recording=true;status.setText(tr("已开启采样，正在尝试获取第一个点位。"));
         nextDue=SystemClock.elapsedRealtime();
         timer.post(check);rebuild();
     }
@@ -164,7 +166,7 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
     private void requestFix(boolean manual){
         if(!recording||!visible||!hasWindowFocus()||saveInFlight||activeFix!=null)return;
         UUID id=UUID.randomUUID();activeFix=id;manualFix=manual;
-        status.setText("正在获取本机点位…");rebuild();
+        status.setText(tr("正在获取本机点位…"));rebuild();
         if(!collector.start(id,25,precise)&&id.equals(activeFix)){
             activeFix=null;scheduleNext();rebuild();
         }
@@ -185,7 +187,7 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
                 List<DateFootprintSampler.Point> saved=target.read();
                 runOnUiThread(()->{
                     if(!visible)return;
-                    saveInFlight=false;points=saved;status.setText("已保存一个本机私密点位。");
+                    saveInFlight=false;points=saved;status.setText(tr("已保存一个本机私密点位。"));
                     if(points.size()>=DateFootprintSampler.MAX_POINTS)stop("本次约会本机采样已达上限。");
                     else rebuild();
                 });
@@ -196,21 +198,21 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
     private void stop(String text){
         waiting=false;recording=false;timer.removeCallbacks(check);policy.stop();activeFix=null;
         if(collector!=null)collector.stop();
-        if(status!=null){status.setText(text);rebuild();}
+        if(status!=null){status.setText(tr(text));rebuild();}
     }
 
     private void pick(DateFootprintSampler.Point point,String time){
         if(!visible||recording||saveInFlight)return;
         EditText name=new EditText(this);name.setSingleLine(true);name.setSaveEnabled(false);
         name.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});name.setHint("地点名称");
-        AlertDialog d=privateDialog().setTitle("用这个点位更新约会地点？")
-            .setMessage("选中的 "+time+" 点位将成为这次约会的地点。绑定后，名称及此选中坐标会同步给另一半；其他采样仍留在本机。")
-            .setView(name).setPositiveButton("确认更新",null).setNegativeButton("取消",null).create();
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});name.setHint(tr("地点名称"));
+        AlertDialog d=privateDialog().setTitle(tr("用这个点位更新约会地点？"))
+            .setMessage(tr("选中的 ")+time+tr(" 点位将成为这次约会的地点。绑定后，名称及此选中坐标会同步给另一半；其他采样仍留在本机。"))
+            .setView(name).setPositiveButton(tr("确认更新"),null).setNegativeButton(tr("取消"),null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!visible||recording||saveInFlight)return;
             String label=name.getText().toString().trim();
-            if(label.isEmpty()){name.setError("请填写地点名称");return;}
+            if(label.isEmpty()){name.setError(tr("请填写地点名称"));return;}
             d.dismiss();
             final String expected=owner;
             DISK.execute(()->{
@@ -230,9 +232,9 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
 
     private void confirmErase(){
         if(!visible||!ready||recording||points.isEmpty()||saveInFlight)return;
-        privateDialog().setTitle("清除这次约会的本机采样？")
-            .setMessage("这不会更改已经确认并保存的约会地点。")
-            .setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{
+        privateDialog().setTitle(tr("清除这次约会的本机采样？"))
+            .setMessage(tr("这不会更改已经确认并保存的约会地点。"))
+            .setNegativeButton(tr("取消"),null).setPositiveButton(tr("清除"),(d,w)->{
                 if(!visible||recording||saveInFlight)return;
                 saveInFlight=true;rebuild();
                 final DateFootprintStore target=store;final String identity=owner;
@@ -251,7 +253,7 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
         if(request==ASK_PERMISSION&&waiting){
-            waiting=false;if(allowed())begin();else status.setText("请先允许前台定位；不会在后台记录。");
+            waiting=false;if(allowed())begin();else status.setText(tr("请先允许前台定位；不会在后台记录。"));
         }else if(collector!=null)collector.onRequestPermissionsResult(request);
     }
     @Override protected void onStop(){

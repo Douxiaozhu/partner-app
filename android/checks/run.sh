@@ -35,5 +35,6 @@ for test in checks/*Test.java; do
   java -Xmx96m -cp "$scratch:$ORG_JSON_JAR" "app.betweenus.diary.$name"
   fi
 done
+python3 checks/check-copy.py
 bash checks/store-harness/run.sh
 bash checks/window-chrome-harness/run.sh

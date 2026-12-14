@@ -43,3 +43,5 @@ fi
 "$scratch/music"
 
 if [ "$(uname -s)" = Darwin ]; then sh Checks/check-privacy.sh; fi
+
+python3 Checks/check-localization.py

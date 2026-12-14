@@ -7,7 +7,7 @@ import UIKit
 struct ContactFeatureView: View {
     enum Mode {
         case chat, meetup
-        var title: String { self == .chat ? "两人聊天" : "约会碰面" }
+        var title:String {L(self == .chat ? "两人聊天" : "约会碰面")}
     }
     private struct Ready {
         let token: String
@@ -38,18 +38,18 @@ struct ContactFeatureView: View {
             if let ready, ready.token == account.session?.token {
                 content(ready)
             } else if loading {
-                ProgressView("正在连接…")
+                ProgressView(L("正在连接…"))
             } else {
                 ContentUnavailableView {
                     Label(mode.title, systemImage: mode == .chat ? "bubble.left.and.bubble.right" : "location")
                 } description: {
-                    Text(issue.isEmpty ? "先登录并绑定另一半。" : issue)
+                    Text(L(issue.isEmpty ? "先登录并绑定另一半。" : issue))
                 } actions: {
                     if account.session == nil {
-                        NavigationLink { AccountCenterView() } label: { Text("注册或登录") }
+                        NavigationLink { AccountCenterView() } label: { Text(L("注册或登录")) }
                     } else {
-                        NavigationLink { PartnerBindingView() } label: { Text("查看绑定") }
-                        Button("重试") { retry = UUID() }
+                        NavigationLink { PartnerBindingView() } label: { Text(L("查看绑定")) }
+                        Button(L("重试")) { retry = UUID() }
                     }
                 }
             }

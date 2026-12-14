@@ -612,12 +612,12 @@ struct DateDetail: View {
                     if !item.photos.isEmpty { Section(L("照片")) { PhotoStrip(ids: item.photos) } }
                     DateSpendingSection(entry: item)
                     if !archived {
-                        Section("足迹") {
+                        Section(L("足迹")) {
                             NavigationLink { DateFootprintPanel(dateID: item.id) } label: {
-                                Label("私密约会足迹", systemImage: "location.circle")
+                                Label(L("私密约会足迹"), systemImage: "location.circle")
                             }.accessibilityIdentifier("partner.date.footprint")
                             NavigationLink { ContactFeatureView(mode: .meetup) } label: {
-                                Label("约会碰面", systemImage: "location")
+                                Label(L("约会碰面"), systemImage: "location")
                             }.accessibilityIdentifier("partner.date.meet")
                         }
                         let duration = item.endsAt.map { $0.timeIntervalSince(item.when) } ?? 3600
@@ -898,7 +898,7 @@ struct DateStatsView: View {
             }
             Section(L("近 12 个月")) {
                 Chart(DiaryCalendar.counts(diary.dates)) { item in
-                    BarMark(x: .value("月份", item.date, unit: .month), y: .value("约会次数", item.count))
+                    BarMark(x: .value(L("月份"), item.date, unit: .month), y: .value(L("约会次数"), item.count))
                         .foregroundStyle(.tint)
                         .accessibilityLabel(item.date.formatted(.dateTime.year().month()))
                         .accessibilityValue(LF("{0} 次", String(describing: item.count)))
