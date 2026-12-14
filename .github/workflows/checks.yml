@@ -1,0 +1,41 @@
+name: Client checks
+"on": [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Swift domain and privacy checks
+        run: bash ios/Checks/run-domain.sh
+      - name: iPhone static and account checks
+        run: |
+          python3 ios/Checks/check-account-flow.py
+          python3 ios/Checks/check-v15.py
+          python3 ios/Checks/check-localization.py
+          bash ios/Checks/check-privacy.sh
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare pinned JVM test dependency
+        shell: bash
+        run: |
+          jar="$RUNNER_TEMP/json-20240303.jar"
+          curl --fail --show-error --silent --location --proto '=https' --retry 3 --max-time 45 \
+            https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$jar"
+          printf '%s  %s\n' 3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed "$jar" | sha256sum -c -
+          printf 'ORG_JSON_JAR=%s\n' "$jar" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME_17_X64" >> "$GITHUB_PATH"
+      - name: Android JVM and design checks
+        run: |
+          bash android/checks/run.sh
+          python3 android/checks/check-onboarding.py
+          python3 android/checks/check-design.py
