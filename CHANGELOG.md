@@ -1,6 +1,6 @@
 # 《伴侣》版本史
 
-从早期「我们的时光」到「伴侣」2.6.7，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+从早期「我们的时光」到「伴侣」2.7.3，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
 
 - [项目介绍与当前用法](README.md)
 - [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
@@ -82,7 +82,20 @@
 | **2.6.6** | 聊天逐条已读，仅在接收者实际看到时标记。iOS 发送后收键盘，左上角可回上个标签；安卓浏览旧消息不再被新消息强制拉到底部。双方需更新才能都看到已读。 |
 | **2.6.7** | 双方同意绑定即启动双向同步，前台重连或重新打开自动检查；安卓绑完返回手帐并由主页启动同步，iOS 绑定变化后立即触发。保留退避与冲突保护。「从头接收」只用于故障恢复，系统挂起或强制退出后不保证后台实时。 |
 
-2.6.0–2.6.6 依据两端历史归档内的 RELEASE；2.6.7 见 [iOS](ios/RELEASE-2.6.7.md) · [Android](android/RELEASE-2.6.7.md)。 iPhone 当前工程 Build 33；Android 当前体验版 code 41。历史文件若含同名包，请按下载索引、清单版本和签名区分。
+2.6.0–2.6.6 依据两端历史归档内的 RELEASE；2.6.7 见 [iOS](ios/RELEASE-2.6.7.md) · [Android](android/RELEASE-2.6.7.md)。 2.6.7 的 iPhone 工程为 Build 33；Android 体验版为 code 41。历史文件若含同名包，请按下载索引、清单版本和签名区分。
+
+## 四、聊天与稳定性预览：2.6.8 到 2.7.3
+
+| 版本 | 变化 |
+| --- | --- |
+| **2.6.8** | iPhone 保存加密的本机聊天历史、返回聊天入口，并增加共享相册。 |
+| **2.6.9** | 双端共享歌单识别部分音乐链接，提取歌曲、演唱者和版本。歌曲不会上传或转播。见 [独立源码包](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)。 |
+| **2.7.0** | 双端调整聊天气泡、分组、引用、本地搜索、回执与返回路径。见 [原发行版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.0-preview) 的具名附件。 |
+| **2.7.1** | 聊天支持发送用户明确选定的地点，带地图入口；不是实时跟踪。 |
+| **2.7.2** | 优化地点卡片、已读判断与安卓手动输入坐标，不依赖 Google Play 推送。 |
+| **2.7.3** | 五阶段修复：同步与恢复、聊天定位、iPhone 隐私与备份、安卓表单与账本、五语文案。见 [iPhone](ios/RELEASE-2.7.3.md) · [Android](android/RELEASE-2.7.3.md)。 |
+
+2.7.3 的两端自动回归和备份往返通过，iPhone 模拟器构建成功，Android 体验版签名校验通过。同一对 iPhone 和 Android 真机的同步还未验证，未接入推送或开启后台定位。安装文件见 [Releases](https://github.com/Douxiaozhu/partner-app/releases)。
 
 ## 服务端里程碑
 

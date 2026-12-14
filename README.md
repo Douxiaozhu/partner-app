@@ -4,9 +4,9 @@
 
 [维护与贡献 / Contributing](CONTRIBUTING.md) · [软件许可 / MIT](LICENSE) · [授权范围 / Licensing scope](LICENSING.md)
 
-> **最新公开源码包 / Latest public source archive:** [2.6.9 · 共享歌单 / Shared Playlist](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)  
-> 请在发行页选择 `Partner-2.6.9-Source.zip`；主分支是较早的源码快照。  
-> Choose the named attachment, not GitHub’s auto-generated snapshot.
+> **预览版下载 / Preview downloads:** [GitHub Releases](https://github.com/Douxiaozhu/partner-app/releases)
+> 安卓请下载具名 APK；iPhone 请下载具名 Xcode ZIP，在 Mac 上自行签名安装（不是 IPA）。
+> The tagged source and the named downloads serve different purposes. Choose the APK for Android, or the Xcode ZIP for signing on a Mac.
 
 | 想找什么 / Start here | 入口 / Link |
 | --- | --- |
@@ -17,7 +17,7 @@
 
 ## 简体中文
 
-**版本与截图：** [2.6.9 共享歌单源码](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source) 通过发行附件公开，主分支不是这一版本。2.7.0 两端均已构建，尚未公开发行，双机真机同步未验证。
+**版本与截图：** 主分支按顺序保留 2.7 系列的客户端源码和本次五阶段修改。请在发行页下载具名 APK 或 Xcode 工程；跨两台真机的同步还未验证。
 
 **两个人的日常，记在同一本手帐里。**
 
@@ -68,7 +68,7 @@ iOS 和 Android 子目录里较旧的 README 是历史构建说明；主分支�
 
 ## 繁體中文
 
-**版本與截圖：** [2.6.9 共享歌單原始碼](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source) 隨獨立附件公開，主分支不代表這個版本。2.7.0 兩端已完成建置；尚未公開發行，未驗證兩部實機同步。
+**版本與截圖：** 主分支依序保留 2.7 系列的用戶端原始碼和這次的五階段修改。請從發行頁下載具名 APK 或 Xcode 專案；尚未驗證兩部實機之間的同步。
 
 ### 伴侶：兩個人的生活手帳
 
@@ -103,7 +103,7 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 
 ## English
 
-**Versions and screenshots:** The [2.6.9 source archive](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source) is a separate release attachment, not the current main branch. Both 2.7.0 clients were built; they are not publicly released and paired-device sync has not been verified on physical devices.
+**Versions and screenshots:** The main branch records the 2.7 client snapshots and the five stages of this update in order. Download the named APK or Xcode project from Releases. Sync between two physical devices has not been verified.
 
 ### Partner: a journal for two
 
@@ -138,7 +138,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 ## 日本語
 
-**バージョンと画面例：** [2.6.9 のソース](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)はリリースの添付ファイルです。main ブランチの内容とは異なります。2.7.0 は両 OS でビルド済みですが、未公開で、実機間の同期は未検証です。
+**バージョンと画面例：** main ブランチでは 2.7 シリーズのクライアントソースと今回の 5 段階の変更を順に確認できます。Releases から名前付きの APK または Xcode プロジェクトを取得してください。2 台の実機間の同期は未検証です。
 
 ### パートナー：ふたりの日々を残す記録アプリ
 
@@ -173,7 +173,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 
 ## 한국어
 
-**버전과 화면 예시:** [2.6.9 소스](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.6.9-source)는 별도 릴리스 첨부 파일이며 main 브랜치와는 다릅니다. 2.7.0은 두 플랫폼에서 빌드했지만 공개되지 않았으며 실제 기기 간 동기화는 검증하지 않았습니다.
+**버전과 화면 예시:** main 브랜치에서 2.7 클라이언트 소스와 이번 업데이트의 다섯 단계를 순서대로 볼 수 있습니다. Releases에서 파일명이 표시된 APK 또는 Xcode 프로젝트를 받으세요. 실제 기기 두 대 사이의 동기화는 아직 검증하지 않았습니다.
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 
