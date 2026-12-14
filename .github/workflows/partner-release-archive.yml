@@ -1,9 +1,160 @@
-name: Partner archive staging
+name: Split Partner history releases
 on:
   workflow_dispatch:
-permissions: {}
+permissions:
+  contents: write
+concurrency:
+  group: partner-one-time-history-split
+  cancel-in-progress: false
 jobs:
-  staging:
+  publish:
+    if: github.repository == 'Douxiaozhu/partner-app' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - run: echo Staging only
+      - name: Verify archive and publish individual prereleases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os, pathlib, re, tempfile, time, urllib.error, urllib.parse, urllib.request, zipfile
+          
+          REPO = 'Douxiaozhu/partner-app'
+          ARCHIVE = 'history-archive-2026-12-14'
+          ANCHOR = '63310e3b2bf5476011d6c95293d1e8bb6ac04a2f'
+          INDEX = '4b727fe384d67b85c83c639635005ec864b46f810c4cee46d2d5e3bca79db976'
+          BUNDLES = {
+           'android-installers': '72c302c20668242a46583e045810a8d4efdde4a71d8f65ab44bd7742d99200f9',
+           'ios-late': '5201d7468c127d38f9fa45dd38f8524fdc705a163be3f37b3d64e00e9920cb9f',
+           'ios-early': '725d4df0c5672a8b67a91cb1f653118afadd164eb521101f41aceab237cede90',
+           'android-and-server-source': 'd2161aa2e55bc35b3f2323f6d3a555ef3c22576bcc6e32268a94f5a9f3e0a60c',
+          }
+          ORDER = '1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 1.10 1.11 2.0 1.12 2.1 1.12.1 2.1.1 1.12.2 2.1.2 1.13 2.2 2.3.0 2.3.1 2.4.0 2.4.1 2.4.2 2.5.0 2.5.1 2.5.2 2.5.3 2.6.0 2.6.1 2.6.2 2.6.3 2.6.4 2.6.5 2.6.6 2.6.7'.split()
+          OVERRIDES = {'BetweenUs-iOS26-Xcode.zip':'1.0','BetweenUs-Android-Preview.zip':'1.0','Partner-共同空间源码.zip':'2.2','Partner-Sync-Test-Android-Cloudflare-源码.zip':'2.1'}
+          RENAME = {'Partner-Android-2.0-3dddd902.apk':'Partner-Android-2.0-code20.apk','Partner-Android-2.0.apk':'Partner-Android-2.0-code21.apk'}
+          BASEDIR = f'https://github.com/{REPO}/releases/download/{ARCHIVE}/'
+          API = f'https://api.github.com/repos/{REPO}'
+          
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          
+          def gather(read):
+           idx = read('VERSION-INDEX.md')
+           assert sha(idx) == INDEX, 'Index digest mismatch'
+           result = {version: [] for version in ORDER}
+           seen = set()
+           for line in idx.decode().splitlines():
+            if not line.startswith('|'): continue
+            fields = [x.strip() for x in line.split('|')[1:-1]]
+            if len(fields) != 6 or fields[1] != '已归档': continue
+            orig, _, group, path, expected, _ = fields
+            version = OVERRIDES.get(orig)
+            if not version:
+             version = re.search(r'(?<!\d)\d+\.\d+(?:\.\d+)?(?!\d)',orig).group()
+            assert group in BUNDLES and re.fullmatch('[a-f0-9]{64}',expected) and '/' not in path and '\\' not in path
+            assert path.endswith(('.apk','.aab','.zip')), path
+            # GitHub may normalize non-ASCII punctuation in upload file names. Use stable explicit names.
+            dest = RENAME.get(path,path)
+            dest = {'Partner-Android-2.5.2-体验.apk':'Partner-Android-2.5.2-preview.apk',
+                    'Partner-共同空间源码.zip':'Partner-2.2-shared-source.zip',
+                    'Partner-Sync-Test-Android-Cloudflare-源码.zip':'Partner-Android-2.1-Sync-Test-source.zip'}.get(dest,dest)
+            assert re.fullmatch(r'[A-Za-z0-9._-]+',dest) and dest not in seen, dest
+            seen.add(dest)
+            result[version].append((group,path,dest,expected))
+           assert len(seen)==97 and all(result[v] for v in ORDER[:-1]), 'Unexpected archive set'
+           return result
+          
+          def notes_for(version, items, changelog):
+           head = f'历史版本：{version}。以下附件是从原归档逐文件校验后拆出的版本包。'
+           if version == '2.6.7':
+            return '**当前源码版本，不是应用商店发行。**\n\n- [iPhone 2.6.7 说明](https://github.com/'+REPO+'/blob/'+ANCHOR+'/ios/RELEASE-2.6.7.md)\n- [Android 2.6.7 说明](https://github.com/'+REPO+'/blob/'+ANCHOR+'/android/RELEASE-2.6.7.md)\n- 本条提供当前项目源码；没有附个人开发签名 IPA。\n- 完整两部真机同步仍待验证。'
+           rows = []
+           for line in changelog.splitlines():
+            if not line.startswith('| **'): continue
+            cells = [x.strip() for x in line.split('|')[1:-1]]
+            pat = r'^\*\*'+re.escape(version)+r'(?=[*\s（-])'
+            if not any(re.search(pat,cell) for cell in cells[:2]):continue
+            if len(cells)>=3 and (cells[1].startswith('**') or cells[1].startswith('无独立')): heading=cells[0]+' / '+cells[1]; body=cells[2]
+            elif len(cells)>=2 and re.search(pat,cells[0]): heading=cells[0]; body=cells[1]
+            else:continue
+            rows.append(f'- {heading}：{body}')
+           if items:
+            rows += ['', '### 本版下载', '']
+            for _,_,dest,h in sorted(items,key=lambda i:(not i[2].endswith('.apk'),i[2])):
+             rows.append(f'- `{dest}` · SHA-256: `{h}`')
+           return head+'\n\n'+'\n'.join(rows)+f'\n\n[完整版本史](https://github.com/{REPO}/blob/main/CHANGELOG.md) · [原合并归档](https://github.com/{REPO}/releases/tag/{ARCHIVE})\n\n请使用上述**具名附件**。GitHub 自动生成的 Source code (zip/tar.gz) 是归档标签的仓库快照，不是该旧版本的源码。历史包未重新构建或真机复测；不要用不同包名或签名覆盖已有手帐。'
+          
+          def request(url, headers=None, data=None, method=None):
+           req=urllib.request.Request(url,data=data,headers=headers or {},method=method)
+           with urllib.request.urlopen(req,timeout=120) as r: return r.read()
+          
+          def validate_files(read, mapping):
+           groups = {}
+           for group,digest in BUNDLES.items():
+            raw = read(f'Partner-history-{group}.zip')
+            assert sha(raw)==digest, f'Bundle digest mismatch: {group}'
+            groups[group] = raw
+           result = {}
+           import io
+           with_zips={key:zipfile.ZipFile(io.BytesIO(raw)) for key,raw in groups.items()}
+           for version,items in mapping.items():
+            for group,path,name,h in items:
+             b = with_zips[group].read(path)
+             assert sha(b)==h, f'Asset digest mismatch: {name}'
+             result[name] = b
+           return result
+          
+          def publish():
+           assert os.environ['GITHUB_REPOSITORY'].lower() == REPO.lower()
+           assert os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch'
+           token=os.environ['GH_TOKEN']
+           basic={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Partner-release-archive'}
+           read=lambda n: request(BASEDIR+urllib.parse.quote(n),{'User-Agent':'Partner-release-archive'})
+           def api(path,method=None,obj=None,not_found=False):
+            try:
+             return json.loads(request(API+path,{**basic,'Content-Type':'application/json'},None if obj is None else json.dumps(obj,ensure_ascii=False).encode(),method))
+            except urllib.error.HTTPError as e:
+             if not_found and e.code==404: return None
+             if e.code==403 and e.headers.get('Retry-After'):
+              time.sleep(min(90,int(e.headers['Retry-After'])))
+              return json.loads(request(API+path,{**basic,'Content-Type':'application/json'},None if obj is None else json.dumps(obj,ensure_ascii=False).encode(),method))
+             raise RuntimeError(f'{method or "GET"} {path}: HTTP {e.code}') from None
+           mapping=gather(read); files=validate_files(read,mapping)
+           changelog=request(f'https://raw.githubusercontent.com/{REPO}/{ANCHOR}/CHANGELOG.md').decode()
+           drafts = {r['tag_name']:r for r in api('/releases?per_page=100')}
+           done=[]
+           for version in ORDER:
+            items=mapping[version]
+            tag='v'+version
+            title=f'伴侣 {version} · '+('当前源码' if version=='2.6.7' else '历史版本')
+            kwargs={'name':title,'body':notes_for(version,items,changelog),'prerelease':True,'make_latest':'false'}
+            cur=drafts.get(tag) or api('/releases/tags/'+tag,not_found=True)
+            if cur and cur['name'] != title:
+             raise RuntimeError(f'Refusing to overwrite unrelated release: {tag}')
+            if not cur:
+             cur=api('/releases','POST',{**kwargs,'tag_name':tag,'target_commitish':ANCHOR,'draft':True})
+            def match(a,name,h): return a['state']=='uploaded' and a['size']==len(files[name]) and a.get('digest')=='sha256:'+h
+            expected={name:h for _,_,name,h in items}
+            present={a['name']:a for a in api('/releases/'+str(cur['id'])+'/assets?per_page=100')}
+            if not cur['draft']:
+             if set(present)!=set(expected) or any(not match(present[n],n,h) for n,h in expected.items()):
+              raise RuntimeError(f'Refusing to modify already-published release: {tag}')
+            else:
+             if set(present)-set(expected): raise RuntimeError(f'Unexpected existing assets in {tag}')
+             for name,h in expected.items():
+              if name in present:
+               if not match(present[name],name,h):raise RuntimeError(f'Unexpected prior asset {name}')
+               continue
+              mime='application/zip' if name.endswith('.zip') else 'application/vnd.android.package-archive' if name.endswith('.apk') else 'application/octet-stream'
+              url=cur['upload_url'].split('{',1)[0]+'?'+urllib.parse.urlencode({'name':name})
+              assert urllib.parse.urlparse(url).hostname=='uploads.github.com'
+              asset=json.loads(request(url,{**basic,'Content-Type':mime},files[name],'POST'))
+              if not match(asset,name,h):raise RuntimeError(f'Remote asset digest not confirmed: {name}')
+             cur=api('/releases/'+str(cur['id']),'PATCH',{**kwargs,'draft':False})
+            assert not cur['draft'] and cur['tag_name']==tag
+            print(f'{tag}: {len(items)} verified assets, {cur["html_url"]}',flush=True)
+            done.append(tag)
+            time.sleep(2.5)
+           print(f'Published or verified {len(done)} individual releases and {len(files)} assets.',flush=True)
+          
+          publish()
+          PYTHON
