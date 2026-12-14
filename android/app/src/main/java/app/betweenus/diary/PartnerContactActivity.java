@@ -527,7 +527,10 @@ public final class PartnerContactActivity extends Activity {
                 Scope captured=scope;
                 Button maps=tool(tr("在地图中打开"),tr("在地图中打开"),()->openChatMap(captured,place));
                 maps.setTextColor(chatAccent);
-                bubble.addView(maps,new LinearLayout.LayoutParams(-2,dp(44)));
+                maps.setBackground(surface(chatCanvas,11));
+                LinearLayout.LayoutParams mapAction=new LinearLayout.LayoutParams(-2,dp(44));
+                mapAction.topMargin=dp(5);
+                bubble.addView(maps,mapAction);
             }
             TextView receipt=textView("",11,chatMuted);
             updateReceipt(receipt,msg,self);
@@ -557,7 +560,10 @@ public final class PartnerContactActivity extends Activity {
     private void secureAlert(AlertDialog dialog) {
         if(chatDialog!=null)chatDialog.dismiss();
         chatDialog=dialog;
-        dialog.setOnDismissListener(it->{if(chatDialog==dialog)chatDialog=null;});
+        dialog.setOnDismissListener(it->{
+            if(chatDialog==dialog)chatDialog=null;
+            handler.post(this::queueChatScan);
+        });
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -706,7 +712,8 @@ public final class PartnerContactActivity extends Activity {
         TextView detail=textView(tr("点搜索后才会查询系统地址服务，不会读取你的实时位置。"),14,chatMuted);
         content.addView(detail,new LinearLayout.LayoutParams(-1,-2));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("搜索地点")).setView(content)
-            .setNegativeButton(tr("取消"),null).setPositiveButton(tr("搜索"),null).create();
+            .setNegativeButton(tr("取消"),null).setNeutralButton(tr("输入坐标"),(d,w)->showChatCoordinates(captured))
+            .setPositiveButton(tr("搜索"),null).create();
         secureAlert(dialog);
         Button go=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         go.setOnClickListener(v->{
@@ -737,6 +744,29 @@ public final class PartnerContactActivity extends Activity {
                     runOnUiThread(()->finishChatPlaceSearch(dialog,captured,detail,go,answers));
                 });
             }
+        });
+    }
+    private void showChatCoordinates(Scope captured){
+        if(!canAttach(captured))return;
+        EditText coordinates=new EditText(this);
+        coordinates.setSingleLine(true);
+        coordinates.setHint("31.2304,121.4737");
+        coordinates.setInputType(InputType.TYPE_CLASS_TEXT);
+        coordinates.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});
+        coordinates.setSaveEnabled(false);
+        coordinates.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        LinearLayout fields=column(this);fields.setPadding(dp(18),dp(6),dp(18),dp(5));
+        fields.addView(textView(tr("按纬度、经度填写，用逗号分隔。"),14,chatMuted));
+        fields.addView(coordinates,new LinearLayout.LayoutParams(-1,-2));
+        AlertDialog entry=new AlertDialog.Builder(this).setTitle(tr("输入坐标")).setView(fields)
+            .setNegativeButton(tr("返回"),(dialog,which)->showChatPlaceSearch(captured))
+            .setPositiveButton(tr("继续"),null).create();
+        secureAlert(entry);
+        entry.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            if(!canAttach(captured)||chatDialog!=entry)return;
+            ChatLocation point=ChatLocation.manual(coordinates.getText().toString());
+            if(point==null){coordinates.setError(tr("坐标无效，请检查经纬度。"));return;}
+            confirmChatLocation(captured,point);
         });
     }
     private void finishChatPlaceSearch(AlertDialog original,Scope captured,TextView detail,Button go,List<Address> found){

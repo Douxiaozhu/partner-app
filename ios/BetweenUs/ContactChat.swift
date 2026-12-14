@@ -180,6 +180,7 @@ enum ContactChat {
                 guard label.utf8.count + String(character).utf8.count <= 120 else { break }
                 label.append(character)
             }
+            label = label.trimmingCharacters(in: CharacterSet(charactersIn: " "))
             let marker = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), latitude, longitude)
             return prefix + marker + (label.isEmpty ? "" : "\n" + label)
         }
@@ -194,7 +195,7 @@ enum ContactChat {
             guard coords.count == 2, let lat = Double(coords[0]), let lon = Double(coords[1]),
                   (-90...90).contains(lat), (-180...180).contains(lon) else { return nil }
             let label = pieces.count > 1 ? String(pieces[1]) : ""
-            guard pieces.count == 1 || !label.isEmpty else { return nil }
+            guard pieces.count == 1 || label.contains(where: { $0 != " " }) else { return nil }
             guard label.utf8.count <= 120,
                   !label.unicodeScalars.contains(where: unsafeScalar),
                   !label.contains(where: \.isNewline) else { return nil }

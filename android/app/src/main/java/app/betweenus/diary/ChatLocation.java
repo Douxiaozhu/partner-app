@@ -52,6 +52,12 @@ final class ChatLocation {
         return out.toString().trim();
     }
 
+    static ChatLocation manual(String value){
+        if(value==null||value.length()>64)return null;
+        String[] parts=value.replace('，',',').split(",",-1);
+        if(parts.length!=2)return null;
+        return parse(PREFIX+parts[0].trim()+","+parts[1].trim());
+    }
     static boolean valid(double latitude,double longitude){
         return Double.isFinite(latitude)&&Double.isFinite(longitude)
             &&Math.abs(latitude)<=90&&Math.abs(longitude)<=180;

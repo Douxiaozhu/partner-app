@@ -23,6 +23,10 @@ public final class ChatLocationTest {
             tag+"0,0\nplace\nextra",tag+"0,0\n",tag+"0,0\n\t",tag+"0,0\nRTL\u202E",
             tag+"0,0\nline\u2028fade",tag+"0,0\n"+"x".repeat(121),tag+"0,0\n"+"漢".repeat(41),
             tag+"0,0\n\uD800",tag+"0,0\nname\rnoise",tag+"0,0\r\nname"})check(ChatLocation.parse(body)==null);
+        check("31.2304,121.4737".equals(ChatLocation.manual(" 31.2304， 121.4737 ").coordinates));
+        check(ChatLocation.manual("geo:31.2304,121.4737")==null);
+        check(ChatLocation.manual("31.2304,121.4737,5")==null);
+        check(ChatLocation.manual("31.2304,181")==null);
         check(ChatLocation.encode(Double.POSITIVE_INFINITY,0,"")==null);
         check(ChatLocation.encode(0,-181,"")==null);
         check("東京 渋谷".equals(ChatLocation.parse(ChatLocation.encode(35.659500,139.700100," 東京\n渋谷 ")).label));

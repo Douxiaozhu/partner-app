@@ -39,6 +39,7 @@ struct ContactChatPanel: View {
     @State private var showLocationPicker = false
     @State private var selectedLocation: MapPlaceChoice?
     @State private var confirmLocation = false
+    @State private var mapOpenFailed = false
     @State private var locationSession: UUID?
 
     private var outgoing: Color { scheme == .dark ? Color(red: 0.13, green: 0.30, blue: 0.24) : Color(red: 0.85, green: 0.96, blue: 0.82) }
@@ -47,6 +48,9 @@ struct ContactChatPanel: View {
     private var needsJumpButton: Bool {
         guard let last = messages.last else { return false }
         return !visibleRows.isEmpty && !visibleRows.contains(last.seq)
+    }
+    private var chattingUnobscured: Bool {
+        phase == .active && !showSearch && !showLocationPicker && !confirmLocation && !mapOpenFailed
     }
     private var canSend: Bool {
         hydrated && !busy && pending == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -89,16 +93,19 @@ struct ContactChatPanel: View {
         } message: { choice in
             Text(choice.name + "\n" + L("对方将能查看这个位置，位置会保留在聊天记录中。"))
         }
-        .onChange(of: showSearch) { _, open in if !open { queueVisible() } }
+        .alert(L("无法打开地图"), isPresented: $mapOpenFailed) {
+            Button(L("关闭"), role: .cancel) {}
+        }
+        .onChange(of: chattingUnobscured) { _, visible in if visible { queueVisible() } }
         .onAppear {viewID=UUID()}
         .onDisappear {viewID=nil;clearSession()}
         .onChange(of:phase){_,current in
             if current == .background { viewID=UUID(); clearSession() }
         }
         .task(id:visibleRows) {
-            guard let id=viewID, phase == .active else {return}
+            guard let id=viewID, chattingUnobscured else {return}
             try? await Task.sleep(for:.milliseconds(450))
-            guard !Task.isCancelled,phase == .active,viewID==id else {return}
+            guard !Task.isCancelled,chattingUnobscured,viewID==id else {return}
             queueVisible()
             await receipts(id)
         }
@@ -268,17 +275,23 @@ struct ContactChatPanel: View {
                         let point = CLLocation(latitude: location.latitude, longitude: location.longitude)
                         let item = MKMapItem(location: point, address: nil)
                         item.name = location.label.isEmpty ? L("位置") : location.label
-                        item.openInMaps(launchOptions: nil)
+                        if !item.openInMaps(launchOptions: nil) { mapOpenFailed = true }
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(location.label.isEmpty ? L("位置") : location.label).fontWeight(.semibold)
+                                Text(location.label.isEmpty ? L("位置") : location.label)
+                                    .font(.subheadline.weight(.semibold)).lineLimit(3)
                                 Text(L("打开地图")).font(.caption).foregroundStyle(.secondary)
                             }
                         } icon: {
-                            Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.title3.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                .frame(width: 38, height: 38)
+                                .background(Color.accentColor.opacity(0.13), in: .rect(cornerRadius: 11))
                         }
-                        .padding(4)
+                        .padding(.horizontal, 5).padding(.vertical, 3)
+                        .frame(minHeight: 50, alignment: .leading)
+                        .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 } else {
                     Text(text.body).font(.body).fixedSize(horizontal: false, vertical: true)
@@ -349,7 +362,7 @@ struct ContactChatPanel: View {
     }
 
     private func clearSession(){
-        selectedLocation=nil;showLocationPicker=false;confirmLocation=false;locationSession=nil
+        selectedLocation=nil;showLocationPicker=false;confirmLocation=false;mapOpenFailed=false;locationSession=nil
         pollID=nil;readOperation=nil;lastReadRequest=nil;typing=false
         visibleRows=[];pendingSeen=[];recordedSeen=[];readByPeer=[]
         messages=[]
@@ -420,14 +433,14 @@ struct ContactChatPanel: View {
     }
 
     private func queueVisible(){
-        guard !showSearch else { return }
+        guard chattingUnobscured else { return }
         for item in messages where item.sender != selfID && visibleRows.contains(item.seq) && !recordedSeen.contains(item.seq) {
             pendingSeen.insert(item.seq)
         }
     }
 
     private func receipts(_ id:UUID) async {
-        guard !Task.isCancelled, viewID==id, phase == .active, !showSearch, readOperation==nil else {return}
+        guard !Task.isCancelled, viewID==id, chattingUnobscured, readOperation==nil else {return}
         let seen=Array(pendingSeen.sorted().prefix(32))
         let own=messages.reversed().filter {$0.sender==selfID && !readByPeer.contains($0.seq)}
         let watch=Array((own.filter {visibleRows.contains($0.seq)}+own.filter {!visibleRows.contains($0.seq)}).prefix(32).map(\.seq))
