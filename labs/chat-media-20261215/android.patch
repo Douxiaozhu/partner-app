@@ -1,0 +1,418 @@
+diff --git a/android/MEDIA-LAB.md b/android/MEDIA-LAB.md
+new file mode 100644
+--- /dev/null
++++ b/android/MEDIA-LAB.md
+@@ -0,0 +1,10 @@
++# 伴侣 · Android 附件联调版
++This is a separate staging-only build, not the production upgrade. It installs alongside the ordinary app without reading or altering its account, diary, or chat data.
++
++* App ID: `app.betweenus.diary.mediastaging`. Label: `伴侣·联调`.
++* Open the app, then paste the private short-lived test JSON with exactly `token`, `space`, `actor`, `peer`, and `circle`. Only use synthetic fixtures supplied by the administrator. Never enter a real username/password or private media.
++* The app checks the verified test pairing on the staging Worker before opening the actual Android conversation. Test the camera, picking two or three photos, overlapped preview, and microphone.
++* The test credentials are not built in and do not survive leaving the conversation for the fixture screen or process termination. The test app can store its own encrypted chat history in its separate sandbox.
++* The package uses a temporary development signing identity; do not publish a signing key. This does not replace production and uses only the test Worker for protocol traffic.
++
++Build with the Android SDK and set `ANDROID_PLATFORM_JAR` to the installed API 36+ platform JAR if the default JAR path is unavailable. Supply a separate test keystore via `BETWEEN_KEYSTORE` and alias via `BETWEEN_KEY_ALIAS`, then run `bash build-apk.sh /path/to/Partner-Android-2.7.5-Media-Lab.apk`.
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -4,11 +4,11 @@
+     compileSdk 36
+     buildToolsVersion "36.0.0"
+     defaultConfig {
+-        applicationId 'app.betweenus.diary'
++        applicationId 'app.betweenus.diary.mediastaging'
+         minSdk 26
+         targetSdk 36
+         versionCode 48
+-        versionName '2.7.5'
++        versionName '2.7.5-media-lab.1'
+     }
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_1_8
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -2,14 +2,8 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+     <uses-permission android:name="android.permission.INTERNET"/>
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+-    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+     <queries>
+         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_BROWSER"/></intent>
+         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="geo"/></intent>
+@@ -19,27 +13,15 @@
+         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+         android:usesCleartextTraffic="false" android:allowBackup="false" android:fullBackupContent="false"
+         android:dataExtractionRules="@xml/extraction_rules" android:supportsRtl="true">
+-        <activity android:name="app.betweenus.diary.MainActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize">
++        <activity android:name="app.betweenus.diary.MediaLabEntry" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN"/>
+                 <category android:name="android.intent.category.LAUNCHER"/>
+             </intent-filter>
+         </activity>
+-        <activity android:name="app.betweenus.diary.AccountActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+-        <activity android:name="app.betweenus.diary.SharedSpaceActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+         <activity android:name="app.betweenus.diary.PartnerContactActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+-        <activity android:name="app.betweenus.diary.DateFootprintActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+         <provider android:name="app.betweenus.diary.GiftCaptureProvider"
+             android:authorities="${applicationId}.fileprovider"
+             android:exported="false" android:grantUriPermissions="true"/>
+-        <receiver android:name="app.betweenus.diary.ReminderReceiver" android:exported="false">
+-            <intent-filter>
+-                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+-                <action android:name="android.intent.action.TIME_SET"/>
+-                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+-                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+-            </intent-filter>
+-        </receiver>
+     </application>
+ </manifest>
+diff --git a/android/app/src/main/java/app/betweenus/diary/MediaLabEntry.java b/android/app/src/main/java/app/betweenus/diary/MediaLabEntry.java
+new file mode 100644
+--- /dev/null
++++ b/android/app/src/main/java/app/betweenus/diary/MediaLabEntry.java
+@@ -0,0 +1,76 @@
++package app.betweenus.diary;
++
++import android.app.Activity;
++import android.content.Intent;
++import android.graphics.Typeface;
++import android.os.Bundle;
++import android.text.InputFilter;
++import android.text.InputType;
++import android.view.ViewGroup;
++import android.view.WindowManager;
++import android.widget.Button;
++import android.widget.EditText;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++import org.json.JSONObject;
++
++/** Launcher for the isolated media fixture. It never loads a diary or writes the fixture to disk. */
++public final class MediaLabEntry extends Activity {
++    static volatile Fixture active;
++    static final class Fixture {
++        final String token,space,actor,peer,circle;
++        Fixture(String input) throws Exception {
++            JSONObject v=new JSONObject(input);
++            if(v.length()!=5)throw new IllegalArgumentException();
++            token=hex(v.getString("token"));circle=hex(v.getString("circle"));
++            space=v.getString("space");actor=v.getString("actor");peer=v.getString("peer");
++            if(!SharedCipher.isID(space)||!SharedCipher.isID(actor)||!SharedCipher.isID(peer)||actor.equals(peer))
++                throw new IllegalArgumentException();
++        }
++        static String hex(String value){
++            if(!value.matches("[0-9a-f]{64}"))throw new IllegalArgumentException();return value;
++        }
++    }
++    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
++    @Override protected void onCreate(Bundle state){
++        super.onCreate(state);
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
++        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
++        ScrollView scroll=new ScrollView(this);
++        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
++        body.setPadding(dp(24),dp(20),dp(24),dp(24));
++        scroll.addView(body);setContentView(scroll);
++        if(android.os.Build.VERSION.SDK_INT>=30)
++            scroll.setOnApplyWindowInsetsListener((v,insets)->{
++                android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|
++                    android.view.WindowInsets.Type.displayCutout());
++                scroll.setPadding(safe.left,safe.top,safe.right,safe.bottom);
++                return insets;
++            });
++        else scroll.setFitsSystemWindows(true);
++        TextView title=new TextView(this);title.setText("伴侣·联调");title.setTextSize(32);
++        title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);body.addView(title);
++        TextView info=new TextView(this);info.setText("只连独立测试服务器。请勿输入正式账号或发送私人照片。");
++        info.setTextSize(16);info.setPadding(0,dp(10),0,dp(16));body.addView(info);
++        EditText input=new EditText(this);input.setHint("粘贴联调配置 JSON");
++        input.setContentDescription("联调配置 JSON");input.setSaveEnabled(false);
++        input.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
++        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
++        input.setMinLines(3);input.setMaxLines(6);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1400)});
++        body.addView(input,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
++        TextView status=new TextView(this);status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
++        body.addView(status);
++        Button start=new Button(this);start.setText("打开联调聊天");body.addView(start);
++        start.setOnClickListener(v->{
++            try{
++                active=new Fixture(input.getText().toString());
++                input.setText("");status.setText("");
++                startActivity(new Intent(this,PartnerContactActivity.class).putExtra("language","zh-Hans"));
++            }catch(Exception e){
++                active=null;status.setText("配置格式无效。请粘贴完整的联调 JSON。");
++            }
++        });
++    }
++    @Override protected void onResume(){super.onResume();active=null;}
++}
+diff --git a/android/app/src/main/java/app/betweenus/diary/PartnerContactActivity.java b/android/app/src/main/java/app/betweenus/diary/PartnerContactActivity.java
+--- a/android/app/src/main/java/app/betweenus/diary/PartnerContactActivity.java
++++ b/android/app/src/main/java/app/betweenus/diary/PartnerContactActivity.java
+@@ -123,6 +123,7 @@
+     private Button send, start, stop, map;
+     private View camera,voice;
+     private ContactMediaUi nativeMedia;
++    private MediaLabEntry.Fixture labFixture;
+     private volatile boolean mediaResumed;
+     private boolean mediaProbeRunning;
+     private int mediaGeneration;
+@@ -160,7 +161,9 @@
+         super.onCreate(stateBundle);
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+         vault=new SharedSecureStore(this);
+-        chatMode=getIntent().getBooleanExtra("chat",false);
++        labFixture=MediaLabEntry.active;
++        if(labFixture==null){finish();return;}
++        chatMode=true;
+         lang=getIntent().getStringExtra("language");
+         if(chatMode){
+             history=new ContactChat.HistoryDisk(getNoBackupFilesDir().toPath().resolve("encrypted-chat-v1"));
+@@ -192,14 +195,8 @@
+         }
+     }
+ 
+-    private static JSONObject savedSession(SharedSecureStore vault)throws Exception {
+-        String raw=vault.get("last_session");
+-        if(raw==null)throw new SyncPilot.Problem(401,"login_required");
+-        return new JSONObject(raw);
+-    }
+     private void ensureCurrent(Scope expected)throws Exception {
+-        JSONObject saved=savedSession(vault);
+-        if(!expected.name.equals(saved.optString("name"))||!expected.token.equals(saved.optString("token")))
++        if(labFixture==null || MediaLabEntry.active!=labFixture || !expected.token.equals(labFixture.token))
+             throw new SyncPilot.Problem(401,"login_required");
+     }
+     private static String route(String path) throws IOException {
+@@ -208,76 +205,26 @@
+     }
+ 
+     @Override protected void onPrivateReady() {
++        final MediaLabEntry.Fixture fixture=labFixture;
++        if(fixture==null || MediaLabEntry.active!=fixture){finish();return;}
++        state.setVisibility(View.VISIBLE);
+         visible=true;
+         if(valid&&scope!=null){
+-            if(chatMode){
+-                boolean follow=nearBottom();renderMessages(follow,follow?null:firstVisible());
+-                pendingRefresh=busy;if(nativeMedia!=null)nativeMedia.foregroundResumed();probeMedia(scope);
+-            }
+-            if(!chatMode)expirePeer();
++            boolean follow=nearBottom();renderMessages(follow,follow?null:firstVisible());
++            pendingRefresh=busy;if(nativeMedia!=null)nativeMedia.foregroundResumed();probeMedia(scope);
+             handler.removeCallbacks(heartbeat);handler.post(heartbeat);refresh();
+             return;
+         }
+         requests.execute(()->{
+             try {
+-                JSONObject stored=savedSession(vault);
+-                String name=stored.getString("name"),token=stored.getString("token");
+-                if(chatMode){
+-                    Scope cached=null;
+-                    try{
+-                        String raw=vault.get("chat-scope:"+name);
+-                        if(raw!=null){
+-                            JSONObject data=new JSONObject(raw);
+-                            if(ContactChat.fingerprint(token).equals(data.getString("session"))){
+-                                String space=data.getString("space");
+-                                String circle=vault.get("circle:"+name+":"+space);
+-                                if(circle!=null)cached=new Scope(name,token,space,data.getString("actor"),data.getString("peer"),circle);
+-                            }
+-                        }
+-                        if(cached!=null)openChat(cached,false);
+-                    }catch(Exception invalidCache){cached=null;}
+-                    try{
+-                        Scope checked=serverScope(name,token);
+-                        try{
+-                            ensureCurrent(checked);
+-                            String hash=AccountLocalCleanup.chatHash(checked.space,checked.actor,checked.peer);
+-                            if(hash!=null)vault.put("chat-cache:"+name+":"+hash,"v1");
+-                            vault.put("chat-scope:"+name,new JSONObject().put("session",ContactChat.fingerprint(token))
+-                                .put("space",checked.space).put("actor",checked.actor).put("peer",checked.peer).toString());
+-                        }catch(Exception cacheUnavailable){}
+-                        if(cached!=null&&!sameConversation(cached,checked))eraseChat(cached,false);
+-                        if(cached==null||!samePair(cached,checked))openChat(checked,true);
+-                        else runOnUiThread(()->{if(visible&&valid&&scope!=null&&samePair(scope,checked)){
+-                            restoreVerifiedDraft(checked);probeMedia(scope);
+-                            if(pending==null)state.setVisibility(View.GONE);
+-                            handler.removeCallbacks(heartbeat);handler.post(heartbeat);
+-                        }});
+-                    }catch(Exception connection){
+-                        if(cached!=null&&pairGone(connection))eraseChat(cached,true);
+-                        runOnUiThread(()->{
+-                            if(!visible)return;
+-                            if(scopeLost(connection))invalidate(connection);
+-                            else if(!valid)state.setText(tr(problem(connection)));
+-                            else{
+-                                showStatus(tr("连接不稳定，仍可查看本机消息。"));
+-                                handler.removeCallbacks(heartbeat);handler.post(heartbeat);
+-                            }
+-                        });
+-                    }
+-                    return;
+-                }
+-                Scope loaded=serverScope(name,token);
+-                ContactLocationWire loc=new ContactLocationWire(loaded.space,loaded.peer,(path,body)->{
+-                    ensureCurrent(loaded);
+-                    return SyncPilot.contact(route(path),body,loaded.token);
+-                });
+-                runOnUiThread(()->{
+-                    if(!visible)return;
+-                    scope=loaded;location=loc;valid=true;state.setText(tr("已连接。"));
+-                    start.setEnabled(true);handler.post(heartbeat);
+-                });
+-            }catch(Exception e){
+-                runOnUiThread(()->{if(visible)state.setText(tr(problem(e)));});
++                Scope verified=new Scope("media_lab",fixture.token,fixture.space,fixture.actor,fixture.peer,fixture.circle);
++                ensureCurrent(verified);
++                JSONObject result=SyncPilot.contact("status",new JSONObject().put("space",fixture.space),fixture.token);
++                if(!fixture.space.equals(result.getString("space"))||!fixture.actor.equals(result.getString("actor"))||
++                    !fixture.peer.equals(result.getString("peer"))) throw new SyncPilot.Problem(403,"pair_required");
++                ensureCurrent(verified);openChat(verified,true);
++            } catch(Exception invalid){
++                runOnUiThread(()->{if(visible)state.setText("联调连接失败或配置已过期，返回后重新输入测试配置。");});
+             }
+         });
+     }
+@@ -306,16 +253,6 @@
+             if(pending!=null)showStatus(tr("发送未确认。可以重试同一条消息，不会重复发送。"));
+             renderMessages(nearBottom(),null);
+         }catch(Exception stale){MEMORY_DRAFT.clear();}
+-    }
+-    private Scope serverScope(String name,String token)throws Exception {
+-        JSONObject me=SyncPilot.sharedCall("me",null,token);
+-        String space=me.optString("space");
+-        if(!me.optBoolean("bound")||!SharedCipher.isID(space))throw new SyncPilot.Problem(403,"pair_required");
+-        String circle=vault.get("circle:"+name+":"+space);
+-        if(circle==null)throw new SyncPilot.Problem(409,"key_missing");
+-        JSONObject response=SyncPilot.contact("status",new JSONObject().put("space",space),token);
+-        if(!space.equals(response.getString("space")))throw new SyncPilot.Problem(409,"space_changed");
+-        return new Scope(name,token,space,response.getString("actor"),response.getString("peer"),circle);
+     }
+     private ContactChat.Scope checked(Scope value)throws Exception {
+         return new ContactChat.Scope(value.space,value.actor,value.peer,value.circle);
+@@ -956,29 +893,9 @@
+         if(linkJob!=null){linkJob.cancel(true);linkJob=null;}
+     }
+     private void generateLinkCard(){
+-        if(!isPrivateReady()||!mediaForeground()||!valid||linkNetwork.isShutdown()||draft==null)return;
+-        ChatLinkPreview value=ChatLinkPreview.first(draft.getText().toString());
+-        if(value==null||!value.exact.equals(draft.getText().toString().trim())||
+-            ChatLinkMetadata.publicLookup(value)==null||value.exact.equals(dismissedLink))return;
+-        cancelLinkLookup();previewActiveURL=value.exact;int epoch=previewGeneration;makePreview.setEnabled(false);
+-        final Scope owner=scope;
+-        linkJob=linkNetwork.submit(()->{
+-            ChatLinkMetadata.Card reply=null;
+-            try{reply=ChatLinkMetadata.lookup(value,()->mediaForeground()&&scope==owner&&value.exact.equals(previewActiveURL)&&
+-                !Thread.currentThread().isInterrupted());}
+-            catch(Exception ignored){}
+-            ChatLinkMetadata.Card produced=reply;
+-            runOnUiThread(()->{
+-                if(epoch!=previewGeneration)return;
+-                previewActiveURL=null;linkJob=null;
+-                if(!isPrivateReady()||!mediaForeground()||scope!=owner)return;
+-                generatedLink=produced;
+-                if(produced==null)showStatus(tr("无法生成链接预览，将保留原链接。"));
+-                else mediaClearStatus();
+-                updateLinkCard();
+-            });
+-        });
+-    }
++        showStatus("联调版不请求外部网页预览。");
++    }
++
+     private View messageLink(ChatLinkPreview link,ChatLinkMetadata.Card details){
+         LinearLayout card=column(this);
+         card.setPadding(dp(10),dp(8),dp(10),dp(8));card.setMinimumHeight(dp(48));card.setFocusable(true);
+diff --git a/android/app/src/main/java/app/betweenus/diary/SyncPilot.java b/android/app/src/main/java/app/betweenus/diary/SyncPilot.java
+--- a/android/app/src/main/java/app/betweenus/diary/SyncPilot.java
++++ b/android/app/src/main/java/app/betweenus/diary/SyncPilot.java
+@@ -17,14 +17,14 @@
+ final class SyncPilot {
+     static final String[] TITLES = {"测试：湖边散步","测试：周末电影","测试：下午茶","测试：时间已调整"};
+     static final String[] KINDS = {"date","plan"};
+-    static final String DEDICATED = "https://partner-sync.shidoudou.ccwu.cc";
++    static final String DEDICATED = "https://partner-chat-media-staging.douxiaozhudehao.workers.dev";
+     private static final String HOST = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+     private static final int RESPONSE_MAX = 1024 * 1024;
+ 
+     static String endpoint(String input) {
+         String value = input.trim();
+         if (value.endsWith("/")) value = value.substring(0,value.length()-1);
+-        if (!DEDICATED.equals(value) && !value.matches("https://"+HOST+"\\."+HOST+"\\.workers\\.dev"))
++        if (!DEDICATED.equals(value))
+             throw new IllegalArgumentException("请输入此版支持的同步专用 HTTPS 地址（不带路径）。");
+         return value;
+     }
+diff --git a/android/app/src/main/res/values/themes.xml b/android/app/src/main/res/values/themes.xml
+--- a/android/app/src/main/res/values/themes.xml
++++ b/android/app/src/main/res/values/themes.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">伴侣</string>
++    <string name="app_name">伴侣·联调</string>
+     <style name="DiaryTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+         <item name="android:fontFamily">sans</item>
+         <item name="android:colorAccent">#BD4774</item>
+diff --git a/android/app/src/main/res/values-b+zh+Hans/app_name.xml b/android/app/src/main/res/values-b+zh+Hans/app_name.xml
+--- a/android/app/src/main/res/values-b+zh+Hans/app_name.xml
++++ b/android/app/src/main/res/values-b+zh+Hans/app_name.xml
+@@ -1,2 +1,2 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<resources><string name="app_name">伴侣</string></resources>
++<resources><string name="app_name">伴侣·联调</string></resources>
+diff --git a/android/app/src/main/res/values-b+zh+Hant/app_name.xml b/android/app/src/main/res/values-b+zh+Hant/app_name.xml
+--- a/android/app/src/main/res/values-b+zh+Hant/app_name.xml
++++ b/android/app/src/main/res/values-b+zh+Hant/app_name.xml
+@@ -1,2 +1,2 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<resources><string name="app_name">伴侶</string></resources>
++<resources><string name="app_name">伴侣·联调</string></resources>
+diff --git a/android/app/src/main/res/values-en/app_name.xml b/android/app/src/main/res/values-en/app_name.xml
+--- a/android/app/src/main/res/values-en/app_name.xml
++++ b/android/app/src/main/res/values-en/app_name.xml
+@@ -1,2 +1,2 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<resources><string name="app_name">Partner</string></resources>
++<resources><string name="app_name">伴侣·联调</string></resources>
+diff --git a/android/app/src/main/res/values-ja/app_name.xml b/android/app/src/main/res/values-ja/app_name.xml
+--- a/android/app/src/main/res/values-ja/app_name.xml
++++ b/android/app/src/main/res/values-ja/app_name.xml
+@@ -1,2 +1,2 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<resources><string name="app_name">パートナー</string></resources>
++<resources><string name="app_name">伴侣·联调</string></resources>
+diff --git a/android/app/src/main/res/values-ko/app_name.xml b/android/app/src/main/res/values-ko/app_name.xml
+--- a/android/app/src/main/res/values-ko/app_name.xml
++++ b/android/app/src/main/res/values-ko/app_name.xml
+@@ -1,2 +1,2 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<resources><string name="app_name">연인</string></resources>
++<resources><string name="app_name">伴侣·联调</string></resources>
+diff --git a/android/checks/SyncPilotTest.java b/android/checks/SyncPilotTest.java
+--- a/android/checks/SyncPilotTest.java
++++ b/android/checks/SyncPilotTest.java
+@@ -9,7 +9,9 @@
+     }
+     public static void main(String[] ignored) throws Exception {
+         String host="https://sample.couple.workers.dev", a="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+-        check(SyncPilot.endpoint("  "+host+"/ ").equals(host));
++        check(SyncPilot.endpoint("  "+SyncPilot.DEDICATED+"/ ").equals(SyncPilot.DEDICATED));
++        reject(()->SyncPilot.endpoint(host));
++        reject(()->SyncPilot.endpoint("https://partner-sync.shidoudou.ccwu.cc"));
+         for(String v:new String[]{"http://sample.couple.workers.dev",host+"/x",host+"?x=1",host+"#note",host+":443",
+               host+"@example.com","https://workers.dev","https://sample.couple.workers.dev.example.com","https://sample..workers.dev"}) reject(()->SyncPilot.endpoint(v));
+         check(SyncPilot.endpoint(SyncPilot.DEDICATED+"/").equals(SyncPilot.DEDICATED));

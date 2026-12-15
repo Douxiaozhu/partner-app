@@ -1,0 +1,314 @@
+--- a/ios/BetweenUs/BetweenUsApp.swift
++++ b/ios/BetweenUs/BetweenUsApp.swift
+@@ -8,7 +8,6 @@
+ import Combine
+ import UserNotifications
+ 
+-@main
+ @MainActor
+ struct BetweenUsApp: App {
+     @UIApplicationDelegateAdaptor(LocalAlertRouter.self) private var alerts
+@@ -873,3 +872,107 @@
+     }
+ }
+ 
++
++
++/// Separate lab entry point. Never instantiates the real account, diary or sync coordinator.
++@main
++@MainActor
++struct MediaStagingApp: App {
++    var body: some Scene {
++        WindowGroup { MediaStagingView().tint(Color(red:0.11,green:0.49,blue:0.34)) }
++    }
++}
++
++@MainActor
++private struct MediaStagingView: View {
++    private struct Access: Decodable {
++        let token, space, actor, peer, circle: String
++        let expiresAt: Int64?
++    }
++    private struct Ready {
++        let access: Access
++        let scope: ContactChat.Scope
++        let media: ChatMediaTransport
++        let lease: ContactChat.ComposerMemory.Lease
++    }
++
++    @State private var text = ""
++    @State private var notice = ""
++    @State private var ready: Ready?
++    @State private var draftMemory = ContactChat.ComposerMemory()
++    @FocusState private var typing: Bool
++    @Environment(\.scenePhase) private var phase
++
++    var body: some View {
++        NavigationStack {
++            if let ready {
++                ContactChatPanel(client: .init(scope: ready.scope, request: { path, data in
++                    do { return (200, try await SyncPilotWire.contact(path, body: data, token: ready.access.token)) }
++                    catch let problem as SyncPilotWire.Problem {
++                        throw ContactChat.Failure.rejected(problem.status, problem.code)
++                    }
++                }), selfID: ready.access.actor, draftMemory: draftMemory,
++                    composerLease: ready.lease, media: ready.media,
++                    authorizeMedia: { draftMemory.isCurrent(ready.lease) },
++                    invalidated: { _, _ in close("测试凭据失效，请获取新的联调配置。") })
++                    .id(ready.lease.identity)
++                    .navigationTitle("附件联调")
++                    .navigationBarTitleDisplayMode(.inline)
++                    .toolbar {
++                        ToolbarItem(placement: .topBarLeading) {
++                            Button("返回", systemImage: "chevron.backward") { close() }
++                                .labelStyle(.iconOnly).accessibilityLabel("退出测试会话")
++                        }
++                    }
++            } else {
++                Form {
++                    Section {
++                        Label("只连接独立测试服务", systemImage: "lock.shield")
++                        Text("请使用单独发给你的测试配置。不要输入正式账号，也不要发送私人照片或语音。")
++                    }
++                    Section("测试配置") {
++                        SecureField("粘贴测试配置", text: $text)
++                            .textInputAutocapitalization(.never)
++                            .autocorrectionDisabled()
++                            .focused($typing)
++                            .accessibilityIdentifier("partner.lab.configuration")
++                            .onSubmit(connect)
++                        Button("进入联调", action: connect)
++                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
++                            .accessibilityIdentifier("partner.lab.connect")
++                        if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
++                    }
++                }.navigationTitle("伴侣 · 附件联调")
++            }
++        }
++        .overlay { if phase != .active { Color(uiColor:.systemBackground).ignoresSafeArea() } }
++        .accessibilityHidden(phase != .active)
++    }
++
++    private func connect() {
++        defer { text = ""; typing = false }
++        do {
++            let bytes = Data(text.trimmingCharacters(in:.whitespacesAndNewlines).utf8)
++            guard bytes.count <= 2048 else { throw ContactChat.Failure.badScope }
++            let a = try JSONDecoder().decode(Access.self, from:bytes)
++            if let expiry = a.expiresAt, Double(expiry) <= Date().timeIntervalSince1970 * 1000 {
++                notice = "测试配置已过期，请获取新的联调配置。"; return
++            }
++            let token = try SyncPilotWire.key(a.token)
++            guard token == a.token else { throw ContactChat.Failure.badScope }
++            let scope = try ContactChat.Scope(space:a.space,actor:a.actor,peer:a.peer,circle:a.circle)
++            let audience = try ChatMediaCodec.Audience(circle:a.circle,pair:a.space,actor:a.actor,peer:a.peer)
++            let owner = a.actor < a.peer ? "media_lab_a" : "media_lab_b"
++            draftMemory.updateAccount(owner)
++            guard let lease = draftMemory.resume(owner:owner,scope:scope) else { throw ContactChat.Failure.badScope }
++            ready = .init(access:a,scope:scope,media:.live(audience:audience,token:token),lease:lease)
++            notice = ""
++        } catch { close("测试配置无效，请完整粘贴新的联调配置。") }
++    }
++
++    private func close(_ message:String = "") {
++        draftMemory = ContactChat.ComposerMemory()
++        ready = nil
++        notice = message
++    }
++}
+--- a/ios/BetweenUs/ContactChatPanel.swift
++++ b/ios/BetweenUs/ContactChatPanel.swift
+@@ -415,17 +415,13 @@
+ 
+     private var attachmentMenu: some View {
+         Menu {
++            if mediaCaps == nil { Text("附件服务未连接") }
+             if mediaCaps != nil {
+                 Button(L("从相册选图"),systemImage:"photo.on.rectangle") {
+                     typing=false
+                     voice.stopPlayer()
+                     albumOpen=true
+                 }.disabled(!canStartMedia)
+-            }
+-            Button(L("位置"),systemImage:"mappin.and.ellipse") {
+-                typing=false
+-                locationSession=viewID
+-                showLocationPicker=true
+             }
+         } label: {
+             Image(systemName:"plus").font(.system(size:19,weight:.medium))
+@@ -456,21 +452,25 @@
+                     Image(systemName:"camera").frame(width:44,height:44)
+                 }.buttonStyle(.plain).accessibilityLabel(L("拍照")).disabled(!canStartMedia)
+             }
+-            Button(action:send) {
+-                Group {
+-                    if busy { ProgressView().tint(.white) }
+-                    else { Image(systemName:"arrow.up").font(.system(size:17,weight:.bold)) }
+-                }
+-                .frame(width:44,height:44)
+-                .foregroundStyle(.white)
+-                .background(canSend ? Color.accentColor : Color.secondary.opacity(0.34),in:Circle())
+-            }
+-            .buttonStyle(.plain).disabled(!canSend).accessibilityLabel(L("发送"))
+-            .accessibilityIdentifier("partner.chat.send")
+-            if mediaCaps != nil {
++            if mediaCaps == nil || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy {
++                Button(action:send) {
++                    Group {
++                        if busy { ProgressView().tint(.white) }
++                        else { Image(systemName:"arrow.up").font(.system(size:17,weight:.bold)) }
++                    }
++                    .frame(width:44,height:44)
++                    .foregroundStyle(.white)
++                    .background(canSend ? Color.accentColor : Color.secondary.opacity(0.34),in:Circle())
++                }
++                .buttonStyle(.plain).disabled(!canSend).accessibilityLabel(L("发送"))
++                .accessibilityIdentifier("partner.chat.send")
++            } else {
+                 Button(action:startVoice) {
+-                    Image(systemName:"mic").frame(width:44,height:44)
++                    Image(systemName:"mic.fill").frame(width:44,height:44)
++                        .foregroundStyle(.white)
++                        .background(canStartMedia ? Color.accentColor : Color.secondary.opacity(0.34),in:Circle())
+                 }.buttonStyle(.plain).accessibilityLabel(L("录制语音")).disabled(!canStartMedia)
++                 .accessibilityIdentifier("partner.chat.voice")
+             }
+         }
+     }
+--- a/ios/BetweenUs/SyncPilotWire.swift
++++ b/ios/BetweenUs/SyncPilotWire.swift
+@@ -9,7 +9,7 @@
+ enum SyncPilotWire {
+     static let titles = ["测试：湖边散步", "测试：周末电影", "测试：下午茶", "测试：时间已调整"]
+     static let kinds = ["date", "plan"]
+-    static let dedicated = "https://partner-sync.shidoudou.ccwu.cc"
++    static let dedicated = "https://partner-chat-media-staging.douxiaozhudehao.workers.dev"
+     private static let host = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+     struct Problem: LocalizedError {
+         let status: Int
+@@ -69,7 +69,7 @@
+     static func endpoint(_ input: String) throws -> String {
+         var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+         if value.hasSuffix("/") { value.removeLast() }
+-        guard value == dedicated || value.range(of: #"\Ahttps://"# + host + #"\."# + host + #"\.workers\.dev\z"#, options: .regularExpression) != nil
++        guard value == dedicated
+         else { throw Problem(status: 0, code: "endpoint") }
+         return value
+     }
+--- a/ios/BetweenUs/en.lproj/InfoPlist.strings
++++ b/ios/BetweenUs/en.lproj/InfoPlist.strings
+@@ -1,5 +1,5 @@
+ /* Localized label displayed on the iPhone Home Screen. */
+-"CFBundleDisplayName" = "Partner";
++"CFBundleDisplayName" = "Partner Lab";
+ "NSCameraUsageDescription" = "Partner uses the camera only when you take a photo for chat, a date, a journal entry, a gift, or your profile.";
+ "NSMicrophoneUsageDescription" = "Partner uses the microphone only when you choose to record a voice message.";
+ 
+--- a/ios/BetweenUs/ja.lproj/InfoPlist.strings
++++ b/ios/BetweenUs/ja.lproj/InfoPlist.strings
+@@ -1,5 +1,5 @@
+ /* Localized label displayed on the iPhone Home Screen. */
+-"CFBundleDisplayName" = "パートナー";
++"CFBundleDisplayName" = "Partner ラボ";
+ "NSCameraUsageDescription" = "チャット、デート、日記、ギフト、プロフィールの写真を撮るときに限り、カメラを使用します。";
+ "NSMicrophoneUsageDescription" = "チャットで自分から音声メッセージを録音するときだけマイクを使用します。";
+ 
+--- a/ios/BetweenUs/ko.lproj/InfoPlist.strings
++++ b/ios/BetweenUs/ko.lproj/InfoPlist.strings
+@@ -1,5 +1,5 @@
+ /* Localized label displayed on the iPhone Home Screen. */
+-"CFBundleDisplayName" = "연인";
++"CFBundleDisplayName" = "Partner 실험실";
+ "NSCameraUsageDescription" = "채팅, 데이트, 일기, 선물 또는 프로필 사진을 직접 촬영할 때만 카메라를 사용합니다.";
+ "NSMicrophoneUsageDescription" = "채팅에서 음성 메시지를 직접 녹음할 때만 마이크를 사용합니다.";
+ 
+--- a/ios/BetweenUs/zh-Hans.lproj/InfoPlist.strings
++++ b/ios/BetweenUs/zh-Hans.lproj/InfoPlist.strings
+@@ -1,5 +1,5 @@
+ /* Localized label displayed on the iPhone Home Screen. */
+-"CFBundleDisplayName" = "伴侣";
++"CFBundleDisplayName" = "伴侣联调";
+ "NSCameraUsageDescription" = "只有点拍照时才会用相机，供你拍摄聊天、约会、日记、礼物或头像照片。";
+ "NSMicrophoneUsageDescription" = "只在你主动录制聊天语音时使用麦克风。";
+ 
+--- a/ios/BetweenUs/zh-Hant.lproj/InfoPlist.strings
++++ b/ios/BetweenUs/zh-Hant.lproj/InfoPlist.strings
+@@ -1,5 +1,5 @@
+ /* Localized label displayed on the iPhone Home Screen. */
+-"CFBundleDisplayName" = "伴侶";
++"CFBundleDisplayName" = "伴侶聯調";
+ "NSCameraUsageDescription" = "僅在你點選拍照時使用相機，以拍攝聊天、約會、日記、禮物或頭像照片。";
+ "NSMicrophoneUsageDescription" = "僅在你主動錄製聊天語音時使用麥克風。";
+ 
+--- a/ios/BetweenUs.xcodeproj/project.pbxproj
++++ b/ios/BetweenUs.xcodeproj/project.pbxproj
+@@ -473,9 +473,9 @@
+ 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
+ 				CODE_SIGN_STYLE = "Automatic";
+-				CURRENT_PROJECT_VERSION = "41";
++				CURRENT_PROJECT_VERSION = "42";
+ 				GENERATE_INFOPLIST_FILE = "YES";
+-				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
++				INFOPLIST_KEY_CFBundleDisplayName = "伴侣联调";
+ 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+ 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "只在你选择日历同步时，添加或更新本手帐关联的约会，不查看无关日程。";
+ 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "当你确认导出时，把这一项待办复制到你选的提醒事项列表。App 不读取现有提醒内容。";
+@@ -491,7 +491,7 @@
+ 					"@executable_path/Frameworks",
+ 				);
+ 				MARKETING_VERSION = "2.7.5";
+-				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
++				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary.mediastaging";
+ 				PRODUCT_NAME = "$(TARGET_NAME)";
+ 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+ 				SUPPORTS_MACCATALYST = "NO";
+@@ -506,9 +506,9 @@
+ 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
+ 				CODE_SIGN_STYLE = "Automatic";
+-				CURRENT_PROJECT_VERSION = "41";
++				CURRENT_PROJECT_VERSION = "42";
+ 				GENERATE_INFOPLIST_FILE = "YES";
+-				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
++				INFOPLIST_KEY_CFBundleDisplayName = "伴侣联调";
+ 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+ 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "只在你选择日历同步时，添加或更新本手帐关联的约会，不查看无关日程。";
+ 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "当你确认导出时，把这一项待办复制到你选的提醒事项列表。App 不读取现有提醒内容。";
+@@ -524,7 +524,7 @@
+ 					"@executable_path/Frameworks",
+ 				);
+ 				MARKETING_VERSION = "2.7.5";
+-				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
++				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary.mediastaging";
+ 				PRODUCT_NAME = "$(TARGET_NAME)";
+ 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+ 				SUPPORTS_MACCATALYST = "NO";
+--- /dev/null
++++ b/ios/README-LAB.md
+@@ -0,0 +1,15 @@
++# 《伴侣》iPhone 附件联调版
++
++此工程只用于独立 Cloudflare 测试环境。它不是正式《伴侣》的覆盖包；不会登录正式账号、读取旧手帐或聊天，也不会同步其他 App 数据。Bundle ID: `app.betweenus.offlinediary.mediastaging`。仅用无隐私的照片和语音样本。
++
++## 安装
++
++1. 解压，在装有支持 iOS 26 的 Xcode 的 Mac 上打开 `BetweenUs.xcodeproj`。
++2. 在 Signing & Capabilities 选择自己的 Team；选连接的 iPhone 为运行目标，点 Run。此 ZIP 不是预签 IPA。不要删除正式《伴侣》。
++3. 切到「伴侣联调」，粘贴单独提供的测试配置；对方使用分配给另一台设备的配置。退出重新打开后需要重新粘贴。
++
++测试配置要求为 JSON，含 `token`、`space`、`actor`、`peer`、`circle`；可附毫秒 Unix 时间戳 `expiresAt`。项目不附测试凭据，不要提交真实令牌或配置。测试会话可能过期，私人资料不要填入；联调成功不代表功能已向正式账号启用。
++
++## 联调步骤
++
++双方先各发一条纯文字；然后点右侧相机拍一张，从左侧「+」选两张、三张，逐张点开查看；输入框为空时点最右侧麦克风录制、试听、发送，再在对方设备播放。反向重复，检查返回按钮、授权拒绝、离线重试和长按引用。测试桶不是永久历史归档。
+--- a/ios/README.md
++++ b/ios/README.md
+@@ -1,4 +1,6 @@
+ # 伴侣 2.5.2
++
++> 附件联调专用包：请先读 [README-LAB.md](README-LAB.md)；下面是历史项目说明，不代表此包连接正式环境。
+ 
+ 请先阅读 [新版运行与预览说明](RELEASE-2.5.2.md)。首次安装使用账号注册或登录。已有本地手帐沿用原来的入口。双人共享需单独启用。
+ 
