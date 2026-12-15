@@ -449,28 +449,28 @@ struct ContactChatPanel: View {
     }
 
     private var composerAccessories: some View {
-        // The trailing accessory area can add real camera/voice actions without changing typing or attachment layout.
-        HStack(spacing:6) {
-            if mediaCaps != nil {
-                Button(action:openChatCamera) {
-                    Image(systemName:"camera").frame(width:44,height:44)
+        let showMediaControls = mediaCaps != nil && !busy &&
+            (voice.state == .recording || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        return HStack(spacing: 6) {
+            if showMediaControls {
+                Button(action: openChatCamera) {
+                    Image(systemName: "camera").frame(width: 44, height: 44)
                 }.buttonStyle(.plain).accessibilityLabel(L("拍照")).disabled(!canStartMedia)
-            }
-            Button(action:send) {
-                Group {
-                    if busy { ProgressView().tint(.white) }
-                    else { Image(systemName:"arrow.up").font(.system(size:17,weight:.bold)) }
-                }
-                .frame(width:44,height:44)
-                .foregroundStyle(.white)
-                .background(canSend ? Color.accentColor : Color.secondary.opacity(0.34),in:Circle())
-            }
-            .buttonStyle(.plain).disabled(!canSend).accessibilityLabel(L("发送"))
-            .accessibilityIdentifier("partner.chat.send")
-            if mediaCaps != nil {
-                Button(action:startVoice) {
-                    Image(systemName:"mic").frame(width:44,height:44)
+                Button(action: startVoice) {
+                    Image(systemName: "mic").frame(width: 44, height: 44)
                 }.buttonStyle(.plain).accessibilityLabel(L("录制语音")).disabled(!canStartMedia)
+            } else {
+                Button(action: send) {
+                    Group {
+                        if busy { ProgressView().tint(.white) }
+                        else { Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)) }
+                    }
+                    .frame(width: 44, height: 44)
+                    .foregroundStyle(.white)
+                    .background(canSend ? Color.accentColor : Color.secondary.opacity(0.34), in: Circle())
+                }
+                .buttonStyle(.plain).disabled(!canSend).accessibilityLabel(L("发送"))
+                .accessibilityIdentifier("partner.chat.send")
             }
         }
     }
