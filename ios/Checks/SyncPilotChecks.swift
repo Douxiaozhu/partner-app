@@ -32,6 +32,18 @@ struct SyncPilotChecks {
 
         typealias W = SyncPilotWire
         let host = "https://sample.couple.workers.dev"
+        let modes: [(URLError.Code, String)] = [
+            (.dnsLookupFailed,"找不到同步服务器的地址。"), (.timedOut,"连接同步服务器超时。"),
+            (.notConnectedToInternet,"当前网络无法连接同步服务器。"),
+            (.serverCertificateUntrusted,"无法验证同步服务器的安全连接。")
+        ]
+        for (code,expected) in modes {
+            let error = URLError(code,userInfo:[NSLocalizedDescriptionKey:"synthetic secret"])
+            precondition(W.connectionMessage(error) == expected)
+        }
+        precondition(W.connectionMessage(URLError(.cancelled)) == nil)
+        precondition(W.connectionMessage(W.Problem(status:503,code:"setup_required")) != nil)
+        precondition(W.connectionMessage(W.Problem(status:403,code:"pair_required")) == nil)
         let clean = try W.endpoint(" " + host + "/\n")
         precondition(clean == host)
         for v in ["http://sample.couple.workers.dev", host+"/x", host+"?x=1", host+"#note",

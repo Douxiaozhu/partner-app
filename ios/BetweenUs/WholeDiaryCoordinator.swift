@@ -167,6 +167,7 @@ import Network
                 catch let error as URLError {
                     if generation==activation && !Task.isCancelled && error.code != .cancelled {
                         waitToRetry(rateLimited:false)
+                        if let connection = SyncPilotWire.connectionMessage(error) { message = connection }
                     }
                 }
                 catch {

@@ -204,7 +204,23 @@ final class SyncPilot {
             throw new Problem(200,"unexpected_response");
         if(!r.optBoolean("ready"))throw new Problem(503,"setup_required");
     }
+    /** Display categories only: never pass through network exception text. */
+    static String connectionMessage(Exception error) {
+        if(error instanceof java.net.UnknownHostException)return "找不到同步服务器的地址。";
+        if(error instanceof java.net.SocketTimeoutException)return "连接同步服务器超时。";
+        if(error instanceof javax.net.ssl.SSLException)return "无法验证同步服务器的安全连接。";
+        if(error instanceof java.net.SocketException)return "当前网络无法连接同步服务器。";
+        if(error instanceof Problem){
+            int status=((Problem)error).status;
+            if(status>=500&&status<=599)return "同步服务暂不可用，请稍后再试。";
+        }
+        return null;
+    }
     static String explain(String language,Exception error) {
+        if(!(error instanceof Problem)){
+            String network=connectionMessage(error);
+            if(network!=null)return LocalCopy.text(language,network);
+        }
         if(!(error instanceof Problem))
             return LocalCopy.presentError(language,error,"本次操作没完成，可能是连接超时或本机存储不可用。待发送改动如已保存，可重新登录后重试。");
         Problem p=(Problem)error;

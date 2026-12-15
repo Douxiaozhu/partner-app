@@ -599,7 +599,7 @@ struct ContactChatPanel: View {
                     }
                 } else if error as? ChatMediaCodec.Failure == .tooLarge {
                     self.error="聊天附件超出大小限制。"
-                } else {self.error="无法处理聊天附件，请重试。"}
+                } else {self.error=SyncPilotWire.connectionMessage(error) ?? "无法处理聊天附件，请重试。"}
             }
         }
     }
@@ -1091,8 +1091,9 @@ struct ContactChatPanel: View {
         } else if sending,contact?.terminalSend==true {
             error=issue.localizedDescription
         } else if sending {
-            error=(contact == nil ? nil : contact?.errorDescription) ?? "还没收到发送确认，可以重试。"
+            error=contact?.errorDescription ?? SyncPilotWire.connectionMessage(issue) ?? "还没收到发送确认，可以重试。"
         } else {
+            if let connection = SyncPilotWire.connectionMessage(issue) { error=connection }
             reconnecting=true
         }
     }

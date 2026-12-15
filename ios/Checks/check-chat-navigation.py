@@ -14,7 +14,12 @@ assert ".toolbarVisibility(" not in root
 assert "NavigationLink { PartnerSharedMusic() }" in hub and "PartnerSharedAlbum()" in hub
 assert ".safeAreaInset(edge:.bottom,spacing:0) { composer }" in panel
 assert re.search(r"HStack\(alignment:\.bottom,spacing:9\)\s*\{\s*attachmentMenu\s*messageInput\.layoutPriority\(1\)\s*composerAccessories",panel)
-assert 'accessibilityIdentifier("partner.chat.attachments")' in panel and "Button(action:send)" in panel
+assert 'accessibilityIdentifier("partner.chat.attachments")' in panel
+assert re.search(r"Button\(action:\s*send\)",panel)
+assert 'accessibilityIdentifier("partner.chat.send")' in panel
+accessories = panel.split("if showMediaControls {",1)[1].split("private var canStartMedia:",1)[0]
+assert "Button(action: openChatCamera)" in accessories and "Button(action: startVoice)" in accessories
+assert accessories.index("} else {") < accessories.index("Button(action: send)")
 assert ".onDisappear" in panel and "rememberPosition()" in panel and "proxy.scrollTo(seq,anchor:.top)" in panel
 assert ".navigationBarBackButtonHidden" not in panel
 print("PASS: source routes only conversation to hidden native tabs; chat hub and its album/playlist retain native navigation and the attachment/input/accessory layout")

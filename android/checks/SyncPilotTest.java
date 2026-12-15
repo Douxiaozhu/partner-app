@@ -10,6 +10,13 @@ public final class SyncPilotTest {
     public static void main(String[] ignored) throws Exception {
         String host="https://sample.couple.workers.dev", a="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         check(SyncPilot.endpoint("  "+host+"/ ").equals(host));
+        check("找不到同步服务器的地址。".equals(SyncPilot.connectionMessage(new java.net.UnknownHostException("secret"))));
+        check("连接同步服务器超时。".equals(SyncPilot.connectionMessage(new java.net.SocketTimeoutException("secret"))));
+        check("当前网络无法连接同步服务器。".equals(SyncPilot.connectionMessage(new java.net.ConnectException("secret"))));
+        check("无法验证同步服务器的安全连接。".equals(SyncPilot.connectionMessage(new javax.net.ssl.SSLHandshakeException("secret"))));
+        check("同步服务暂不可用，请稍后再试。".equals(SyncPilot.connectionMessage(new SyncPilot.Problem(503,"setup_required"))));
+        check(SyncPilot.connectionMessage(new SyncPilot.Problem(403,"pair_required"))==null);
+        check(SyncPilot.connectionMessage(new java.io.IOException("private file"))==null);
         for(String v:new String[]{"http://sample.couple.workers.dev",host+"/x",host+"?x=1",host+"#note",host+":443",
               host+"@example.com","https://workers.dev","https://sample.couple.workers.dev.example.com","https://sample..workers.dev"}) reject(()->SyncPilot.endpoint(v));
         check(SyncPilot.endpoint(SyncPilot.DEDICATED+"/").equals(SyncPilot.DEDICATED));

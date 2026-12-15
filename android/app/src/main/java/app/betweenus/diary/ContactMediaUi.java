@@ -255,7 +255,8 @@ final class ContactMediaUi {
                     if(status==404||status==410||status==409){pending=null;host.mediaUpdate();show("聊天附件已失效，请重新选择。");return;}
                     if(status==401||status==403){pending=null;host.mediaUpdate();show("聊天附件暂不可用。");return;}
                 }
-                show("附件上传未完成，可从附件菜单重试。");
+                String connection=SyncPilot.connectionMessage(failed);
+                show(connection==null?"附件上传未完成，可从附件菜单重试。":connection);
             });
         });
     }

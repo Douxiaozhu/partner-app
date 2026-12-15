@@ -1,6 +1,11 @@
 import Foundation
 @main struct WholeDiaryOutboxChecks {
-    static func check(_ condition:Bool) { precondition(condition) }
+    static func check(_ condition:Bool,file:StaticString = #fileID,line:UInt = #line) {
+        if !condition {
+            FileHandle.standardError.write(Data("Outbox check failed at \(file):\(line)\n".utf8))
+            exit(1)
+        }
+    }
     @MainActor static func main() async throws {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:directory)}
@@ -37,9 +42,12 @@ import Foundation
         try one.hold(other)
         try reopened.quarantine(other)
         check(try one.pending().isEmpty)
-        let parked = try FileManager.default.subpathsOfDirectory(atPath:directory.path).filter { $0.contains(".private-") }
+        // Enumerate the known queue directory rather than all subpaths of the temporary root.
+        let queue = directory.appendingPathComponent("journal-v4-outbox/alice/" + scope, isDirectory: true)
+        let parked = try FileManager.default.contentsOfDirectory(at:queue,includingPropertiesForKeys:nil)
+            .filter { $0.lastPathComponent.hasPrefix(other.id + ".private-") }
         check(parked.count == 1)
-        let sealed = try Data(contentsOf:directory.appendingPathComponent(parked[0]))
+        let sealed = try Data(contentsOf:parked[0])
         check(try JSONDecoder().decode(WholeDiaryOutbox.Queued.self,from:sealed) == other)
         check(try await sender.flush(maximum:1) == 0)
         try one.hold(op)
@@ -67,6 +75,13 @@ import Foundation
         try one.removeUnsent(provenance,remoteVersion:1)
         let uncertain=try reopened.evidence().first(where:{$0.op.id==scopedID})
         check(uncertain?.op.nativeDigest==originalDigest)
+        let alias = directory.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at:alias,withDestinationURL:directory)
+        let aliasOutbox = try WholeDiaryOutbox(privateRoot:alias,account:"alice",space:scope)
+        let throughAlias = try aliasOutbox.evidence().first(where:{$0.op.id==scopedID})
+        check(throughAlias != nil)
+        if let throughAlias { try reopened.finishEvidence(throughAlias) }
+        check(try aliasOutbox.evidence().isEmpty)
         print("PASS: superseded unsent operation allows replacement and retains sealed late-ACK evidence")
         print("PASS: sealed private legacy operation removed from replay but kept locally")
         print("PASS: iOS outbox isolation, relaunch, exact retry and verified acknowledgement")

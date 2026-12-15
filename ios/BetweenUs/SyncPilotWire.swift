@@ -62,6 +62,24 @@ enum SyncPilotWire {
             }
         }
     }
+    /// UI-only classification. Do not expose URL, request body or error descriptions.
+    static func connectionMessage(_ error: Error) -> String? {
+        if let p = error as? Problem, (500...599).contains(p.status) {
+            return "同步服务暂不可用，请稍后再试。"
+        }
+        guard let url = error as? URLError else { return nil }
+        switch url.code {
+        case .cannotFindHost, .dnsLookupFailed: return "找不到同步服务器的地址。"
+        case .timedOut: return "连接同步服务器超时。"
+        case .notConnectedToInternet, .cannotConnectToHost, .networkConnectionLost,
+             .dataNotAllowed, .internationalRoamingOff: return "当前网络无法连接同步服务器。"
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
+            return "无法验证同步服务器的安全连接。"
+        default: return nil
+        }
+    }
+
     enum Route: String {
         case health, register, login, logout, me, records
         case invite = "pair/invite", join = "pair/join"

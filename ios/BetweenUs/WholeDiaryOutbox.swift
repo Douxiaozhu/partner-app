@@ -42,12 +42,13 @@ struct WholeDiaryOutbox {
         let values=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, let size=values.fileSize, (1...maximum).contains(size) else { throw fail() }
         let operation=try JSONDecoder().decode(Queued.self,from:Data(contentsOf:url))
-        let expected=try validate(operation).resolvingSymlinksInPath().standardizedFileURL.path
-        let actual=url.resolvingSymlinksInPath().standardizedFileURL.path
+        let expected = try validate(operation)
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        let expectedParent = root.resolvingSymlinksInPath().standardizedFileURL.path
+        guard parent == expectedParent else { throw fail() }
         if history {
-            guard url.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL,
-                  url.lastPathComponent.hasPrefix(operation.id + ".retry-") else { throw fail() }
-        } else if expected != actual { throw fail() }
+            guard url.lastPathComponent.hasPrefix(operation.id + ".retry-") else { throw fail() }
+        } else if expected.lastPathComponent != url.lastPathComponent { throw fail() }
         return operation
     }
     private func paths() throws -> [URL] {

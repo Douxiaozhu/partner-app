@@ -159,7 +159,7 @@ struct ContactFeatureView: View {
                 if [401,404].contains(problem.status) || ["space_changed","pair_required","login_required","consent_required"].contains(problem.code) {
                     invalidate(saved,status:problem.status,code:problem.code)
                 } else { issue = "暂时无法连接，稍后重试。" }
-            } else { issue = "暂时无法连接，稍后重试。" }
+            } else { issue = SyncPilotWire.connectionMessage(error) ?? "暂时无法连接，稍后重试。" }
         }
     }
 

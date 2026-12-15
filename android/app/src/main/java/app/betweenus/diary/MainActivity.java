@@ -359,7 +359,7 @@ public final class MainActivity extends Activity {
     private static boolean journalNetworkFailure(Exception error){
         if(error instanceof SyncPilot.Problem)return ((SyncPilot.Problem)error).status>=500;
         return error instanceof java.net.SocketException||error instanceof java.net.SocketTimeoutException||
-               error instanceof java.net.UnknownHostException;
+               error instanceof java.net.UnknownHostException || error instanceof javax.net.ssl.SSLException;
     }
     private String journalState="";
     private String receiveScope,receiveAccount;
@@ -419,7 +419,8 @@ public final class MainActivity extends Activity {
                         }
                     }else if(problem!=null){
                         if(transientError||slow){
-                            journalState=requested==null?"网络暂不可用，稍后自动重试。本机改动已保留。":"连接暂不稳定，稍后自动继续接收。";
+                            String connection=slow?null:SyncPilot.connectionMessage(problem);
+                            journalState=connection!=null?connection:(requested==null?"网络暂不可用，稍后自动重试。本机改动已保留。":"连接暂不稳定，稍后自动继续接收。");
                         }else if(problem instanceof SyncPilot.Problem){
                             SyncPilot.Problem api=(SyncPilot.Problem)problem;
                             if(api.status==401||"pair_required".equals(api.code)||"space_changed".equals(api.code)){

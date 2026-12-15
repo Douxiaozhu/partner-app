@@ -1520,7 +1520,8 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         if("chat_full".equals(code))return "这个聊天已达到首版容量，暂时不能发送新消息。";
         if("invalid_cipher".equals(code)||"bad_scope".equals(code))return "当前消息无法发送，原草稿已保留。";
         if("id_conflict".equals(code)||"message_conflict".equals(code)||"message_id_conflict".equals(code))return "这条消息已存在不同版本，请检查后再发送。";
-        return "暂时无法连接，请检查网络。";
+        String connection=SyncPilot.connectionMessage(e);
+        return connection==null?"暂时无法连接，请检查网络。":connection;
     }
 
     @Override protected void onPostResume(){mediaResumed=true;super.onPostResume();}
