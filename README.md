@@ -5,7 +5,7 @@
 [维护与贡献 / Contributing](CONTRIBUTING.md) · [软件许可 / MIT](LICENSE) · [授权范围 / Licensing scope](LICENSING.md)
 
 > **预览版下载 / Preview downloads:** [GitHub Releases](https://github.com/Douxiaozhu/partner-app/releases)
-> **最新源码 / Latest source / 最新原始碼 / 最新ソース / 최신 소스:** iOS · Android **2.7.7**. [五语更新说明 / Release notes](ios/RELEASE-2.7.7.md) · [发行版 / Releases](https://github.com/Douxiaozhu/partner-app/releases).
+> **最新源码 / Latest source / 最新原始碼 / 最新ソース / 최신 소스:** iOS · Android **2.7.8**. [五语更新说明 / Release notes](ios/RELEASE-2.7.8.md) · [发行版 / Releases](https://github.com/Douxiaozhu/partner-app/releases).
 > 安卓请下载具名 APK；iPhone 请下载具名 Xcode ZIP，在 Mac 上自行签名安装（不是 IPA）。
 > The tagged source and the named downloads serve different purposes. Choose the APK for Android, or the Xcode ZIP for signing on a Mac.
 
@@ -26,8 +26,8 @@
 
 | 从这里开始 | 链接 |
 | --- | --- |
-| 看完整更新史：从「我们的时光」初版到 2.7.7 | [CHANGELOG.md](CHANGELOG.md) |
-| 看当前版本改动 | [iOS 2.7.7](ios/RELEASE-2.7.7.md) · [Android 2.7.7](android/RELEASE-2.7.7.md) |
+| 看完整更新史：从「我们的时光」初版到 2.7.8 | [CHANGELOG.md](CHANGELOG.md) |
+| 看当前版本改动 | [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) |
 | 下历史源码和安卓安装包 | [按版本下载](https://github.com/Douxiaozhu/partner-app/releases) · [历史总归档](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件下载索引](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md) |
 
 **支持语言：** iPhone 和安卓均支持简体中文、繁體中文、English、日本語和한국어。在「我们 → 设置 → 语言与颜色」切换；不会翻译或改写已保存的手帐。
@@ -61,7 +61,7 @@
 | Android | [android/](android/)：原生 Java，最低 API 26。可用 Android Studio 或项目的 [构建脚本](android/build-apk.sh)。历史包有多个应用 ID 和签名渠道，不能只凭版本号覆盖。升级前先导出备份。 |
 | 服务端 | [server/](server/)：包含账号、绑定和手帐同步历史源码归档，以及聊天／碰面定位 Worker 快照。历史归档不等于对当前线上环境做了镜像，也不含线上数据库。 |
 
-iOS 和 Android 子目录里较旧的 README 是历史构建说明；当前改动见 2.7.7 的五语说明；下载请使用发行页上的具名附件。公开仓库不等于 App Store 或 Google Play 上架。历史安卓安装包放在 Releases，不在主分支；真实手帐、个人开发签名 IPA 和签名私钥不在公开下载中。
+iOS 和 Android 子目录里较旧的 README 是历史构建说明；当前改动见 2.7.8 的五语说明；下载请使用发行页上的具名附件。公开仓库不等于 App Store 或 Google Play 上架。历史安卓安装包放在 Releases，不在主分支；真实手帐、个人开发签名 IPA 和签名私钥不在公开下载中。
 
 **验证边界：**版本史区分了源码、构建、模拟器与真机。2.7.4 两端回归通过，安卓已校验签名、iPhone 完成模拟器构建；两台真实手机之间的完整同步未验证。原创客户端代码按 MIT 授权；图标、第三方文件和历史包不随之重新授权，详见[授权范围](LICENSING.md)。
 
@@ -98,7 +98,7 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 - **iPhone：**[原生 SwiftUI / SwiftData 工程](ios/BetweenUs.xcodeproj)，需要含 iOS 26 或以上 SDK 的 Xcode。模擬器可先跑；實機需自行簽署，覆蓋舊版須沿用 Team 和 Bundle ID。
 - **Android：**[原生 Java 工程](android/) 最低 API 26，可用 Android Studio 或 [建置腳本](android/build-apk.sh)。舊 APK 的套件名稱與簽章不同時，請勿覆蓋；先匯出備份。
 - **後端：**[server/](server/) 含帳號、配對、同步服務的歷史原始碼，以及聊天與碰面定位 Worker 快照；不包括線上資料庫。
-- **版本：**[2.7.7 iOS](ios/RELEASE-2.7.7.md) · [2.7.7 Android](android/RELEASE-2.7.7.md) · [各版下載](https://github.com/Douxiaozhu/partner-app/releases) · [詳細更新史（簡體中文）](CHANGELOG.md)。這是原始碼與歷史版本頁，不是 App Store 或 Google Play 上架；個人簽署的 IPA 不公開。2.7.4 的回歸檢查通過，Android 簽章已核對，iPhone 完成模擬器建置，尚未驗證兩支實機之間的完整同步流程。
+- **版本：**[2.7.8 iOS](ios/RELEASE-2.7.8.md) · [2.7.8 Android](android/RELEASE-2.7.8.md) · [各版下載](https://github.com/Douxiaozhu/partner-app/releases) · [詳細更新史（簡體中文）](CHANGELOG.md)。這是原始碼與歷史版本頁，不是 App Store 或 Google Play 上架；個人簽署的 IPA 不公開。2.7.4 的回歸檢查通過，Android 簽章已核對，iPhone 完成模擬器建置，尚未驗證兩支實機之間的完整同步流程。
 
 ---
 
@@ -133,7 +133,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 - **iPhone:** Open the [SwiftUI / SwiftData project](ios/BetweenUs.xcodeproj) in Xcode with the iOS 26 SDK or later. Run on a simulator first, or sign the app for your own device. To update an existing installation, keep the same signing team and bundle ID.
 - **Android:** Open the [native Java project](android/) in Android Studio or use the [build script](android/build-apk.sh). The minimum is API 26. Back up first and check the package name and signing certificate before installing over an older APK.
 - **Backend:** [Server archives](server/) contain historical account, pairing, and journal-sync code and a snapshot of the chat/meetup Worker. They do not contain the production database.
-- **Releases:** [iOS 2.7.7](ios/RELEASE-2.7.7.md) · [Android 2.7.7](android/RELEASE-2.7.7.md) · [Version downloads](https://github.com/Douxiaozhu/partner-app/releases) · [Detailed changelog in Simplified Chinese](CHANGELOG.md). This is a source repository with historical downloads, not an App Store or Google Play listing. Device-signed IPAs are not published. Both 2.7.4 regression suites passed; Android signing and the iPhone simulator build were verified; end-to-end sync between two physical phones has not been verified.
+- **Releases:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [Version downloads](https://github.com/Douxiaozhu/partner-app/releases) · [Detailed changelog in Simplified Chinese](CHANGELOG.md). This is a source repository with historical downloads, not an App Store or Google Play listing. Device-signed IPAs are not published. Both 2.7.4 regression suites passed; Android signing and the iPhone simulator build were verified; end-to-end sync between two physical phones has not been verified.
 
 ---
 
@@ -168,7 +168,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 - **iPhone：**[SwiftUI / SwiftData の Xcode プロジェクト](ios/BetweenUs.xcodeproj) を iOS 26 以降の SDK がある Xcode で開きます。シミュレータで試すことができます。実機には自身の署名が必要で、上書き時は同じ Team と Bundle ID を使います。
 - **Android：**[Java プロジェクト](android/) を Android Studio で開くか、[ビルドスクリプト](android/build-apk.sh) を使います。最小 API は26です。上書き前にバックアップをとり、パッケージ名と署名証明書を確認してください。
 - **サーバー：**[server/](server/) にアカウント、連携、記録同期の過去のソースと、チャット・待ち合わせ用 Worker のスナップショットがあります。本番データベースの内容は含みません。
-- **バージョン：**[iOS 2.7.7](ios/RELEASE-2.7.7.md) · [Android 2.7.7](android/RELEASE-2.7.7.md) · [バージョン別ダウンロード](https://github.com/Douxiaozhu/partner-app/releases) · [変更履歴（簡体字中国語）](CHANGELOG.md)。ストア配信ページではなく、端末用に署名された個人向け IPA は公開していません。2.7.4 の回帰チェック、Android の署名検証、iPhone のシミュレータビルドが完了しましたが、2台の実機間での全同期は未検証です。
+- **バージョン：**[iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [バージョン別ダウンロード](https://github.com/Douxiaozhu/partner-app/releases) · [変更履歴（簡体字中国語）](CHANGELOG.md)。ストア配信ページではなく、端末用に署名された個人向け IPA は公開していません。2.7.4 の回帰チェック、Android の署名検証、iPhone のシミュレータビルドが完了しましたが、2台の実機間での全同期は未検証です。
 
 ---
 
@@ -203,7 +203,7 @@ iPhone과 Android 모두 중국어 간체·번체, 영어, 일본어, 한국어�
 - **iPhone:** iOS 26 이상 SDK가 설치된 Xcode에서 [SwiftUI / SwiftData 프로젝트](ios/BetweenUs.xcodeproj)를 엽니다. 시뮬레이터에서 먼저 실행할 수 있고, 실제 기기에 설치하려면 직접 서명해야 합니다. 기존 앱을 업데이트할 때는 같은 팀과 번들 ID를 사용하세요.
 - **Android:** Android Studio에서 [Java 프로젝트](android/)를 열거나 [빌드 스크립트](android/build-apk.sh)를 사용합니다. 최소 버전은 API 26입니다. 이전 앱에 덮어쓰기 전에 백업하고 패키지 이름과 서명 인증서를 확인하세요.
 - **서버:** [server/](server/)에는 계정, 연결, 기록 동기화의 이전 소스와 채팅·만남 위치 기능의 Worker 스냅샷이 있습니다. 운영 데이터베이스는 포함하지 않습니다.
-- **버전:** [iOS 2.7.7](ios/RELEASE-2.7.7.md) · [Android 2.7.7](android/RELEASE-2.7.7.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 앱 스토어 등록 페이지가 아니며 개인 기기용으로 서명된 IPA는 공개하지 않습니다. 2.7.4는 회귀 검사, Android 서명과 iPhone 시뮬레이터 빌드를 확인했지만 두 대의 실제 휴대전화 사이의 전체 동기화는 검증하지 않았습니다.
+- **버전:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 앱 스토어 등록 페이지가 아니며 개인 기기용으로 서명된 IPA는 공개하지 않습니다. 2.7.4는 회귀 검사, Android 서명과 iPhone 시뮬레이터 빌드를 확인했지만 두 대의 실제 휴대전화 사이의 전체 동기화는 검증하지 않았습니다.
 
 
 [iPhone 2.6.8 · Screenshots / 界面截图](docs/screenshots/ios-2.6.8/README.md) · [Release notes / 版本说明](ios/RELEASE-2.6.8.md)

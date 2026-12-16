@@ -1,6 +1,6 @@
 # 《伴侣》版本史
 
-从早期「我们的时光」到「伴侣」2.7.7，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+从早期「我们的时光」到「伴侣」2.7.8，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
 
 - [项目介绍与当前用法](README.md)
 - [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
@@ -131,7 +131,9 @@
 - 现有服务器、登录凭据、协议和本地存储格式未换；不是中国大陆线路迁移。
 - [两端五语版本说明](ios/RELEASE-2.7.7.md)
 
-## 九、开发中：两端统一在一起天数
+## 九、iOS / Android 2.7.8：开始当天算第 1 天
 
 - iPhone 和 Android 按日历日期计数，开始当天是第 1 天；未到开始日期仍不提前计数。
 - 首页日期摘要和恋爱统计卡使用同一个口径。不改写开始日期、旧记录、备份或同步协议。
+
+- [两端五语版本说明](ios/RELEASE-2.7.8.md)
