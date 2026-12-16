@@ -17,7 +17,7 @@ public final class CoreTest {
         DiaryModel d=new DiaryModel();
         long base=1709164800000L;
         put(d.profile(),"start",base);
-        check(d.days(base+172800000L,ZoneId.of("UTC"))==2,"civil day count across leap day");
+        check(d.days(base+172800000L,ZoneId.of("UTC"))==3,"inclusive civil day count across leap day");
         String a=d.resolve("","  Café ","上海","",null,null);
         check(a.equals(d.resolve("","CAFE","上海","",null,null)),"normalized fallback place match");
         String b=d.resolve("","Cafe","上海","外滩二号",31.23,121.45);

@@ -314,7 +314,7 @@ final class DiaryStore {
                 return
             }
             do { try await TodoAlerts.refresh(day.todos) } catch { self.report(error) }
-            do { try await AnniversaryAlerts.refresh(day.special, relationshipStart: day.profile.start) } catch { self.report(error) }
+            do { try await AnniversaryAlerts.refresh(day.special, relationshipStart: day.profile.relationshipStart()) } catch { self.report(error) }
             do { try await DateExpenseAlerts.refresh(day) } catch { self.report(error) }
         }
     }

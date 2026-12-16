@@ -17,13 +17,25 @@ public final class StartLocalDateTest {
         diary.setRelationshipStart(day,plus);
         verify(day.toString().equals(str(diary.profile(),"startLocalDate")));
         verify(time(diary.profile(),"start")==Instant.parse("2026-12-05T03:00:00Z").toEpochMilli());
-        verify(new HomeSummary.Together(diary,now,plus).days==5);
-        verify(new HomeSummary.Together(diary,now,minus).days==5);
+        verify(new HomeSummary.Together(diary,now,plus).days==6);
+        verify(new HomeSummary.Together(diary,now,minus).days==6);
+        verify(new HomeSummary.Together(diary,now,plus).elapsed.equals(java.time.Period.ofDays(6)));
+        verify(new MemoryReports.LoveStats(diary,now,plus).days==6);
+        long midnight=day.atStartOfDay(plus).toInstant().toEpochMilli();
+        verify(diary.days(midnight-1,plus)==0);
+        verify(diary.days(midnight,plus)==1);
+        verify(diary.days(midnight+86_399_999L,plus)==1);
+        verify(diary.days(midnight+86_400_000L,plus)==2);
+        java.time.ZoneId dst=java.time.ZoneId.of("America/New_York");
+        DiaryModel dstDiary=new DiaryModel();
+        LocalDate spring=LocalDate.of(2026,3,8);
+        dstDiary.setRelationshipStart(spring,dst);
+        verify(dstDiary.days(spring.plusDays(1).atStartOfDay(dst).toInstant().toEpochMilli(),dst)==2);
         verify(day.equals(new HomeSummary.Together(diary,now,minus).start));
         DiaryModel restored=DiaryModel.read(diary.root.toString());
-        verify(restored.days(now,minus)==5 && restored.root.optInt("version")==1);
+        verify(restored.days(now,minus)==6 && restored.root.optInt("version")==1);
         restored.profile().remove("startLocalDate");
-        verify(restored.days(now,plus)==5 && restored.days(now,minus)==6);
+        verify(restored.days(now,plus)==6 && restored.days(now,minus)==7);
         verify(!restored.profile().has("startLocalDate")); // Reading legacy does not persist it.
         DiaryModel invalid=restored.copy();
         for(Object value:new Object[]{"2026-02-29","2026-1-02","0000-01-01","2026-12-05T00:00:00","",20261205}){

@@ -17,7 +17,7 @@ struct HomeView: View {
         var dates = diary.special.compactMap { item in
             DiaryCalendar.next(item.date, yearly: item.yearly, from: now).map { (item.title, $0) }
         }
-        if let start = diary.profile.start,
+        if let start = diary.profile.relationshipStart(),
            let anniversary = DiaryCalendar.nextRelationshipAnniversary(start, from: now) {
             dates.append((L("恋爱纪念日"), anniversary))
         }
@@ -30,7 +30,7 @@ struct HomeView: View {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     summary(now: timeline.date)
                 }
-                if !diary.dates.isEmpty || !diary.plans.isEmpty || !diary.special.isEmpty || diary.profile.start != nil {
+                if !diary.dates.isEmpty || !diary.plans.isEmpty || !diary.special.isEmpty || diary.profile.relationshipStart() != nil {
                     section("近期重点") { highlights }
                 }
                 section("定位") {
@@ -124,7 +124,7 @@ struct HomeView: View {
             }
             if let anniversary = nextAnniversary(now: timeline.date) {
                 let days = DiaryCalendar.days(from: timeline.date, to: anniversary.1)
-                let countdown = days == 0 ? L("今天") : LF("还有 {0} 天", days.formatted())
+                let countdown = days == 0 ? L("今天") : LF("还有 {0} 天", days.formatted(.number.locale(AppCopy.current.locale)))
                 NavigationLink { SpecialDaysView() } label: {
                     highlight(L("下一个纪念日"), detail: anniversary.0,
                               footnote: countdown + " · " + anniversary.1.diaryDay,
@@ -199,13 +199,13 @@ struct HomeView: View {
                 HStack(alignment: .center, spacing: 4) {
                     VStack(alignment: .leading, spacing: 9) {
                         cardLabel(L("在一起"), icon: "heart.fill", color: accent)
-                        if let start = p.start {
-                            let days = DiaryCalendar.days(from: start, to: now)
-                            Text(LF("{0} 天", days.formatted()))
+                        if let start = p.relationshipStart() {
+                            let days = DiaryCalendar.togetherDays(from: start, to: now)
+                            Text(LF("{0} 天", days.formatted(.number.locale(AppCopy.current.locale))))
                                 .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
                                 .contentTransition(reduced ? .identity : .numericText(value: Double(days)))
                                 .animation(reduced ? nil : .smooth(duration: 0.32), value: days)
-                                .accessibilityLabel(LF("已经在一起 {0} 天", days.formatted()))
+                                .accessibilityLabel(LF("已经在一起 {0} 天", days.formatted(.number.locale(AppCopy.current.locale))))
                         } else {
                             Text(L("从哪天开始？")).font(.title2.bold())
                             Label(L("设置开始日期"), systemImage: "calendar.badge.plus")
@@ -222,8 +222,8 @@ struct HomeView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                if let start = p.start {
-                    let duration = DiaryCalendar.duration(from: start, to: now)
+                if let start = p.relationshipStart() {
+                    let duration = DiaryCalendar.togetherDuration(from: start, to: now)
                     Text(relationshipSubtitle(duration, start: start))
                         .font(.subheadline).foregroundStyle(.secondary)
                 }

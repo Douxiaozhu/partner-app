@@ -88,6 +88,27 @@ struct Profile: Codable, Equatable {
     var automaticRates: Bool?
     var archivedAt: Date?
 
+    /// Keep the picked calendar day stable when a synced diary opens in another time zone.
+    func relationshipStart(calendar: Calendar = DiaryCalendar.calendar) -> Date? {
+        guard let start, let startLocalDate,
+              startLocalDate.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z"#, options: .regularExpression) != nil else { return start }
+        let fields = startLocalDate.split(separator: "-").compactMap { Int($0) }
+        guard fields.count == 3, fields[0] > 0 else { return start }
+        let day = DateComponents(year: fields[0], month: fields[1], day: fields[2], hour: 12)
+        guard day.isValidDate(in: calendar) else { return start }
+        return calendar.date(from: day) ?? start
+    }
+
+    mutating func setRelationshipStart(_ date: Date?, calendar: Calendar = DiaryCalendar.calendar) {
+        start = date
+        startLocalDate = date.flatMap { value in
+            let day = calendar.dateComponents([.year, .month, .day], from: value)
+            guard let year = day.year, (1...9999).contains(year),
+                  let month = day.month, let dayOfMonth = day.day else { return nil }
+            return String(format: "%04d-%02d-%02d", year, month, dayOfMonth)
+        }
+    }
+
     var reportingCurrency: String { mainCurrency ?? "CNY" }
     var usesAutomaticRates: Bool { automaticRates ?? true }
 }
@@ -446,8 +467,19 @@ enum DiaryCalendar {
         max(0, calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)).day ?? 0)
     }
 
-    static func duration(from start: Date, to end: Date, calendar: Calendar = DiaryCalendar.calendar) -> DateComponents {
-        calendar.dateComponents([.year, .month, .day], from: calendar.startOfDay(for: min(start, end)), to: calendar.startOfDay(for: end))
+    /// Relationship totals include the first local date; a future start has not counted yet.
+    static func togetherDays(from start: Date, to end: Date, calendar: Calendar = DiaryCalendar.calendar) -> Int {
+        guard calendar.startOfDay(for: start) <= calendar.startOfDay(for: end) else { return 0 }
+        return days(from: start, to: end, calendar: calendar) + 1
+    }
+
+    static func togetherDuration(from start: Date, to end: Date, calendar: Calendar = DiaryCalendar.calendar) -> DateComponents {
+        let first = calendar.startOfDay(for: start)
+        let today = calendar.startOfDay(for: end)
+        guard first <= today, let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else {
+            return DateComponents(year: 0, month: 0, day: 0)
+        }
+        return calendar.dateComponents([.year, .month, .day], from: first, to: tomorrow)
     }
 
     static func next(_ date: Date, yearly: Bool, from now: Date, calendar: Calendar = DiaryCalendar.calendar) -> Date? {
@@ -553,7 +585,7 @@ struct LoveCardStats {
 
     init(snapshot: Snapshot, asOf: Date, calendar: Calendar = DiaryCalendar.calendar) {
         self.asOf = asOf
-        self.daysTogether = snapshot.profile.start.map { DiaryCalendar.days(from: $0, to: asOf, calendar: calendar) }
+        self.daysTogether = snapshot.profile.relationshipStart(calendar: calendar).map { DiaryCalendar.togetherDays(from: $0, to: asOf, calendar: calendar) }
         self.dateCount = snapshot.dates.count
         self.visitedCount = Set(snapshot.dates.compactMap(\.place)).count
         self.goalsCount = snapshot.goals.filter { $0.state == .done }.count

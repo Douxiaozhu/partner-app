@@ -37,15 +37,21 @@ struct AnnualView: View {
 struct AchievementsView: View {
     @Environment(DiaryStore.self) private var store
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            achievements(now: timeline.date)
+        }.navigationTitle(L("恋爱成就"))
+    }
+
+    private func achievements(now: Date) -> some View {
         let dates = store.snapshot.dates.count
         let places = Set(store.snapshot.dates.compactMap(\.place)).count
-        let days = store.snapshot.profile.start.map { DiaryCalendar.days(from: $0, to: .now) } ?? 0
+        let days = store.snapshot.profile.relationshipStart().map { DiaryCalendar.togetherDays(from: $0, to: now) } ?? 0
         let values: [(String, String, Int, Int)] = [
             ("第一次约会", "heart", dates, 1), ("第 10 次约会", "calendar.heart", dates, 10),
             ("第 50 次约会", "heart.circle", dates, 50), ("恋爱 100 天", "sun.max", days, 100),
             ("恋爱 365 天", "sparkles", days, 365), ("去过 10 个地点", "map", places, 10)
         ]
-        List {
+        return List {
             ForEach(values.indices, id: \.self) { index in
                 let item = values[index]
                 VStack(alignment: .leading, spacing: 8) {
@@ -53,7 +59,7 @@ struct AchievementsView: View {
                     ProgressView(value: Double(min(item.2, item.3)), total: Double(item.3))
                 }.accessibilityElement(children: .combine)
             }
-        }.navigationTitle(L("恋爱成就"))
+        }
     }
 }
 

@@ -160,7 +160,7 @@ struct AppSettingsView: View {
             Button { editProfile = true } label: {
                 HStack(spacing: 12) {
                     if let id = diary.profile.firstPhoto { DiaryPhoto(id: id, side: 42) }
-                    EntryLink(title: L("昵称与头像"), subtitle: diary.profile.start?.diaryDay ?? L("尚未设置恋爱开始日期"), icon: "person.crop.circle")
+                    EntryLink(title: L("昵称与头像"), subtitle: diary.profile.relationshipStart()?.diaryDay ?? L("尚未设置恋爱开始日期"), icon: "person.crop.circle")
                 }
             }.buttonStyle(.plain)
             DeviceLockButton().disabled(authenticationBusy)
@@ -458,9 +458,9 @@ struct ProfileEditor: View {
                     PhotoEditor(value: $second, limit: 1, label: "选一张头像")
                 }
                 Section(L("恋爱开始日期")) {
-                    Toggle(L("记录恋爱开始日期"), isOn: Binding(get: { profile.start != nil }, set: { profile.start = $0 ? .now : nil }))
+                    Toggle(L("记录恋爱开始日期"), isOn: Binding(get: { profile.start != nil }, set: { profile.setRelationshipStart($0 ? .now : nil) }))
                     if profile.start != nil {
-                        DatePicker(L("恋爱开始日"), selection: Binding(get: { profile.start ?? .now }, set: { profile.start = $0 }), in: ...Date.now, displayedComponents: .date)
+                        DatePicker(L("恋爱开始日"), selection: Binding(get: { min(profile.relationshipStart() ?? .now, .now) }, set: { profile.setRelationshipStart($0) }), in: ...Date.now, displayedComponents: .date)
                     }
                 }
                 if let errorText { Text(errorText).foregroundStyle(.red) }
@@ -482,7 +482,7 @@ struct ProfileEditor: View {
                 data.profile.second = profile.second.clean
                 data.profile.firstPhoto = first.ids.first
                 data.profile.secondPhoto = second.ids.first
-                if data.profile.start != profile.start { data.profile.startLocalDate = nil }
+                data.profile.startLocalDate = profile.startLocalDate
                 data.profile.start = profile.start
             }
             dismiss()
@@ -501,7 +501,7 @@ struct SpecialDaysView: View {
 
     var body: some View {
         List {
-            if let start = store.snapshot.profile.start {
+            if let start = store.snapshot.profile.relationshipStart() {
                 Section {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         let next = DiaryCalendar.nextRelationshipAnniversary(start, from: context.date)

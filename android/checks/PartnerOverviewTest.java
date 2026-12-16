@@ -11,7 +11,9 @@ public final class PartnerOverviewTest{
         check(PartnerOverview.remaining(late+86_400_000L,late)[0]==1);
         check(PartnerOverview.remaining(late+1000,late)[2]==1);
         check(PartnerOverview.remaining(late-1000,late)[2]==0);
-        check(PartnerOverview.together(LocalDate.parse("2024-01-01"),LocalDate.parse("2026-03-04")).equals(Period.of(2,2,3)));
+        check(PartnerOverview.together(LocalDate.parse("2024-01-01"),LocalDate.parse("2026-03-04")).equals(Period.of(2,2,4)));
+        check(PartnerOverview.together(LocalDate.parse("2026-03-04"),LocalDate.parse("2026-03-04")).equals(Period.ofDays(1)));
+        check(PartnerOverview.together(LocalDate.parse("2026-03-05"),LocalDate.parse("2026-03-04")).isZero());
         check(PartnerOverview.amount("2,75").equals("2.75"));check(PartnerOverview.amount("2.75").equals("2.75"));
         for(String invalid:new String[]{"1.000,51","1,2,3","-2","0","1e2"}){boolean failed=false;try{PartnerOverview.amount(invalid);}catch(IllegalArgumentException e){failed=true;}check(failed);}
         DiaryModel m=new DiaryModel();ZoneId utc=ZoneId.of("UTC");LocalDate date=LocalDate.parse("2025-05-01");

@@ -173,7 +173,8 @@ final class DiaryModel {
         LocalDate a=relationshipStart(zone);
         if(a==null)return -1;
         LocalDate b=Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
-        return Math.max(0,ChronoUnit.DAYS.between(a,b));
+        // The relationship's start date is day 1, not day 0.
+        return Math.max(0,ChronoUnit.DAYS.between(a,b)+1);
     }
     JSONObject nextPlan(long now) {
         for (JSONObject plan : order("plans","when",true))

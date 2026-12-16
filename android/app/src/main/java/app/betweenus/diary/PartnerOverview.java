@@ -20,7 +20,8 @@ final class PartnerOverview {
         return new int[]{(int)(minutes/1440),(int)(minutes%1440/60),(int)(minutes%60)};
     }
     static Period together(LocalDate start,LocalDate today){
-        return start==null||start.isAfter(today)?Period.ZERO:Period.between(start,today);
+        // Period is end-exclusive. Include today, just like the numeric day count.
+        return start==null||start.isAfter(today)?Period.ZERO:Period.between(start,today.plusDays(1));
     }
     static final class Day {
         final LocalDate date;

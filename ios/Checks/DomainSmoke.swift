@@ -17,6 +17,13 @@ struct DomainSmoke {
         try check(DiaryCalendar.days(from: feb29, to: march1, calendar: utc) == 1, "leap day counts")
         try check(DiaryCalendar.days(from: march1, to: feb29, calendar: utc) == 0, "future start does not go negative")
         try check(DiaryCalendar.days(from: feb29, to: feb29, calendar: utc) == 0, "same day is zero")
+        try check(DiaryCalendar.togetherDays(from: feb29, to: feb29, calendar: utc) == 1, "relationship starts at one")
+        try check(DiaryCalendar.togetherDays(from: feb29, to: march1, calendar: utc) == 2, "both leap-day dates count")
+        try check(DiaryCalendar.togetherDays(from: march1, to: feb29, calendar: utc) == 0, "future relationship remains zero")
+        try check(DiaryCalendar.togetherDays(from: try day(2023, 12, 31), to: try day(2024, 1, 1), calendar: utc) == 2,
+                  "both sides of the year boundary count")
+        let month = try DiaryCalendar.togetherDuration(from: day(2024, 1, 1), to: day(2024, 1, 31), calendar: utc)
+        try check(month.year == 0 && month.month == 1 && month.day == 0, "calendar breakdown includes the last day")
         let nextYear = try DiaryCalendar.next(feb29, yearly: true, from: day(2025, 1, 1), calendar: utc)
         try check(nextYear == utc.startOfDay(for: day(2025, 2, 28)), "leap anniversary clamped")
         try check(DiaryCalendar.nextRelationshipAnniversary(feb29, from: feb29, calendar: utc) == nextYear,
@@ -40,6 +47,22 @@ struct DomainSmoke {
         let dstStart = try unwrap(daylight.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 23)))
         let dstEnd = try unwrap(daylight.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 1)))
         try check(DiaryCalendar.days(from: dstStart, to: dstEnd, calendar: daylight) == 2, "DST uses calendar dates")
+
+        try check(DiaryCalendar.togetherDays(from: dstStart, to: dstEnd, calendar: daylight) == 3,
+                  "three civil dates count across a short DST day")
+        var anchored = Profile()
+        anchored.setRelationshipStart(feb29, calendar: utc)
+        try check(anchored.startLocalDate == "2024-02-29", "saving creates the existing synchronized calendar date")
+        var asia = utc
+        asia.timeZone = try unwrap(TimeZone(identifier: "Asia/Tokyo"))
+        anchored.start = try day(2024, 2, 29, 23)
+        try check(asia.component(.day, from: anchored.start!) == 1 &&
+                  asia.component(.day, from: anchored.relationshipStart(calendar: asia)!) == 29,
+                  "the saved civil date overrides a timestamp that shifts across time zones")
+        anchored.startLocalDate = "2023-02-29"
+        try check(anchored.relationshipStart(calendar: asia) == anchored.start, "invalid anchors fall back without migrating")
+        anchored.setRelationshipStart(nil, calendar: utc)
+        try check(anchored.startLocalDate == nil && anchored.relationshipStart(calendar: utc) == nil, "clearing start removes both fields")
 
         var diary = Snapshot()
         diary.profile.start = feb29
@@ -131,7 +154,7 @@ struct DomainSmoke {
         var withGoal = diary
         withGoal.put(Goal(title: "周末出游", state: .done, completedAt: march1), in: \.goals)
         let stats = LoveCardStats(snapshot: withGoal, asOf: march1, calendar: utc)
-        try check(stats.daysTogether == 1 && stats.asOf == march1, "card computes the elapsed days at the export date")
+        try check(stats.daysTogether == 2 && stats.asOf == march1, "card computes inclusive days at the export date")
         try check(stats.dateCount == 2 && stats.visitedCount == 1 && stats.goalsCount == 1, "card counts real visits, distinct places, completed goals")
         func luminance(_ hex: UInt32) -> Double {
             let channels = [16, 8, 0].map { shift -> Double in

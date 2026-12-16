@@ -1116,7 +1116,7 @@ public final class MainActivity extends Activity {
                 line.addView(badge,badgeSize);
             }
             if(together.start!=null&&together.days>=0){
-                java.time.Period elapsed=PartnerOverview.together(together.start,LocalDate.now(zone));
+                java.time.Period elapsed=together.elapsed;
                 String start=together.start.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
                     .withLocale(LocalCopy.locale(appLanguage)));
                 String since=tf("始于 %1$s",start);

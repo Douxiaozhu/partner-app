@@ -56,9 +56,11 @@ final class HomeSummary {
     static final class Together {
         final LocalDate start;
         final long days;
+        final java.time.Period elapsed;
         Together(DiaryModel model,long now,ZoneId zone){
             start=model.relationshipStart(zone);
             days=model.days(now,zone);
+            elapsed=PartnerOverview.together(start,Instant.ofEpochMilli(now).atZone(zone).toLocalDate());
         }
     }
 
