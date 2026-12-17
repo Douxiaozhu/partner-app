@@ -89,6 +89,10 @@ struct ContactChatPanel: View {
         guard let last = messages.last else { return false }
         return !visibleRows.isEmpty && !visibleRows.contains(last.seq)
     }
+    private var followsLatest: Bool {
+        guard let last = messages.last else { return true }
+        return visibleRows.contains(last.seq) || (visibleRows.isEmpty && shouldKeepBottom)
+    }
     private var chattingUnobscured: Bool {
         phase == .active && !showSearch && !showLocationPicker && !confirmLocation && !mapOpenFailed
             && !albumOpen && !cameraOpen && gallery==nil
@@ -254,8 +258,13 @@ struct ContactChatPanel: View {
                             let first = messages.suffix(shownCount).first?.seq
                             shouldKeepBottom = false
                             shownCount += ContactChat.ConversationViewport.batchSize
-                            if let first { jumpTo = first }
-                        }.font(.footnote).padding(.bottom, 4)
+                            if let first { restoreAnchor = first }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.regular)
+                        .padding(.bottom, 4)
                     }
                     ForEach(visibleMessages, id: \.message.seq) { row in
                         VStack(spacing: 7) {
@@ -285,11 +294,16 @@ struct ContactChatPanel: View {
                 if needsJumpButton {
                     Button(L("回到最新消息"), systemImage: "chevron.down") {
                         shouldKeepBottom = true
-                        if let seq = messages.last?.seq {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(seq, anchor: .bottom) }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                            proxy.scrollTo("live-chat-edge", anchor: .bottom)
                         }
-                    }.labelStyle(.iconOnly).buttonStyle(.borderedProminent).tint(.secondary)
-                        .buttonBorderShape(.circle).padding(10)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .padding(10)
+                    .accessibilityIdentifier("partner.chat.latest")
                 }
             }
             .onScrollTargetVisibilityChange(idType:Int64.self,threshold:0.20) { rows in
@@ -308,7 +322,9 @@ struct ContactChatPanel: View {
                 if value != nil { proxy.scrollTo("live-chat-edge",anchor:.bottom) }
             }
             .onChange(of: typing) { _, value in
-                if value {proxy.scrollTo("live-chat-edge",anchor:.bottom)}
+                if value && followsLatest && restoreAnchor == nil {
+                    proxy.scrollTo("live-chat-edge",anchor:.bottom)
+                }
             }
             .task(id: restoreAnchor) {
                 guard let seq=restoreAnchor else {return}
@@ -400,7 +416,8 @@ struct ContactChatPanel: View {
                             .foregroundStyle(.secondary).lineLimit(2)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Button(L("取消引用"), systemImage: "xmark") { draftMemory.quote(nil, in: composerLease) }
-                        .font(.footnote).labelStyle(.iconOnly).padding(5).disabled(pending != nil)
+                        .font(.footnote).labelStyle(.iconOnly).frame(width:44,height:44)
+                        .contentShape(Rectangle()).disabled(pending != nil)
                 }.padding(8).background(.quaternary.opacity(0.45), in: .rect(cornerRadius: 12))
             }
             HStack(alignment:.bottom,spacing:9) {
