@@ -209,24 +209,46 @@ struct PartnerChatHub: View {
                     ContactFeatureView(mode: .chat)
                         .toolbarVisibility(.hidden,for:.tabBar)
                 } label: {
-                    Label(L("两人聊天"), systemImage: "bubble.left.and.bubble.right")
+                    chatHubRow(L("两人聊天"), detail: L("查看历史消息，继续和对方聊天。"),
+                               symbol: "bubble.left.and.bubble.right.fill", tint: .accentColor, featured: true)
                 }.accessibilityIdentifier("partner.chat.open")
             }
             Section {
                 NavigationLink {
                     PartnerSharedAlbum()
                 } label: {
-                    Label(L("共享相册"), systemImage: "photo.on.rectangle.angled")
+                    chatHubRow(L("共享相册"), detail: L("只共享你主动添加的照片。"),
+                               symbol: "photo.on.rectangle.angled", tint: .indigo)
                 }.accessibilityIdentifier("partner.album.open")
-            } footer: {
-                Text(L("只共享你主动添加的照片。"))
-            }
-            Section {
                 NavigationLink { PartnerSharedMusic() } label: {
-                    Label(L("共享歌单"), systemImage: "music.note.list")
+                    chatHubRow(L("共享歌单"), detail: L("把想分享的歌放在一起。"),
+                               symbol: "music.note.list", tint: .pink)
                 }.accessibilityIdentifier("partner.music.open")
             }
-        }.navigationTitle(L("聊天"))
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(L("聊天"))
+    }
+
+    private func chatHubRow(_ title: String, detail: String, symbol: String,
+                            tint: Color, featured: Bool = false) -> some View {
+        HStack(spacing: 13) {
+            Image(systemName: symbol)
+                .font(.system(size: featured ? 22 : 18, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: featured ? 48 : 40, height: featured ? 48 : 40)
+                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: featured ? 15 : 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(featured ? .title3.weight(.semibold) : .headline)
+                    .foregroundStyle(.primary)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, featured ? 9 : 4)
+        .accessibilityElement(children: .combine)
     }
 }
 
