@@ -782,12 +782,19 @@ public final class MainActivity extends Activity {
             }
         });
     }
-    private void saveScroll(){if(pageScroll!=null&&!pageKey.isEmpty())scrollPositions.put(pageKey,pageScroll.getScrollY());}
+    private ScrollView pendingMemoriesScroll;
+    private int memoriesSwitchToken;
+    private void saveScroll(){
+        // A fast second tap must not overwrite a panel's saved offset before its restore runs.
+        if(pageScroll!=null&&pageScroll!=pendingMemoriesScroll&&!pageKey.isEmpty())
+            scrollPositions.put(pageKey,pageScroll.getScrollY());
+    }
     private String currentPage(){
         return model==null||isLocked()?"":model.archived()?"archive":
             "tab:"+tab+(tab==1?":"+planMode:tab==3?":"+memoriesMode:"");
     }
     private void attachPage(LinearLayout root,ScrollView scroll){
+        pendingMemoriesScroll=null;memoriesSwitchToken++;
         pageScroll=scroll;pageKey=currentPage();final int y=scrollPositions.getOrDefault(pageKey,0);
         installChromeInsets(root);
         boolean archived=model!=null&&model.archived();
@@ -848,8 +855,10 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
         heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout tools=row();heading.addView(tools,new LinearLayout.LayoutParams(dp(96),-2));
+        LinearLayout memoryControls=column();
         Runnable updateControls=()->{
             title.setText(t(TABS[tab]));tools.removeAllViews();
+            memoryControls.setVisibility(tab==3?View.VISIBLE:View.GONE);
             if(tab==3)tools.addView(tabTool(R.drawable.ic_journal,t("日记"),this::openJournalFromTab),
                 new LinearLayout.LayoutParams(dp(48),dp(48)));
             else tools.addView(new View(this),new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -857,7 +866,6 @@ public final class MainActivity extends Activity {
                 if(tab==3)dateEditor(null);else placeEditor(null);
             }),new LinearLayout.LayoutParams(dp(48),dp(48)));
         };
-        updateControls.run();
         root.setFocusableInTouchMode(true);
         segments(header,new String[]{"回忆","足迹"},tab==2?1:0,index->{
             if(pageScroll!=scroll||content!=body||isLocked()||pages.top()!=null)return;
@@ -869,18 +877,35 @@ public final class MainActivity extends Activity {
                 focus.clearFocus(); root.requestFocus();
             }
             tab=index==1?2:3;
-            pageKey=currentPage();
             updateControls.run();
-            body.removeAllViews();
-            renderMemoriesPanel();
-            final String key=pageKey;
-            final int position=scrollPositions.getOrDefault(key,0);
-            // Do not carry the outgoing panel's offset into a different panel.
-            scroll.scrollTo(0,0);
-            if(position>0)scroll.post(()->{if(pageScroll==scroll&&key.equals(pageKey))scroll.scrollTo(0,position);});
+            replaceMemoriesPanel(scroll,body);
         },true);
+        segments(memoryControls,new String[]{"时间线","日历","相册","统计"},memoriesMode,index->{
+            if(tab!=3||pageScroll!=scroll||content!=body||isLocked()||pages.top()!=null)return;
+            saveScroll();
+            memoriesMode=index;
+            replaceMemoriesPanel(scroll,body);
+        },true);
+        header.addView(memoryControls,new LinearLayout.LayoutParams(-1,-2));
+        updateControls.run();
         body.setPadding(dp(19),0,dp(19),dp(21));
         renderMemoriesPanel();
+    }
+
+    private void replaceMemoriesPanel(ScrollView scroll,LinearLayout body){
+        pageKey=currentPage();
+        body.removeAllViews();
+        renderMemoriesPanel();
+        final String key=pageKey;
+        final int position=scrollPositions.getOrDefault(key,0);
+        final int token=++memoriesSwitchToken;
+        scroll.scrollTo(0,0);
+        pendingMemoriesScroll=position>0?scroll:null;
+        if(position>0)scroll.post(()->{
+            if(token!=memoriesSwitchToken||pageScroll!=scroll||!key.equals(pageKey))return;
+            pendingMemoriesScroll=null;
+            scroll.scrollTo(0,position);
+        });
     }
 
     private void renderMemoriesPanel(){
@@ -1041,16 +1066,22 @@ public final class MainActivity extends Activity {
     private void segments(LinearLayout target,String[] titles,int selected,java.util.function.IntConsumer change,boolean slide){
         FrameLayout track=new FrameLayout(this);track.setBackground(round(night?0xFF2C2C2E:0xFFE8E8EF,14));
         track.setPadding(dp(3),dp(3),dp(3),dp(3));target.addView(track,new LinearLayout.LayoutParams(-1,-2));
-        View thumb=new View(this);thumb.setBackground(round(night?0xFF48484B:Color.WHITE,11));thumb.setElevation(dp(1));
+        View thumb=new View(this);thumb.setBackground(round(night?DiaryColor.mix(paper,soft,.65):Color.WHITE,11));thumb.setElevation(dp(1));
         thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         track.addView(thumb,new FrameLayout.LayoutParams(0,dp(42),Gravity.TOP|Gravity.LEFT));
         LinearLayout options=row();options.setElevation(dp(2));track.addView(options,new FrameLayout.LayoutParams(-1,-2));
         TextView[] labels=new TextView[titles.length];int[] active={selected};
         for(int i=0;i<titles.length;i++){
             final int n=i;
-            TextView label=label(t(titles[i]),13,i==selected?ink:muted,true);
+            TextView label=label(t(titles[i]),13,i==selected?accent:muted,true);
             label.setGravity(Gravity.CENTER);label.setMinimumHeight(dp(48));label.setSelected(i==selected);
+            label.setPadding(dp(2),dp(5),dp(2),dp(5));
             label.setFocusable(true);label.setClickable(true);label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+                @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
+                    super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName("android.widget.Button");
+                }
+            });
             labels[i]=label;options.addView(label,new LinearLayout.LayoutParams(0,-2,1));
             label.setOnClickListener(v->{
                 if(n==active[0])return;
@@ -1059,7 +1090,7 @@ public final class MainActivity extends Activity {
                 if(!slide)return;
                 active[0]=n;
                 for(int j=0;j<labels.length;j++){
-                    labels[j].setSelected(j==n);labels[j].setTextColor(j==n?ink:muted);
+                    labels[j].setSelected(j==n);labels[j].setTextColor(j==n?accent:muted);
                 }
                 thumb.animate().cancel();
                 if(android.animation.ValueAnimator.areAnimatorsEnabled())
@@ -1884,7 +1915,6 @@ public final class MainActivity extends Activity {
     private int visibleMemoryMonths=8, visibleTimelineDates=60;
 
     private void memories() {
-        segments(content,new String[]{t("时间线"),t("日历"),t("相册"),t("统计")},memoriesMode,n->{memoriesMode=n;refreshSection();});
         if(memoriesMode==0)memoryTimeline();
         else if(memoriesMode==1)memoryCalendar();
         else if(memoriesMode==2)memoryAlbum();
@@ -1976,7 +2006,7 @@ public final class MainActivity extends Activity {
             week.addView(tile,new LinearLayout.LayoutParams(0,dp(48),1));
             tile.setOnClickListener(v->{v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);memoryDay=civil;redraw();});
         }
-        if(!memoryMonth.equals(YearMonth.from(today)))action(content,t("回到今天"),()->{memoryMonth=YearMonth.from(today);memoryDay=today;redraw();},false);
+        if(!today.equals(memoryDay))action(content,t("回到今天"),()->{memoryMonth=YearMonth.from(today);memoryDay=today;redraw();},false);
         section(content,memoryDay.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG).withLocale(memoryLocale())));
         List<JSONObject> selected=dates.get(memoryDay);
         if(selected==null)hint(content,t("这一天还没有记录。"));
