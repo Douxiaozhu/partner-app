@@ -1,4 +1,9 @@
 import SwiftUI
+import MapKit
+
+private extension Place {
+    var wishlistAddress: String? { [streetAddress ?? "", city].map(\.clean).first { !$0.isEmpty } }
+}
 
 func planCountdownText(from now: Date, to target: Date) -> String {
     guard let remaining = PlanCountdown(from: now, to: target) else { return L("原定时间已过") }
@@ -29,6 +34,8 @@ struct PlansView: View {
     @State private var random: Wishlist?
     @State private var unfinished = false
     @State private var category = ""
+    @State private var wishSearch = ""
+    @FocusState private var wishSearchFocused: Bool
     @State private var goalCategory = ""
     @State private var dateFilter = false
     @State private var selectedDay = Date.now
@@ -50,10 +57,12 @@ struct PlansView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollDismissesKeyboard(.interactively)
             .animation(reduced ? nil : .smooth(duration: 0.23), value: dateFilter)
             .id(page)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .onChange(of: page) { _, page in if page != .places { wishSearchFocused = false } }
         .sensoryFeedback(.selection, trigger: page)
         .navigationTitle(L("计划"))
         .toolbar { ToolbarItem(placement: .primaryAction) {
@@ -68,7 +77,7 @@ struct PlansView: View {
         } }
         .sheet(isPresented: $addPlan) { PlanEditor() }
         .sheet(isPresented: $batch) { BatchPlanEditor() }
-        .sheet(isPresented: $addWish) { WishEditor() }
+        .sheet(isPresented: $addWish) { WishEditor(initialCategory: category) }
         .sheet(isPresented: $addGoal) { GoalEditor() }
         .sheet(isPresented: $addTodo) { TodoEditor() }
         .sheet(item: $random) { wish in
@@ -114,25 +123,67 @@ struct PlansView: View {
     }
 
     @ViewBuilder private var wishlistSection: some View {
-        let pending = data.wishes.filter { !$0.done && (category.isEmpty || data.place($0.place)?.category == category) }
-        Section {
-            Picker(L("地点分类"), selection: $category) {
-                Text(L("全部")).tag("")
-                ForEach(Place.categories, id: \.self) { Text(L($0)).tag($0) }
+        let results = data.visitChecklist(search: wishSearch, category: category)
+        let canWrite = data.archivedAt == nil
+        let filtering = !wishSearch.clean.isEmpty || !category.isEmpty
+        Section(L("打卡清单")) {
+            if canWrite {
+                Button {
+                    wishSearchFocused = false
+                    addWish = true
+                } label: {
+                    EntryLink(title: L("添加想去的地方"), subtitle: L("餐厅、咖啡馆、景点，先收藏再安排。"), icon: "mappin.and.ellipse")
+                }
+                .accessibilityIdentifier("partner.plans.places.add")
             }
-            Button(L("随机挑一个"), systemImage: "dice") { random = pending.randomElement() }.disabled(pending.isEmpty)
+            if !data.wishes.isEmpty {
+                Label {
+                    TextField(L("搜索店名、地址或备注"), text: $wishSearch)
+                        .focused($wishSearchFocused)
+                        .submitLabel(.search)
+                        .onSubmit { wishSearchFocused = false }
+                        .accessibilityIdentifier("partner.plans.places.search")
+                } icon: { Image(systemName: "magnifyingglass").foregroundStyle(.secondary) }
+            }
+        }
+        if !data.wishes.isEmpty {
+            Section {
+                Picker(L("地点分类"), selection: $category) {
+                    Text(L("全部")).tag("")
+                    ForEach(Place.categories, id: \.self) { Text(L($0)).tag($0) }
+                }
+                Button(L("随机挑一个"), systemImage: "dice") { random = results.pending.randomElement() }.disabled(results.pending.isEmpty)
+                if filtering && results.pending.isEmpty && results.visited.isEmpty {
+                    Button(L("清除筛选"), systemImage: "arrow.counterclockwise") { category = ""; wishSearch = "" }
+                }
+            }
         }
         Section(L("想去")) {
-            if pending.isEmpty { Text(L("没有符合条件的地点。")).foregroundStyle(.secondary) }
-            ForEach(pending) { item in wishRow(item) }
+            if results.pending.isEmpty {
+                Text(filtering ? L("没有符合条件的地点。") : L("暂无待打卡地点。")).foregroundStyle(.secondary)
+            }
+            ForEach(results.pending) { item in wishRow(item) }
         }
-        let visited = data.wishes.filter { $0.done && (category.isEmpty || data.place($0.place)?.category == category) }
-        if !visited.isEmpty { Section(L("已经去过")) { ForEach(visited) { item in wishRow(item) } } }
+        if !results.visited.isEmpty { Section(L("已经去过")) { ForEach(results.visited) { item in wishRow(item) } } }
     }
 
     private func wishRow(_ item: Wishlist) -> some View {
         NavigationLink { WishDetail(id: item.id) } label: {
-            EntryLink(title: data.name(item.place), subtitle: LF("优先级：{0}", L(item.priority)), icon: item.done ? "checkmark.circle" : "mappin.and.ellipse")
+            let place = data.place(item.place)
+            let subtitle = [place.map { L($0.category) }, place?.wishlistAddress,
+                            LF("优先级：{0}", L(item.priority))].compactMap { $0 }.joined(separator: " · ")
+            EntryLink(title: data.name(item.place), subtitle: subtitle,
+                      icon: item.done ? "checkmark.circle" : (place?.category == "餐厅" ? "fork.knife" : "mappin.and.ellipse"))
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if data.archivedAt == nil {
+                Button {
+                    do { try store.edit { $0.setWishVisited(item.id, visited: !item.done) } }
+                    catch { store.report(error) }
+                } label: {
+                    Label(L(item.done ? "改回想去" : "标记去过"), systemImage: item.done ? "arrow.uturn.backward" : "checkmark")
+                }.tint(item.done ? .blue : .green)
+            }
         }
     }
 
@@ -296,10 +347,10 @@ struct PlanEditor: View {
     let existing: Plan?
     let reschedule: Bool
 
-    init(existing: Plan? = nil, reschedule: Bool = false) {
+    init(existing: Plan? = nil, reschedule: Bool = false, suggestedPlace: Place? = nil) {
         self.existing = existing
         self.reschedule = reschedule
-        var initial = existing ?? Plan()
+        var initial = existing ?? suggestedPlace.map { Plan.draft(at: $0) } ?? Plan()
         if reschedule && initial.when <= .now { initial.when = .now.addingTimeInterval(3600) }
         _item = State(initialValue: initial)
     }
@@ -358,40 +409,55 @@ struct WishDetail: View {
     let id: UUID
     @State private var edit: Wishlist?
     @State private var remove = false
+    @State private var planPlace: Place?
     var body: some View {
         Group {
             if let wish = store.snapshot.wishes.first(where: { $0.id == id }) {
+                let place = store.snapshot.place(wish.place)
+                let canWrite = store.snapshot.archivedAt == nil
                 List {
                     Section(L("愿望地点")) {
                         LabeledContent(L("优先级"), value: L(wish.priority))
                         LabeledContent(L("状态"), value: L(wish.done ? "已经去过" : "想去"))
-                        if let place = wish.place {
-                            NavigationLink(L("查看地点资料")) { PlaceDetail(id: place) }
+                        if let place {
+                            LabeledContent(L("类型"), value: L(place.category))
+                            if let address = place.streetAddress?.clean, !address.isEmpty {
+                                LabeledContent(L("地址"), value: address)
+                            } else if !place.city.clean.isEmpty {
+                                LabeledContent(L("城市"), value: place.city.clean)
+                            }
+                            NavigationLink(L("查看地点资料")) { PlaceDetail(id: place.id) }
+                            if let coordinate = place.coordinate {
+                                Button(L("打开地图"), systemImage: "map") {
+                                    let mapItem = MKMapItem(location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude), address: nil)
+                                    mapItem.name = place.name
+                                    if !mapItem.openInMaps(launchOptions: nil) { store.report(DiaryError.invalid("无法打开地图")) }
+                                }
+                            }
                         }
                         if !wish.note.isEmpty { Text(wish.note) }
                         if !wish.photos.isEmpty { PhotoStrip(ids: wish.photos) }
                     }
                     Section {
                         if let id = wish.dateLink { NavigationLink(L("查看约会回忆")) { DateDetail(id: id) } }
-                        Button(L(wish.done ? "改回想去" : "标记去过"), systemImage: "checkmark.circle") {
-                            do { try store.edit { data in
-                                var changed = wish; changed.done.toggle()
-                                if !changed.done { changed.dateLink = nil }
-                                else {
-                                    let candidates = data.visits(changed.place ?? UUID())
-                                    if candidates.count == 1 { changed.dateLink = candidates.first?.id }
-                                }
-                                data.put(changed, in: \.wishes)
-                            } } catch { store.report(error) }
+                        if canWrite {
+                            if !wish.done, let place {
+                                Button(L("安排约会"), systemImage: "calendar.badge.plus") { planPlace = place }
+                            }
+                            Button(L(wish.done ? "改回想去" : "标记去过"), systemImage: "checkmark.circle") {
+                                do { try store.edit { $0.setWishVisited(wish.id, visited: !wish.done) } }
+                                catch { store.report(error) }
+                            }
+                            if wish.done && wish.dateLink == nil { Button(L("选一条约会来关联")) { edit = wish } }
+                            Button(L("删除想去记录"), role: .destructive) { remove = true }
                         }
-                        if wish.done && wish.dateLink == nil { Button(L("选一条约会来关联")) { edit = wish } }
-                        Button(L("删除想去记录"), role: .destructive) { remove = true }
                     }
                 }.navigationTitle(store.snapshot.name(wish.place))
-                    .toolbar { ToolbarItem(placement: .primaryAction) { Button(L("编辑")) { edit = wish } } }
+                    .toolbar { if canWrite { ToolbarItem(placement: .primaryAction) { Button(L("编辑")) { edit = wish } } } }
             } else { ContentUnavailableView(L("愿望地点不存在"), systemImage: "mappin.slash") }
         }
         .sheet(item: $edit) { WishEditor(existing: $0) }
+        .sheet(item: $planPlace) { PlanEditor(suggestedPlace: $0) }
         .confirmationDialog(L("删除这条想去记录？不会删除地点或约会。"), isPresented: $remove, titleVisibility: .visible) {
             Button(L("删除"), role: .destructive) {
                 do { try store.edit { $0.wishes.removeAll { $0.id == id } }; dismiss() } catch { store.report(error) }
@@ -408,13 +474,14 @@ struct WishEditor: View {
     @State private var name = ""
     @State private var mapPlace: MapPlaceChoice?
     @State private var city = ""
-    @State private var category = "其他"
+    @State private var category: String
     @State private var validation: String?
     let existing: Wishlist?
-    init(existing: Wishlist? = nil) {
+    init(existing: Wishlist? = nil, initialCategory: String = "其他") {
         self.existing = existing
         _item = State(initialValue: existing ?? Wishlist())
         _photos = State(initialValue: PhotoDraft(existing?.photos ?? []))
+        _category = State(initialValue: Place.categories.contains(initialCategory) ? initialCategory : "其他")
     }
 
     var body: some View {

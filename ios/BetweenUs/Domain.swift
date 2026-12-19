@@ -172,6 +172,10 @@ struct Plan: Entry, Hashable {
     var calendarActivity: String?
     var durationMinutes: Int?
     var calendarLink: CalendarPlanLink?
+
+    static func draft(at place: Place, now: Date = .now) -> Plan {
+        Plan(title: place.name, when: now.addingTimeInterval(3600), place: place.id)
+    }
 }
 
 struct Wishlist: Entry, Hashable {
@@ -417,6 +421,39 @@ struct Snapshot: Codable {
         let place = Place(name: name.clean, city: city.clean)
         places.append(place)
         return place.id
+    }
+
+    /// Read-only checklist projection: visiting a place does not create a date or a footprint.
+    func visitChecklist(search: String, category: String) -> (pending: [Wishlist], visited: [Wishlist]) {
+        let placesByID = Dictionary(places.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let words = search.identityKey.split(separator: " ").map(String.init)
+        var pending: [Wishlist] = []
+        var visited: [Wishlist] = []
+        for wish in wishes {
+            let place = wish.place.flatMap { placesByID[$0] }
+            guard category.isEmpty || place?.category == category else { continue }
+            if !words.isEmpty {
+                let rawCategory = place?.category ?? ""
+                let fields = [place?.name ?? "", place?.city ?? "", place?.streetAddress ?? "", rawCategory,
+                              L(rawCategory), place?.note ?? "", wish.note]
+                let searchable = fields.joined(separator: " ").identityKey
+                guard words.allSatisfy({ searchable.contains($0) }) else { continue }
+            }
+            if wish.done { visited.append(wish) } else { pending.append(wish) }
+        }
+        return (pending, visited)
+    }
+
+    @discardableResult
+    mutating func setWishVisited(_ id: UUID, visited: Bool) -> Bool {
+        guard let index = wishes.firstIndex(where: { $0.id == id }), wishes[index].done != visited else { return false }
+        wishes[index].done = visited
+        wishes[index].dateLink = nil
+        if visited, let placeID = wishes[index].place {
+            let candidates = visits(placeID)
+            if candidates.count == 1 { wishes[index].dateLink = candidates[0].id }
+        }
+        return true
     }
 
     mutating func removeDate(_ id: UUID) {
