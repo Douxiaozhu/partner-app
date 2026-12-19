@@ -35,7 +35,7 @@
 ## 五个页面
 
 - **首页**：恋爱天数、约会和足迹统计、自选摘要、近期计划、快速记约会，以及「定位 → 约会碰面」。
-- **计划**：约会安排、想去的地方、愿望和待办；完成约会计划后可转成回忆。
+- **计划**：安排约会、管理愿望和待办；在「想去」提前收藏餐厅和地点，从收藏直接安排约会，去过后可以打勾。完成约会计划后可转成回忆。
 - **聊天**：绑定双方收发加密文字；看到对方的消息后才标记已读。此版不承诺后台推送。
 - **回忆**：约会时间线、日历、照片、统计与足迹；可以回看去过的地点和关联约会。
 - **我们**：账号、绑定、设置、约会与礼物支出、纪念日、日记、年度回顾、时光胶囊及本地备份。
@@ -80,7 +80,7 @@ iOS 和 Android 子目录里较旧的 README 是历史构建说明；当前改�
 | 頁面 | 可以做什麼 |
 | --- | --- |
 | 首頁 | 看交往天數、約會次數和到訪地點，選擇摘要卡片；快速記約會、查看下次行程，也能開啟碰面定位。 |
-| 計畫 | 安排未來的約會、整理想去的地方和待辦、追蹤願望；完成的約會計畫可轉成回憶。 |
+| 計畫 | 安排約會、追蹤願望和待辦；在「想去」先收藏餐廳和地點，可從收藏直接安排約會，去過後打勾。完成的約會計畫可轉成回憶。 |
 | 聊天 | 和已配對的另一半傳送加密文字，實際看到訊息才標記已讀；此版本不保證背景推播。 |
 | 回憶 | 透過時間軸、日曆、相簿和統計回顧約會；在足跡查看到訪地點及相關記錄。 |
 | 我們 | 管理帳號、配對、語言和外觀；查看紀念日、日記、時光膠囊、年度回顧、約會與禮物支出，並匯出本機備份。 |
@@ -115,7 +115,7 @@ Partner is a native iPhone and Android app for recording your relationship as it
 | Tab | What it’s for |
 | --- | --- |
 | Home | See your days together, date and place counts, and upcoming plans. Choose which summary cards to show, log a date quickly, or start meetup location sharing. |
-| Plans | Arrange dates, save places you’d like to visit, keep to-dos, and track wishes and goals. Turn a completed date plan into a memory. |
+| Plans | Arrange dates, keep to-dos, and track wishes. Save restaurants and other places to your visit list, use a saved place to start a date plan, and mark it visited afterward. Turn a completed date plan into a memory. |
 | Chat | Send encrypted text messages to your paired partner. A message is marked as read only when they see it; this version does not promise background push notifications. |
 | Memories | Revisit dates in a timeline, calendar, album, or statistics view. Open Footprints to see places you’ve visited and the dates linked to them. |
 | Us | Manage your account, pairing, language, appearance, anniversaries, diary, time capsules, spending, year-in-review reports, and local backups. |
@@ -150,7 +150,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 | タブ | 主な機能 |
 | --- | --- |
 | ホーム | 交際日数やデート回数、訪れた場所、次の予定を確認。サマリーカードを選んだり、デートをすぐに記録したり、待ち合わせの位置共有を始めたりできます。 |
-| 予定 | デートの予定、行きたい場所、やること、ふたりで叶えたいことを管理。終わった予定は思い出の記録にできます。 |
+| 予定 | デートの予定や、やること、ふたりで叶えたいことを管理。気になるお店や場所を「行きたい場所」に保存し、そこから予定を立てたり、訪問済みにしたりできます。終わった予定は思い出に残せます。 |
 | チャット | 連携した相手と暗号化されたテキストを送受信。相手が実際にメッセージを見たときに既読が付きます。バックグラウンドでのプッシュ通知は保証していません。 |
 | 思い出 | デートをタイムライン、カレンダー、アルバム、統計で振り返る。「足跡」では訪れた場所と関連する記録を確認できます。 |
 | ふたり | アカウント連携、言語、表示設定のほか、記念日、日記、タイムカプセル、デートや贈り物の出費、年間の振り返り、端末内のバックアップを扱えます。 |
@@ -185,7 +185,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 | 탭 | 주요 기능 |
 | --- | --- |
 | 홈 | 함께한 날, 데이트 횟수, 가 본 곳과 다음 일정을 확인합니다. 원하는 요약 카드를 고르고, 데이트를 빠르게 기록하거나 만남을 위한 위치 공유를 시작할 수 있습니다. |
-| 계획 | 데이트 일정, 가고 싶은 곳, 할 일과 함께 이루고 싶은 목표를 관리합니다. 완료한 데이트 계획은 추억으로 남길 수 있습니다. |
+| 계획 | 데이트 일정, 할 일과 함께 이루고 싶은 목표를 관리합니다. 가고 싶은 식당이나 장소를 저장해 바로 데이트 일정을 만들고, 다녀온 뒤 방문 완료로 표시할 수 있습니다. 완료한 데이트 계획은 추억으로 남길 수 있습니다. |
 | 채팅 | 연결된 상대와 암호화된 문자 메시지를 주고받습니다. 상대가 메시지를 실제로 봤을 때 읽음으로 표시되며, 이 버전은 백그라운드 푸시 알림을 보장하지 않습니다. |
 | 추억 | 데이트를 타임라인, 달력, 사진첩, 통계로 돌아봅니다. 발자취에서는 방문한 장소와 관련 기록을 볼 수 있습니다. |
 | 우리 | 계정, 연결, 언어 및 화면 설정을 관리합니다. 기념일, 일기, 타임캡슐, 데이트와 선물 지출, 연간 돌아보기와 기기 내 백업도 이곳에서 이용할 수 있습니다. |

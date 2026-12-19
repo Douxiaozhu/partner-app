@@ -37,6 +37,23 @@ public final class PlanFootprintsTest {
         check(PlanFootprints.matchesPlace(station,"cafe 滨海"),"accent-folded tokens across fields");
         check(!PlanFootprints.matchesPlace(station,"猫 北京"),"all search tokens match");
         check(PlanFootprints.matchesPlace(station,"  "),"blank search matches");
+        JSONObject wish=object("note","点抹茶拿铁");
+        check(PlanFootprints.matchesWish(station,wish,"cafe 拿铁"),"checklist matches across place and wish notes");
+        check(!PlanFootprints.matchesWish(station,wish,"上海 拿铁"),"checklist still requires every search token");
+        check(PlanFootprints.matchesWish(null,wish,"抹茶"),"a legacy entry with no place still searches by note");
+        DiaryModel list=new DiaryModel();
+        String cafe=list.resolve("","岛屿咖啡","苏州","湖岸路",null,null,"咖啡馆");
+        check(str(list.get("places",cafe),"category").equals("咖啡馆"),"new place persists chosen category");
+        check(list.resolve("","岛屿咖啡","苏州","湖岸路",null,null,"餐厅").equals(cafe),
+            "reuse an existing place without reclassifying it");
+        check(str(list.get("places",cafe),"category").equals("咖啡馆"),"existing place metadata remains untouched");
+        list.save("wishes",object("id",id(),"place",cafe,"note","点抹茶拿铁","done",false));
+        check(PlanFootprints.containsWishForPlace(list.list("wishes"),cafe),"duplicate from shared location detected");
+        check(!PlanFootprints.containsWishForPlace(list.list("wishes"),""),"an empty place cannot be a duplicate");
+        DiaryModel roundTrip=DiaryModel.read(list.root.toString());
+        JSONObject savedWish=roundTrip.list("wishes").get(0);
+        check(PlanFootprints.category(roundTrip,savedWish).equals("咖啡馆")&&!savedWish.optBoolean("done"),
+            "existing backup format round-trips wishlist and related category");
         JSONObject old=object("id","old","when",first,"place","place A","photos",new JSONArray(Arrays.asList("p2","p1")));
         JSONObject recent=object("id","new","place","place A","photos",new JSONArray(Arrays.asList("p1","p3")));
         List<JSONObject> visits=PlanFootprints.visits(Arrays.asList(recent,old)).get("place A");

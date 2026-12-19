@@ -1812,9 +1812,13 @@ public final class MainActivity extends Activity {
     private String nice(String value,String fallback){return value.isEmpty()?fallback:value;}
     private final class PlaceChoice {
         final Spinner existing; final List<JSONObject> choices;
+        final Spinner newCategory;
         final EditText name, city, address; final LinearLayout area;
         Double lat,lon; String checkedAddress;
         PlaceChoice(LinearLayout parent,String initial) {
+            this(parent,initial,false);
+        }
+        PlaceChoice(LinearLayout parent,String initial,boolean collectCategory) {
             area=parent; choices=model.list("places");
             choices.sort(Comparator.comparing(x -> str(x,"name")));
             List<String> titles=new ArrayList<>(); titles.add("新地点 / 不选择");
@@ -1822,6 +1826,18 @@ public final class MainActivity extends Activity {
             existing=select(area,t("已有地点"),titles.toArray(new String[0]),titles.get(0));
             for(int k=0;k<choices.size();k++) if(initial.equals(str(choices.get(k),"id")))existing.setSelection(k+1);
             name=field(area,t("新地点名称"),"",""); city=field(area,t("城市（可选）"),"",""); address=field(area,t("地址（可选）"),"","");
+            LinearLayout categoryBox=column();
+            if(collectCategory){
+                area.addView(categoryBox,-1,-2);
+                categoryBox.setVisibility(existing.getSelectedItemPosition()==0?View.VISIBLE:View.GONE);
+                existing.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+                    @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
+                        categoryBox.setVisibility(position==0?View.VISIBLE:View.GONE);
+                    }
+                    @Override public void onNothingSelected(android.widget.AdapterView<?> parent){categoryBox.setVisibility(View.GONE);}
+                });
+            }
+            newCategory=collectCategory?select(categoryBox,t("新地点分类"),PLACE_CATEGORIES,"其他"):null;
             action(area,t("搜索地址并选择"),()->locationSearch(area,(a)->{
                 String line=a.getMaxAddressLineIndex()>=0?a.getAddressLine(0):"";
                 String feature=a.getFeatureName();
@@ -1842,7 +1858,8 @@ public final class MainActivity extends Activity {
                 return ref;
             }
             String street=text(address);
-            return d.resolve("",text(name),text(city),street,street.equals(checkedAddress)?lat:null,street.equals(checkedAddress)?lon:null);
+            return d.resolve("",text(name),text(city),street,street.equals(checkedAddress)?lat:null,street.equals(checkedAddress)?lon:null,
+                newCategory==null?"其他":choice(newCategory));
         }
     }
     private void locationSearch(LinearLayout parent,java.util.function.Consumer<Address> result) {
@@ -2361,7 +2378,7 @@ public final class MainActivity extends Activity {
 
 
     private LocalDate planFrom,planThrough;
-    private String wishCategory="",goalCategory="";
+    private String wishCategory="",wishQuery="",goalCategory="";
     private static final String[] PLACE_CATEGORIES={"餐厅","咖啡馆","公园","影院","景点","商场","城市","其他"};
     private static final String[] PLAN_DURATIONS={"15","30","45","60","75","90","105","120","135","150","165","180","195","210",
         "225","240","255","270","285","300","315","330","345","360","375","390","405","420","435","450","465","480"};
@@ -2394,22 +2411,7 @@ public final class MainActivity extends Activity {
             if(!past.isEmpty()){section(content,t("过去与已完成"));Collections.reverse(past);for(JSONObject item:past)planRow(item);}
             if(upcoming.isEmpty()&&past.isEmpty())emptyState(content,R.drawable.tab_plans,t("没有计划"),t("安排以后的约会、旅行和活动。"),t("安排约会"),()->planEditor(null));
         }else if(planMode==1){
-            List<JSONObject> wishes=model.list("wishes");
-            List<String> tags=new ArrayList<>();
-            for(JSONObject w:wishes)tags.add(PlanFootprints.category(model,w));
-            planCategoryPicker(content,tags,wishCategory,value->{wishCategory=value;redraw();});
-            List<JSONObject> pending=new ArrayList<>(),completed=new ArrayList<>();
-            for(JSONObject item:wishes){
-                if(!wishCategory.isEmpty()&&!wishCategory.equals(PlanFootprints.category(model,item)))continue;
-                (item.optBoolean("done")?completed:pending).add(item);
-            }
-            if(!pending.isEmpty()){
-                action(content,t("随机挑一个"),()->drawWish(pending),false);
-                section(content,t("想去"));for(JSONObject item:pending)wishRow(item);
-            }
-            if(!completed.isEmpty()){section(content,t("已去过"));for(JSONObject item:completed)wishRow(item);}
-            if(pending.isEmpty()&&completed.isEmpty())
-                emptyState(content,R.drawable.tab_places,t("没有想去地点"),t("记下一个想一起去的地方。"),t("记录想去地点"),()->wishEditor(null));
+            wishChecklist();
         }else if(planMode==2) {
             List<JSONObject> goals=model.list("goals");
             List<String> tags=new ArrayList<>();
@@ -2434,13 +2436,62 @@ public final class MainActivity extends Activity {
             if(items.isEmpty())emptyState(content,R.drawable.ic_check,t("还没有待办"),t("设置时间后，手帐可以在本机提醒你。"),t("新增待办"),()->todoEditor(null));
         }
     }
+    private void wishChecklist(){
+        List<JSONObject> wishes=model.list("wishes");
+        if(wishes.isEmpty()){
+            wishCategory="";wishQuery="";
+            emptyState(content,R.drawable.tab_places,t("没有想去地点"),t("先收藏想打卡的餐厅、咖啡馆或景点，不用先定日期。"),
+                t("添加想去地点"),()->wishEditor(null));
+            return;
+        }
+        action(content,"＋ "+t("添加想去地点"),()->wishEditor(null),true);
+        int visited=0;
+        List<String> tags=new ArrayList<>();
+        for(JSONObject wish:wishes){
+            if(wish.optBoolean("done"))visited++;
+            tags.add(PlanFootprints.category(model,wish));
+        }
+        hint(content,tf("%1$d 个待打卡 · %2$d 个已去过",wishes.size()-visited,visited));
+        EditText search=field(content,t("搜索想去地点"),wishQuery,false);
+        planCategoryPicker(content,tags,wishCategory,value->{wishCategory=value;redraw();});
+        LinearLayout results=column();content.addView(results,-1,-2);
+        Map<String,JSONObject> placesById=new HashMap<>();
+        for(JSONObject place:model.list("places"))placesById.put(str(place,"id"),place);
+        Runnable render=()->{
+            results.removeAllViews();
+            List<JSONObject> pending=new ArrayList<>(),visitedWishes=new ArrayList<>();
+            for(int i=0;i<wishes.size();i++){
+                JSONObject item=wishes.get(i);
+                if(!wishCategory.isEmpty()&&!wishCategory.equals(tags.get(i)))continue;
+                if(!PlanFootprints.matchesWish(placesById.get(str(item,"place")),item,wishQuery))continue;
+                (item.optBoolean("done")?visitedWishes:pending).add(item);
+            }
+            if(!pending.isEmpty()){
+                action(results,t("随机挑一个"),()->drawWish(pending),false);
+                section(results,t("待打卡"));for(JSONObject item:pending)wishRow(results,item);
+            }
+            if(!visitedWishes.isEmpty()){
+                section(results,t("已去过"));for(JSONObject item:visitedWishes)wishRow(results,item);
+            }
+            if(pending.isEmpty()&&visitedWishes.isEmpty())
+                emptyState(results,R.drawable.ic_search,t("没有匹配地点"),t("试试名称、城市、地址或分类。"),t("清除筛选"),()->{
+                    wishCategory="";wishQuery="";redraw();
+                });
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){wishQuery=s.toString().trim();render.run();}
+            @Override public void afterTextChanged(android.text.Editable value){}
+        });
+        render.run();
+    }
     private void planCategoryPicker(LinearLayout owner,List<String> raw,String selected,java.util.function.Consumer<String> change){
         List<String> categories=PlanFootprints.categories(raw);
         if(categories.isEmpty()&&selected.isEmpty())return;
-        entry(owner,t("分类筛选"),selected.isEmpty()?t("全部分类"):selected,R.drawable.ic_search,()->detail(t("分类筛选"),(ui,dialog)->{
+        entry(owner,t("分类筛选"),selected.isEmpty()?t("全部分类"):t(selected),R.drawable.ic_search,()->detail(t("分类筛选"),(ui,dialog)->{
             entry(ui,t("全部分类"),"",()->{dialog.dismiss();change.accept("");});
             for(String category:categories)
-                entry(ui,category,"",()->{dialog.dismiss();change.accept(category);});
+                entry(ui,t(category),"",()->{dialog.dismiss();change.accept(category);});
         }));
     }
     private void editPlanRange(){
@@ -2460,9 +2511,9 @@ public final class MainActivity extends Activity {
         entry(content,str(item,"title"),stamp(time(item,"when"))+" · "+t(nice(str(item,"state"),"待安排"))
             +(place.isEmpty()?"":" · "+place),R.drawable.tab_plans,()->planDetail(item));
     }
-    private void wishRow(JSONObject item){
+    private void wishRow(LinearLayout owner,JSONObject item){
         String place=model.placeLabel(str(item,"place"));
-        entry(content,nice(place,"想去地点"),t(PlanFootprints.category(model,item))+" · "+t(nice(str(item,"priority"),"普通")),
+        entry(owner,nice(place,t("想去地点")),t(PlanFootprints.category(model,item))+" · "+t(nice(str(item,"priority"),"普通")),
             R.drawable.tab_places,()->wishDetail(item));
     }
     private void drawWish(List<JSONObject> candidates){
@@ -2539,11 +2590,15 @@ public final class MainActivity extends Activity {
     private void planEditor(JSONObject current) { planEditor(current,false,()->{}); }
     private void planEditor(JSONObject current,boolean batch) { planEditor(current,batch,()->{}); }
     private void planEditor(JSONObject current,boolean batch,Runnable afterSaved) {
-        LinearLayout ui=dialogBody(); EditText title=field(ui,t("计划标题"),str(current,"title"),false);
+        planEditor(current,batch,afterSaved,str(current,"place"));
+    }
+    private void planEditor(JSONObject current,boolean batch,Runnable afterSaved,String placeId) {
+        String titleValue=current==null?str(model.get("places",placeId),"name"):str(current,"title");
+        LinearLayout ui=dialogBody(); EditText title=field(ui,t("计划标题"),titleValue,false);
         long firstDefault=java.time.ZonedDateTime.now(zone).plusDays(1).withSecond(0).withNano(0).toInstant().toEpochMilli();
         When when=new When(ui,t("开始时间"),current==null?firstDefault:time(current,"when"),true);
         Spinner duration=select(ui,t("约会时长（分钟）"),PLAN_DURATIONS,String.valueOf(PlanFootprints.duration(current)));
-        PlaceChoice place=new PlaceChoice(ui,str(current,"place"));
+        PlaceChoice place=new PlaceChoice(ui,placeId);
         EditText activity=field(ui,t("具体活动（预填到日历）"),str(current,"calendarActivity"),true);
         EditText note=field(ui,t("私人备注"),str(current,"details"),true);
         Spinner count=batch?select(ui,t("重复次数（含第一次）"),new String[]{"2","3","4","5","6","8","10","12"},"4"):null;
@@ -2597,21 +2652,45 @@ public final class MainActivity extends Activity {
         });
     }
     private void wishEditor(JSONObject current) {
-        LinearLayout ui=dialogBody(); PlaceChoice place=new PlaceChoice(ui,str(current,"place"));
+        LinearLayout ui=dialogBody(); PlaceChoice place=new PlaceChoice(ui,str(current,"place"),true);
         Spinner priority=select(ui,t("优先级"),new String[]{"普通","高","低"},str(current,"priority"));
         EditText note=field(ui,t("想去的理由或备注"),str(current,"note"),true);
         form(current==null?t("想去的新地点"):t("编辑想去地点"),ui,()->{
             JSONObject item=cloned(current);put(item,"priority",choice(priority));put(item,"note",text(note));
+            if(current==null)put(item,"done",false);
             commit(d->{String p=place.chosen(d);if(p.isEmpty())throw new IllegalArgumentException("请填地点。");
-                if(!p.equals(str(item,"place")))item.remove("dateLink");put(item,"place",p);d.save("wishes",item);});
+                if(!p.equals(str(item,"place"))){
+                    if(PlanFootprints.containsWishForPlace(d.list("wishes"),p))
+                        throw new IllegalArgumentException("这个地点已在想去清单里。");
+                    item.remove("dateLink");
+                }
+                put(item,"place",p);d.save("wishes",item);
+            });
         });
     }
     private void wishDetail(JSONObject item) {
-        String id=str(item,"id");detail(model.placeLabel(str(item,"place")),(ui,dialog)->{
-            hint(ui,str(item,"note")); photoTools(ui,dialog,"wishes",id,array(item,"photos"));
-            action(ui,item.optBoolean("done")?t("设为想去"):t("标为去过"),()->{dialog.dismiss();attempt(d->{
-                JSONObject w=d.get("wishes",id);put(w,"done",!w.optBoolean("done"));if(!w.optBoolean("done"))w.remove("dateLink");
-            });},false);
+        String id=str(item,"id"),placeId=str(item,"place");
+        String placeLabel=model.placeLabel(placeId);
+        boolean done=item.optBoolean("done");
+        detail(nice(placeLabel,t("想去地点")),(ui,dialog)->{
+            hint(ui,(done?t("已去过"):t("待打卡"))+" · "+t(PlanFootprints.category(model,item)));
+            if(!str(item,"note").isEmpty())hint(ui,str(item,"note"));
+            if(!placeLabel.isEmpty()){
+                action(ui,t("在此安排约会"),()->editFrom(dialog,()->planEditor(null,false,()->{},placeId)),true);
+                action(ui,t("在地图 App 查看"),()->openMap(placeLabel,model.get("places",placeId)),false);
+            }
+            action(ui,done?t("设为想去"):t("标为去过"),()->{
+                try{
+                    commit(d->{
+                        JSONObject w=d.get("wishes",id);
+                        if(w==null)throw new IllegalArgumentException("找不到这条记录。");
+                        put(w,"done",!done);
+                        if(done)w.remove("dateLink");
+                    });
+                    afterDurable(dialog::dismiss);
+                }catch(Exception e){error(message(e));}
+            },false);
+            photoTools(ui,dialog,"wishes",id,array(item,"photos"));
             action(ui,t("编辑"),()->editFrom(dialog,()->wishEditor(item)),false);
             action(ui,t("删除"),()->confirm(t("删除这条想去记录？"),t("地点和约会会保留。"),()->{dialog.dismiss();attempt(d->d.remove("wishes",id));}),false);
         });
