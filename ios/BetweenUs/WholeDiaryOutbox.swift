@@ -15,6 +15,7 @@ struct WholeDiaryOutbox {
     private let space: String
     private let manager = FileManager.default
     private let maximum = 251_000
+    private static let evidenceName = #"\A[0-9a-f]{64}\.retry-[0-9a-f-]{36}\z"#
     private func fail() -> DiaryError { .invalid("无法安全处理待同步数据，原手帐未改动。") }
     // The caller supplies the private, backup-excluded Application Support directory.
     init(privateRoot: URL, account: String, space: String) throws {
@@ -57,13 +58,16 @@ struct WholeDiaryOutbox {
         return try file(op.id)
     }
     private func read(_ url: URL, history: Bool = false) throws -> Queued {
-        let values=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true, let size=values.fileSize, (1...maximum).contains(size) else { throw fail() }
-        let operation=try JSONDecoder().decode(Queued.self,from:Data(contentsOf:url))
-        let expected = try validate(operation)
         let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
         let expectedParent = root.resolvingSymlinksInPath().standardizedFileURL.path
         guard parent == expectedParent else { throw fail() }
+        if history, url.lastPathComponent.range(of:Self.evidenceName,options:.regularExpression) == nil { throw fail() }
+        // Recheck the file itself, even if its URL cached metadata before a network round trip.
+        let attributes = try manager.attributesOfItem(atPath:url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber, (1...maximum).contains(size.intValue) else { throw fail() }
+        let operation=try JSONDecoder().decode(Queued.self,from:Data(contentsOf:url))
+        let expected = try validate(operation)
         if history {
             guard url.lastPathComponent.hasPrefix(operation.id + ".retry-") else { throw fail() }
         } else if expected.lastPathComponent != url.lastPathComponent { throw fail() }
@@ -122,7 +126,7 @@ struct WholeDiaryOutbox {
         guard try queueExists() else { return [] }
         let entries=try manager.contentsOfDirectory(at:root,includingPropertiesForKeys:[.fileSizeKey,.contentModificationDateKey],
                                                     options:[.skipsHiddenFiles])
-            .filter { $0.lastPathComponent.range(of: #"\A[0-9a-f]{64}\.retry-[0-9a-f-]{36}\z"#,options:.regularExpression) != nil }
+            .filter { $0.lastPathComponent.range(of:Self.evidenceName,options:.regularExpression) != nil }
         var total=0
         var latest:[Evidence]=[]
         for url in entries.sorted(by: { lhs,rhs in
@@ -132,6 +136,7 @@ struct WholeDiaryOutbox {
         }) {
             let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? maximum
             if latest.count >= 256 || total + size > 16 * 1024 * 1024 {
+                guard try exists(url, as:.typeRegular) else { throw fail() }
                 try manager.removeItem(at:url)
                 continue
             }

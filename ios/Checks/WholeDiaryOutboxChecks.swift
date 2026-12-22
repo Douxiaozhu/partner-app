@@ -115,19 +115,35 @@ import Foundation
         check(uncertain?.op.nativeDigest==originalDigest)
         report("account directory isolation")
         if let uncertain {
-            try expectRejection { try second.finishEvidence(uncertain) }
             let owner=queue.deletingLastPathComponent()
             let sibling=owner.deletingLastPathComponent().appendingPathComponent("bobby")
             try FileManager.default.createSymbolicLink(at:sibling,withDestinationURL:owner)
             try expectRejection { _ = try second.pending() }
             try expectRejection { _ = try second.evidence() }
             try expectRejection { try second.hold(provenance) }
+            try expectRejection { try second.quarantine(other) }
+            try expectRejection { try second.removeUnsent(other,remoteVersion:0) }
             try expectRejection { try second.finishEvidence(uncertain) }
             try expectRejection { _ = try second.acknowledge(other,id:id,version:1) }
             try FileManager.default.removeItem(at:sibling)
             check(try second.pending().isEmpty)
+            // Both owners have valid queues with the same space, ID and sealed operation.
+            try second.hold(provenance)
+            try second.removeUnsent(provenance,remoteVersion:1)
+            try expectRejection { try second.finishEvidence(uncertain) }
+            check(try second.evidence().map(\.op)==[provenance])
             check(try one.pending()==[other])
             check(try one.evidence().map(\.op)==[provenance])
+
+            // A saved URL can be stale by the time the acknowledgement arrives.
+            let saved=queue.appendingPathComponent("saved")
+            let fm=FileManager.default
+            try fm.moveItem(at:uncertain.file,to:saved)
+            try fm.createSymbolicLink(at:uncertain.file,withDestinationURL:saved)
+            try expectRejection { try one.finishEvidence(uncertain) }
+            try expectRejection { _ = try one.evidence() }
+            try fm.removeItem(at:uncertain.file)
+            try fm.moveItem(at:saved,to:uncertain.file)
         }
         report("private root alias")
         let alias = directory.appendingPathComponent("alias")
@@ -137,6 +153,8 @@ import Foundation
         check(throughAlias != nil)
         if let throughAlias { try reopened.finishEvidence(throughAlias) }
         check(try aliasOutbox.evidence().isEmpty)
+        check(try second.evidence().map(\.op)==[provenance])
+        print("PASS: private root aliases work while redirected queues and foreign evidence are rejected")
         print("PASS: a stale in-flight response cannot remove a pending operation")
         print("PASS: superseded unsent operation allows replacement and retains sealed late-ACK evidence")
         print("PASS: sealed private legacy operation removed from replay but kept locally")
