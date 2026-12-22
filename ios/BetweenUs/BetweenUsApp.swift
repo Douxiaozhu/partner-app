@@ -13,7 +13,7 @@ import UserNotifications
 struct BetweenUsApp: App {
     @UIApplicationDelegateAdaptor(LocalAlertRouter.self) private var alerts
     @State private var workspace: DiaryWorkspace?
-    @StateObject private var journal=WholeDiaryCoordinator()
+    @State private var journal=WholeDiaryCoordinator()
     @StateObject private var account = PartnerAccount()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var requireAccount = false
@@ -33,7 +33,7 @@ struct BetweenUsApp: App {
                                 .transition(.opacity)
                         } else {
                             RootView(alerts: alerts).id(navigationSession)
-                                .environment(workspace.active).environment(workspace).environmentObject(journal)
+                                .environment(workspace.active).environment(workspace).environment(journal)
                                 .transition(.opacity)
                         }
                     }
@@ -243,7 +243,7 @@ struct RootView: View {
     @ObservedObject var alerts: LocalAlertRouter
     @Environment(DiaryStore.self) private var store
     @Environment(DiaryWorkspace.self) private var workspace
-    @EnvironmentObject private var journal: WholeDiaryCoordinator
+    @Environment(WholeDiaryCoordinator.self) private var journal
     @EnvironmentObject private var account: PartnerAccount
     private var isLocked: Bool { workspace.device.locked }
     private var unlocked:Bool { workspace.device.unlocked }
@@ -293,7 +293,7 @@ struct RootView: View {
             guard scene == .active, !isLocked || unlocked else {return}
             await journal.foreground(workspace:workspace,account:account)
         }
-        .onChange(of: store.nativeRevision) { _, _ in journal.wakeForBinding();openExpenseAlert() }
+        .onChange(of: store.nativeRevision) { _, _ in journal.revisionChanged(in:store);openExpenseAlert() }
         .onChange(of:ObjectIdentifier(store)) { _,_ in openExpenseAlert() }
         .onChange(of: alerts.pendingDateID) { _, _ in openExpenseAlert() }
         .onChange(of: unlocked) { _, _ in openExpenseAlert() }

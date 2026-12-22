@@ -402,7 +402,7 @@ enum SyncPilotWire {
         return bytes
     }
 
-    private static func transport(_ host: String, _ path: String, body: Data?, token: String?, method: String? = nil) async throws -> Data {
+    private static func jsonRequest(_ host: String, _ path: String) throws -> URLRequest {
         guard let url = URL(string: try endpoint(host) + path) else {
             throw Problem(status: 0, code: "endpoint")
         }
@@ -410,6 +410,11 @@ enum SyncPilotWire {
         request.setValue("PartnerSync-iOS/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        return request
+    }
+
+    private static func transport(_ host: String, _ path: String, body: Data?, token: String?, method: String? = nil) async throws -> Data {
+        var request = try jsonRequest(host, path)
         if let token { request.setValue("Bearer " + (try key(token)), forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpMethod = method ?? "POST"
@@ -442,6 +447,84 @@ enum SyncPilotWire {
             throw unexpected()
         }
         return data
+    }
+}
+
+extension SyncPilotWire {
+    enum SyncService: String, CaseIterable {
+        case account = "/v5/password/health"
+        case pairing = "/v3/health"
+        case journal = "/v4/health"
+
+        var title: String {
+            switch self {
+            case .account: L("账号登录")
+            case .pairing: L("伴侣绑定")
+            case .journal: L("手帐同步")
+            }
+        }
+
+        fileprivate func ready(_ data: Data) throws -> Bool {
+            struct Health: Decodable {
+                let ready: Bool
+                let iterations, version: Int?
+                let ok, storeFeatures: Bool?
+                let mode: String?
+            }
+            let unexpected = Problem(status: 200, code: "unexpected_response")
+            guard let reply = try? JSONDecoder().decode(Health.self, from: data) else { throw unexpected }
+            switch self {
+            case .account:
+                guard reply.iterations == Password.iterations else { throw unexpected }
+            case .pairing:
+                guard reply.ok == true, reply.version == 3, reply.mode == "partner-shared" else { throw unexpected }
+                if reply.storeFeatures == false { return false }
+            case .journal:
+                guard reply.ok == true, reply.version == 4 else { throw unexpected }
+            }
+            return reply.ready
+        }
+    }
+
+    enum ProbeState: Equatable {
+        case checking, ready, skipped, limited
+        case failed(String)
+    }
+
+    /// Runs only on explicit request. These three routes share one origin and need no session.
+    @MainActor static func checkServices(
+        load: (URLRequest, Int) async throws -> (Data, URLResponse) = { try await boundedData(for: $0, limit: $1) },
+        update: (SyncService, ProbeState) -> Void
+    ) async {
+        var stop = false
+        for service in SyncService.allCases {
+            guard !Task.isCancelled else { return }
+            if stop { update(service, .skipped); continue }
+            update(service, .checking)
+            do {
+                var request = try jsonRequest(dedicated, service.rawValue)
+                request.timeoutInterval = 5
+                request.httpShouldHandleCookies = false
+                let (data, response) = try await load(request, 8192)
+                try Task.checkCancellation()
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status == 200, response.url == request.url, response.mimeType?.lowercased() == "application/json"
+                else { throw Problem(status: status, code: "unexpected_response") }
+                update(service, try service.ready(data) ? .ready : .failed(L("服务未就绪")))
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                if let issue = error as? Problem, issue.status == 429 || issue.code == "slow_down" {
+                    stop = true
+                    update(service, .limited)
+                } else if let issue = error as? Problem, issue.status > 0 {
+                    // Only expose the numeric HTTP status, never a gateway body or headers.
+                    update(service, .failed(LF("服务器返回了无法识别的响应（HTTP {0}）。", String(issue.status))))
+                } else {
+                    stop = true
+                    update(service, .failed(L(connectionMessage(error) ?? "当前网络无法连接同步服务器。")))
+                }
+            }
+        }
     }
 }
 

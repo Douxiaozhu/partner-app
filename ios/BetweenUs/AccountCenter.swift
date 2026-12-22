@@ -657,6 +657,8 @@ struct AccountWelcomeView: View {
                 if stage == .identity, let privacy = URL(string: SharedCipher.host + "/privacy") {
                     Link(L("隐私政策"), destination: privacy).font(.footnote).foregroundStyle(.secondary).frame(minHeight: 44)
                 }
+                SyncConnectionButton { focus = nil }
+                    .font(.subheadline).frame(minHeight: 44)
             }
         }.disabled(busy)
     }
@@ -743,6 +745,108 @@ struct AccountWelcomeView: View {
         .environmentObject(PartnerAccount()).tint(themeColor("玫瑰粉"))
 }
 
+private struct SyncConnectionButton: View {
+    var prepare: () -> Void = {}
+    @State private var presented = false
+
+    var body: some View {
+        Button {
+            prepare()
+            presented = true
+        } label: {
+            Label(L("检查同步连接"), systemImage: "network")
+        }
+        .accessibilityIdentifier("partner.account.checkConnection")
+        .sheet(isPresented: $presented) {
+            SyncConnectionPanel().presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private struct SyncConnectionPanel: View {
+    typealias Service = SyncPilotWire.SyncService
+    typealias Status = SyncPilotWire.ProbeState
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var states: [Service: Status] = [:]
+    @State private var operation: Task<Void, Never>?
+
+    private var summary: String {
+        if operation != nil || states.isEmpty { return L("正在检查连接…") }
+        if states.values.contains(.limited) { return L("操作太频繁，请稍后再试。") }
+        if Service.allCases.allSatisfy({ states[$0] == .ready }) {
+            return L("服务可达。此次检查未登录账号，也未收发手帐记录。")
+        }
+        return L("本次检查未使用账号或手帐数据。可切换无线局域网和移动数据后再试。")
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Service.allCases, id: \.self) { service in
+                        row(service, states[service])
+                    }
+                } footer: { Text(summary) }
+                if operation == nil && !states.isEmpty && !states.values.contains(.limited) {
+                    Button(L("重试"), systemImage: "arrow.clockwise", action: check)
+                }
+            }
+            .navigationTitle(L("检查同步连接"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(operation == nil ? L("关闭") : L("取消")) { stop(); dismiss() }
+                }
+            }
+        }
+        .onAppear { if states.isEmpty { check() } }
+        .onDisappear { stop() }
+    }
+
+    private func row(_ service: Service, _ status: Status?) -> some View {
+        HStack(spacing: 14) {
+            Group {
+                switch status {
+                case .checking: ProgressView()
+                case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                case .failed, .limited: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .skipped, nil: Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                }
+            }.frame(width: 24).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(service.title).font(.body.weight(.medium))
+                Group {
+                    switch status {
+                    case .checking: Text(L("正在检查连接…"))
+                    case .ready: Text(L("连接正常"))
+                    case .failed(let message): Text(message)
+                    case .limited: Text(L("操作太频繁，请稍后再试。"))
+                    case .skipped: Text(L("未检查"))
+                    case nil: Text("…")
+                    }
+                }.font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .animation(reduced ? nil : .smooth(duration: 0.2), value: status)
+    }
+
+    private func check() {
+        guard operation == nil else { return }
+        states = [:]
+        operation = Task { @MainActor in
+            await SyncPilotWire.checkServices(update: { service, result in states[service] = result })
+            if !Task.isCancelled { operation = nil }
+        }
+    }
+
+    private func stop() {
+        operation?.cancel()
+        operation = nil
+    }
+}
+
 struct AccountCenterView: View {
     @EnvironmentObject private var account: PartnerAccount
     @Environment(\.scenePhase) private var scene
@@ -778,6 +882,7 @@ struct AccountCenterView: View {
                 }
                 Section {
                     NavigationLink { PartnerBindingView() } label: { Label(L("绑定另一半"), systemImage: "person.2") }
+                    SyncConnectionButton()
                     if account.profile?.accountNumber != nil {
                         Button { showPasswordSheet = true } label: {
                             Label(L(account.passwordConfigured == true ? "修改密码" : "设置密码"), systemImage: "lock.rotation")

@@ -285,6 +285,7 @@ struct HomeView: View {
                 TimelineView(.everyMinute) { hero(now: $0.date) }
             }
             primaryActions
+            HomeJournalStatus()
             if visible.isEmpty {
                 NavigationLink { HomeSummarySettings() } label: {
                     actionRow(L("编辑首页摘要"), subtitle: L("没有显示的摘要卡片"), icon: "slider.horizontal.3")
@@ -489,6 +490,73 @@ struct HomeSummarySettings: View {
                     Label(L(card.title), systemImage: card.icon)
                 }
             }
+        }
+    }
+}
+
+/// Observe only the sync details on this row. The diary and its totals stay put while polling.
+private struct HomeJournalStatus: View {
+    @Environment(WholeDiaryCoordinator.self) private var journal
+    @EnvironmentObject private var account: PartnerAccount
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var symbol: String {
+        if journal.receivingFromStart || journal.refreshing { return "arrow.triangle.2.circlepath" }
+        switch journal.phase {
+        case .idle, .transferring: return "arrow.triangle.2.circlepath"
+        case .unpaired: return "person.2"
+        case .waiting, .limited: return "clock"
+        case .attention: return "exclamationmark.circle"
+        case .synced: return "checkmark.circle.fill"
+        }
+    }
+    private var detail: String {
+        if journal.receivingFromStart { return L(journal.receiveMessage) }
+        if journal.refreshing || journal.message.isEmpty { return L("正在连接…") }
+        return L(journal.message)
+    }
+    private var color: Color {
+        if journal.refreshing || journal.receivingFromStart { return .accentColor }
+        switch journal.phase {
+        case .synced: return .green
+        case .attention, .limited: return .orange
+        default: return .accentColor
+        }
+    }
+    var body: some View {
+        if account.session != nil {
+            NavigationLink {
+                PartnerBindingView()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol)
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(color)
+                        .frame(width: 34, height: 34)
+                        .background(color.opacity(0.11), in: Circle())
+                        .contentTransition(reduced ? .identity : .symbolEffect(.replace))
+                        .animation(reduced ? nil : .smooth(duration: 0.22), value: symbol)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L(journal.phase == .unpaired ? "绑定另一半" : "同步状态"))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text(detail).font(.footnote).foregroundStyle(.secondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .contentTransition(reduced ? .identity : .opacity)
+                            .animation(reduced ? nil : .smooth(duration: 0.18), value: detail)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(DiaryTileStyle())
+            .accessibilityIdentifier("partner.home.journal")
         }
     }
 }

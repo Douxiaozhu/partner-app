@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 @main
 struct SyncPilotChecks {
@@ -31,8 +34,66 @@ struct SyncPilotChecks {
         precondition(retry.deadline < now)
         print("PASS: journal handoff, reconnect, stale failure, local save and rate limit")
     }
-    static func main() throws {
+    @MainActor static func checkServices() async {
+        typealias Wire = SyncPilotWire
+        typealias Service = Wire.SyncService
+        typealias State = Wire.ProbeState
+        let replies: [Service: String] = [
+            .account: #"{"ready":true,"iterations":600000}"#,
+            .pairing: #"{"ok":true,"version":3,"mode":"partner-shared","ready":true,"storeFeatures":true}"#,
+            .journal: #"{"ok":true,"version":4,"ready":true}"#
+        ]
+        let routes = ["/v5/password/health", "/v3/health", "/v4/health"]
+        precondition(Service.allCases.map(\.rawValue) == routes)
+        func run(expected: Int, reply: (Service) throws -> (Int, String, String)) async -> [Service: State] {
+            var count = 0
+            var results: [Service: State] = [:]
+            await Wire.checkServices(load: { request, limit in
+                let service = Service.allCases[count]
+                count += 1
+                precondition(results[service] == .checking && limit == 8192)
+                precondition(request.url?.absoluteString == Wire.dedicated + service.rawValue)
+                precondition(request.httpBody == nil && request.httpMethod == "GET" && !request.httpShouldHandleCookies)
+                precondition(request.value(forHTTPHeaderField: "Authorization") == nil && request.timeoutInterval == 5)
+                let (status, mime, body) = try reply(service)
+                let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                               headerFields: ["Content-Type": mime])!
+                return (Data(body.utf8), response)
+            }, update: { results[$0] = $1 })
+            precondition(count == expected)
+            return results
+        }
+        let json = "application/json"
+        let valid = await run(expected: 3) { (200, json, replies[$0]!) }
+        precondition(valid.count == 3 && valid.values.allSatisfy { $0 == .ready })
+        let partial = await run(expected: 3) { service in
+            switch service {
+            case .account: return (200, json, #"{"ready":"true","iterations":600000}"#)
+            case .pairing: return (200, json, replies[service]!.replacingOccurrences(of: "true}", with: "false}"))
+            case .journal: return (200, json, replies[.pairing]!)
+            }
+        }
+        let invalid = State.failed(LF("服务器返回了无法识别的响应（HTTP {0}）。", "200"))
+        precondition(partial == [.account: invalid, .pairing: .failed(L("服务未就绪")), .journal: invalid])
+        let limited = await run(expected: 2) { $0 == .pairing ? (429, "text/html", "private") : (200, json, replies[$0]!) }
+        precondition(limited == [.account: .ready, .pairing: .limited, .journal: .skipped])
+        let offline = await run(expected: 1) { _ in throw URLError(.timedOut, userInfo: [NSLocalizedDescriptionKey: "private"]) }
+        precondition(offline == [.account: .failed(L("连接同步服务器超时。")), .pairing: .skipped, .journal: .skipped])
+        let gateway = await run(expected: 3) { _ in (401, "text/html", "private") }
+        precondition(gateway.values.allSatisfy { $0 == .failed(LF("服务器返回了无法识别的响应（HTTP {0}）。", "401")) })
+        let cancelled = await Task { @MainActor in
+            await run(expected: 1) { service in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return (200, json, replies[service]!)
+            }
+        }.value
+        precondition(cancelled == [.account: .checking])
+        print("PASS: anonymous service checks, partial readiness, HTTP redaction, timeout, rate limit and cancellation")
+    }
+
+    static func main() async throws {
         checkJournalRetry()
+        await checkServices()
         let salt = "00112233445566778899aabbccddeeff"
         guard (try? SyncPilotWire.Password.saltBytes(salt).count) == 16,
               (try? SyncPilotWire.Password.saltBytes("INVALID")) == nil,

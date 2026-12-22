@@ -59,7 +59,7 @@ enum SharedKeychain {
 struct PartnerBindingView: View {
     typealias Wire=SyncPilotWire
     @Environment(DiaryWorkspace.self) private var workspace
-    @EnvironmentObject private var journal: WholeDiaryCoordinator
+    @Environment(WholeDiaryCoordinator.self) private var journal
     @EnvironmentObject private var onlineAccount: PartnerAccount
     @State private var consentOpen=false
     @State private var receiveOpen=false
@@ -110,10 +110,21 @@ struct PartnerBindingView: View {
                         if journal.mayConfirm {
                             Button(L("启用自动同步")){consentOpen=true}
                         } else {
+                            Button {
+                                journal.requestSync()
+                            } label: {
+                                HStack {
+                                    Label(L("立即同步"), systemImage:"arrow.triangle.2.circlepath")
+                                    Spacer()
+                                    if journal.refreshing { ProgressView().controlSize(.small) }
+                                }
+                            }
+                            .disabled(journal.refreshing || journal.receivingFromStart || journal.phase == .limited)
+                            .accessibilityIdentifier("partner.journal.syncNow")
                             if journal.receivingFromStart { ProgressView() }
                             if !journal.receiveMessage.isEmpty { Text(L(journal.receiveMessage)).foregroundStyle(.secondary) }
                             Button(L("从头接收云端记录")) { receiveOpen=true }
-                                .disabled(journal.receivingFromStart || busy)
+                                .disabled(journal.receivingFromStart || journal.refreshing || busy)
                                 .accessibilityIdentifier("partner.journal.receiveFromStart")
                         }
                     }
