@@ -27,12 +27,8 @@ import Network
     private var receiveCheckpoint:Pull.Checkpoint?
     private var checkpoint:Pull.Checkpoint?
     private var checking=false
-    private var limitedUntil=Date.distantPast
-    private var networkFailures=0
-    private var rateLimited=false
+    private var retry=Wire.JournalRetry()
     private var monitorRun:UUID?
-    private var lastOnline:Bool?
-    private var pollWake=0
     private var pollDelay:Task<Void,Error>?
     private var pendingWork = false
     private struct PhotoMemo: Sendable {
@@ -46,7 +42,7 @@ import Network
     private var cleanedStagingOwners: Set<String> = []
 
     func wakeForBinding() {
-        pollWake &+= 1
+        retry.wake()
         pollDelay?.cancel()
     }
 
@@ -67,8 +63,7 @@ import Network
         generation=UUID(); checkpoint=nil; projectionCache=nil; photoMemo=[:]; mayConfirm=false
         finishReceive(nil)
         message=""
-        limitedUntil = .distantPast
-        networkFailures=0;rateLimited=false
+        retry=Wire.JournalRetry()
         wakeForBinding()
         workspace.parkShared()
     }
@@ -116,16 +111,14 @@ import Network
     func foreground(workspace:DiaryWorkspace, account:PartnerAccount) async {
         let activation=generation
         let monitor=NWPathMonitor()
-        let run=UUID();monitorRun=run;lastOnline=nil
+        let run=UUID();monitorRun=run
+        retry.resumed()
         monitor.pathUpdateHandler={ [weak self] path in
-            let online=path.status == .satisfied
+            let link: Wire.JournalRetry.Link = path.status != .satisfied ? .offline :
+                path.usesInterfaceType(.wifi) ? .wifi : path.usesInterfaceType(.cellular) ? .cellular : .other
             DispatchQueue.main.async { [weak self] in
                 guard let self,self.generation==activation,self.monitorRun==run else {return}
-                if online,self.lastOnline==false {
-                    if !self.rateLimited { self.limitedUntil = .distantPast }
-                    self.wakeForBinding()
-                }
-                self.lastOnline=online
+                if self.retry.changed(to: link) { self.pollDelay?.cancel() }
             }
         }
         monitor.start(queue:DispatchQueue(label:"partner.diary.connection"))
@@ -133,25 +126,21 @@ import Network
             monitor.cancel()
             if monitorRun==run {monitorRun=nil}
         }
-        while !Task.isCancelled && generation==activation {
-            let wake=pollWake
-            if !checking && Date()>=limitedUntil {
+        while !Task.isCancelled && generation==activation && monitorRun==run {
+            let wake=retry.revision
+            if !checking && Date()>=retry.deadline {
                 checking=true
                 do {
                     pendingWork = false
                     try await tick(workspace:workspace,activation:activation,account:account)
-                    if generation==activation && !Task.isCancelled { networkFailures=0;rateLimited=false }
+                    if generation==activation && !Task.isCancelled { retry.succeeded() }
                 }
                 catch is CancellationError { }
                 catch let problem as Wire.Problem {
                     if generation==activation && !Task.isCancelled {
-                        if problem.code=="slow_down" || problem.status==429 {
-                            waitToRetry(rateLimited:true)
-                            checking=false
-                            continue
-                        }
-                        if problem.status>=500 {
-                            waitToRetry(rateLimited:false)
+                        let slow=problem.code=="slow_down" || problem.status==429
+                        if slow || problem.status>=500 {
+                            waitToRetry(attempt:wake,rateLimited:slow)
                             checking=false
                             continue
                         }
@@ -166,8 +155,7 @@ import Network
                 }
                 catch let error as URLError {
                     if generation==activation && !Task.isCancelled && error.code != .cancelled {
-                        waitToRetry(rateLimited:false)
-                        if let connection = SyncPilotWire.connectionMessage(error) { message = connection }
+                        waitToRetry(attempt:wake,rateLimited:false,detail:SyncPilotWire.connectionMessage(error))
                     }
                 }
                 catch {
@@ -180,21 +168,21 @@ import Network
                     }
                 }
                 checking=false
+                // A new foreground task may have found this request still running.
+                if monitorRun != run { pollDelay?.cancel(); return }
             }
             if Task.isCancelled || generation != activation {return}
-            if pollWake != wake {continue}
-            let interval: Duration = pendingWork && Date() >= limitedUntil ? .milliseconds(250) : .seconds(16)
+            if retry.revision != wake {continue}
+            let interval: Duration = pendingWork && Date() >= retry.deadline ? .milliseconds(250) : .seconds(16)
             let sleeper=Task { try await Task.sleep(for: interval) }
             pollDelay=sleeper
             _ = await withTaskCancellationHandler(operation:{await sleeper.result},onCancel:{sleeper.cancel()})
-            if generation==activation && !Task.isCancelled {pollDelay=nil}
+            if monitorRun==run {pollDelay=nil}
         }
     }
-    private func waitToRetry(rateLimited:Bool) {
-        networkFailures=min(2,networkFailures+1)
-        self.rateLimited=rateLimited
-        limitedUntil=Date().addingTimeInterval(rateLimited ? 70 : Double(16<<networkFailures))
-        message=rateLimited ? "同步请求过多，稍后自动重试。" : "网络暂不可用，稍后自动重试。本机改动已保留。"
+    private func waitToRetry(attempt:Int,rateLimited:Bool,detail:String?=nil) {
+        guard retry.failed(attempt:attempt,rateLimited:rateLimited) else { return }
+        message=detail ?? (rateLimited ? "同步请求过多，稍后自动重试。" : "网络暂不可用，稍后自动重试。本机改动已保留。")
         if receivingFromStart { receiveMessage="连接暂不稳定，稍后自动继续接收。" }
     }
     private func privateFolder() throws -> URL {

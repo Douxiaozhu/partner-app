@@ -2,7 +2,37 @@ import Foundation
 
 @main
 struct SyncPilotChecks {
+    static func checkJournalRetry() {
+        let now = Date(timeIntervalSince1970: 100)
+        var retry = SyncPilotWire.JournalRetry()
+        retry.resumed()
+        precondition(!retry.changed(to: .wifi))
+        let started = retry.revision
+        precondition(!retry.changed(to: .wifi))
+        precondition(retry.changed(to: .cellular))
+        precondition(!retry.failed(attempt: started, rateLimited: false, now: now))
+        precondition(retry.deadline < now)
+        let cellular = retry.revision
+        precondition(retry.failed(attempt: cellular, rateLimited: false, now: now))
+        precondition(retry.deadline == now.addingTimeInterval(32))
+        precondition(retry.failed(attempt: cellular, rateLimited: false, now: retry.deadline))
+        precondition(retry.deadline == now.addingTimeInterval(96))
+        precondition(!retry.changed(to: .offline))
+        precondition(retry.changed(to: .wifi) && retry.deadline < now)
+        let beforeEdit = retry.revision
+        retry.wake()
+        precondition(!retry.failed(attempt: beforeEdit, rateLimited: false, now: now))
+        precondition(retry.failed(attempt: beforeEdit, rateLimited: true, now: now))
+        retry.resumed()
+        precondition(!retry.changed(to: .offline))
+        precondition(retry.changed(to: .wifi))
+        precondition(retry.deadline == now.addingTimeInterval(70))
+        retry.succeeded()
+        precondition(retry.deadline < now)
+        print("PASS: journal handoff, reconnect, stale failure, local save and rate limit")
+    }
     static func main() throws {
+        checkJournalRetry()
         let salt = "00112233445566778899aabbccddeeff"
         guard (try? SyncPilotWire.Password.saltBytes(salt).count) == 16,
               (try? SyncPilotWire.Password.saltBytes("INVALID")) == nil,
@@ -31,6 +61,9 @@ struct SyncPilotChecks {
         #endif
 
         typealias W = SyncPilotWire
+        let owner = try JSONDecoder().decode(W.SharedReply.self, from: Data(#"{"space":"11111111-1111-4111-8111-111111111111","role":"owner","bound":false}"#.utf8))
+        let unpaired = try JSONDecoder().decode(W.SharedReply.self, from: Data(#"{"space":null,"role":null,"bound":false}"#.utf8))
+        precondition(owner.ownsPendingInvite && !unpaired.ownsPendingInvite)
         let host = "https://sample.couple.workers.dev"
         let modes: [(URLError.Code, String)] = [
             (.dnsLookupFailed,"找不到同步服务器的地址。"), (.timedOut,"连接同步服务器超时。"),

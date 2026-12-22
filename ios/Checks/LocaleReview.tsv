@@ -206,6 +206,7 @@
 输入对方发来的完整绑定码|Enter the full pairing code from your partner|輸入另一半傳來的完整綁定碼|相手から受け取ったペアコードをすべて入力|상대방에게 받은 전체 연결 코드 입력
 确认绑定|Confirm pairing|確認綁定|ペア設定を確認|연결 확인
 刷新绑定状态|Refresh pairing status|重新整理綁定狀態|ペア設定の状態を更新|연결 상태 새로고침
+请先撤销自己生成的绑定码，再使用对方的绑定码。|Revoke your own pairing code before using your partner’s code.|請先撤銷自己產生的綁定碼，再使用對方的綁定碼。|自分のペアコードを無効にしてから、相手のコードを使ってください。|내가 만든 연결 코드를 먼저 취소한 후 상대방의 코드를 사용하세요.
 撤销未使用的绑定码|Revoke unused pairing code|撤銷未使用的綁定碼|未使用のペアコードを無効にする|사용하지 않은 연결 코드 취소
 恢复手帐同步密钥|Restore journal sync key|復原手帳同步金鑰|手帳の同期キーを復元|일기 동기화 키 복구
 粘贴你备份的手帐同步密钥|Paste your backed-up journal sync key|貼上已備份的手帳同步金鑰|バックアップした手帳の同期キーを貼り付け|백업한 일기 동기화 키를 붙여넣기

@@ -7,6 +7,43 @@ import FoundationNetworking
 #endif
 
 enum SyncPilotWire {
+    /// A foreground wake can supersede an old connection failure, but never a server limit.
+    struct JournalRetry {
+        enum Link { case offline, wifi, cellular, other }
+        private var link: Link?
+        private var failures = 0
+        private var throttled = false
+        private(set) var deadline = Date.distantPast
+        private(set) var revision = 0
+
+        mutating func wake() {
+            revision &+= 1
+            if !throttled { succeeded() }
+        }
+        mutating func resumed() {
+            link = nil
+            wake()
+        }
+        mutating func changed(to newLink: Link) -> Bool {
+            defer { link = newLink }
+            guard let link, link != newLink, newLink != .offline else { return false }
+            wake()
+            return true
+        }
+        mutating func succeeded() {
+            deadline = .distantPast
+            failures = 0
+            throttled = false
+        }
+        mutating func failed(attempt: Int, rateLimited: Bool, now: Date = Date()) -> Bool {
+            guard rateLimited || attempt == revision else { return false }
+            failures = rateLimited ? 0 : min(2, failures + 1)
+            throttled = rateLimited
+            deadline = now.addingTimeInterval(rateLimited ? 70 : Double(16 << failures))
+            return true
+        }
+    }
+
     static let titles = ["测试：湖边散步", "测试：周末电影", "测试：下午茶", "测试：时间已调整"]
     static let kinds = ["date", "plan"]
     static let dedicated = "https://partner-sync.shidoudou.ccwu.cc"
@@ -30,6 +67,7 @@ enum SyncPilotWire {
             case "password_changed": L("密码已在其他设备更新，请重试。")
             case "password_auth_failed", "invalid_proof", "bad_password": L("伴侣 ID 或密码不正确。")
             case "already_bound": L("此账号已经绑定，请刷新绑定状态。")
+            case "own_invite_pending": L("请先撤销自己生成的绑定码，再使用对方的绑定码。")
             case "not_pending": L("没有待使用的绑定码。")
             case "invalid_pairing_text": L("请复制以 partner3. 开头的完整绑定码，不要填写账号恢复密钥。")
             case "space_changed": L("绑定已变化，请刷新绑定状态后再试。")
@@ -282,6 +320,8 @@ enum SyncPilotWire {
         var username: String?
         var bound: Bool?
         var space: String?
+        var role: String?
+        var ownsPendingInvite: Bool { bound == false && role == "owner" && space != nil }
         var invite: String?
         var expires: Int64?
         var id: String?

@@ -396,6 +396,9 @@ struct PartnerBindingView: View {
                    try SharedKeychain.get(agreement)==writtenAgreement {
                     try SharedKeychain.put(id,former)
                     try SharedKeychain.put(agreement,formerAgreement)
+                    if state.ownsPendingInvite && problem.status == 409 {
+                        throw Wire.Problem(status:409,code:"own_invite_pending")
+                    }
                 }
                 throw problem
             }

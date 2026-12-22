@@ -1,35 +1,71 @@
 import SwiftUI
 import Charts
 
+// Match Snapshot.orderedDates after narrowing the rows to a year or anniversary.
+private func newestFirst(_ lhs: DateEntry, _ rhs: DateEntry) -> Bool {
+    lhs.when == rhs.when ? lhs.id.uuidString < rhs.id.uuidString : lhs.when > rhs.when
+}
+
+private struct AnnualSummary {
+    let years: [Int]
+    let dates: [DateEntry]
+    let completed: Int
+    let photoCount: Int
+    let preview: [UUID]
+
+    init(_ snapshot: Snapshot, year: Int, calendar: Calendar, now: Date = .now) {
+        var available = Set([year, calendar.component(.year, from: now)])
+        dates = snapshot.dates.filter { entry in
+            let entryYear = calendar.component(.year, from: entry.when)
+            available.insert(entryYear)
+            return entryYear == year
+        }.sorted(by: newestFirst)
+        var total = 0
+        for goal in snapshot.goals {
+            guard let date = goal.completedAt else { continue }
+            let goalYear = calendar.component(.year, from: date)
+            available.insert(goalYear)
+            if goalYear == year { total += 1 }
+        }
+        years = available.sorted(by: >)
+        completed = total
+        var seen = Set<UUID>()
+        var strip: [UUID] = []
+        for entry in dates {
+            for id in entry.photos where seen.insert(id).inserted {
+                if strip.count < 24 { strip.append(id) }
+            }
+        }
+        photoCount = seen.count
+        preview = strip
+    }
+}
+
 struct AnnualView: View {
     @Environment(DiaryStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var year = DiaryCalendar.calendar.component(.year, from: .now)
-    private var calendar: Calendar { DiaryCalendar.calendar }
-    private var data: Snapshot { store.snapshot }
-    private var years: [Int] {
-        let current = calendar.component(.year, from: .now)
-        let available = data.dates.map(\.when) + data.goals.compactMap(\.completedAt)
-        return Set([year, current] + available.map { calendar.component(.year, from: $0) }).sorted(by: >)
-    }
 
     var body: some View {
-        let dates = data.orderedDates.filter { calendar.component(.year, from: $0.when) == year }
-        let completed = data.goals.filter { $0.completedAt.map { calendar.component(.year, from: $0) == year } ?? false }
+        let calendar = DiaryCalendar.calendar
+        let summary = AnnualSummary(store.snapshot, year: year, calendar: calendar)
         let end = calendar.date(from: DateComponents(year: year, month: 12, day: 31, hour: 23, minute: 59, second: 59)) ?? .now
         return List {
-            Section { Picker(L("年份"), selection: $year) { ForEach(years, id: \.self) { Text(String($0)).tag($0) } } }
+            Section { Picker(L("年份"), selection: $year) { ForEach(summary.years, id: \.self) { Text(String($0)).tag($0) } } }
             Section(LF("{0} 年，我们一起", String(describing: String(year)))) {
-                LabeledContent(L("约会"), value: LF("{0} 次", String(describing: dates.count)))
-                LabeledContent(L("去过不同地点"), value: LF("{0} 个", String(describing: Set(dates.compactMap(\.place)).count)))
-                LabeledContent(L("留下约会照片"), value: LF("{0} 张", String(describing: Set(dates.flatMap(\.photos)).count)))
-                LabeledContent(L("完成共同愿望"), value: LF("{0} 件", String(describing: completed.count)))
+                LabeledContent(L("约会"), value: LF("{0} 次", String(describing: summary.dates.count)))
+                LabeledContent(L("去过不同地点"), value: LF("{0} 个", String(describing: Set(summary.dates.compactMap(\.place)).count)))
+                LabeledContent(L("留下约会照片"), value: LF("{0} 张", String(describing: summary.photoCount)))
+                LabeledContent(L("完成共同愿望"), value: LF("{0} 件", String(describing: summary.completed)))
             }
+            .contentTransition(.numericText())
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: year)
             Section(L("每月约会")) {
-                Chart(DiaryCalendar.counts(dates, ending: end)) { item in
+                Chart(DiaryCalendar.counts(summary.dates, ending: end)) { item in
                     BarMark(x: .value(L("月份"), item.date, unit: .month), y: .value(L("约会次数"), item.count)).foregroundStyle(.tint)
                 }.frame(height: 180)
             }
-            if !dates.flatMap(\.photos).isEmpty { Section(L("这一年的照片")) { PhotoStrip(ids: Array(dates.flatMap(\.photos).prefix(24))) } }
+            if !summary.preview.isEmpty { Section(L("这一年的照片")) { PhotoStrip(ids: summary.preview) } }
         }.navigationTitle(L("年度恋爱报告"))
     }
 }
@@ -71,19 +107,16 @@ struct JournalsView: View {
 
     var body: some View {
         let calendar = DiaryCalendar.calendar
-        let items = store.snapshot.journals.filter { !$0.isSharedAlbumPhoto && !$0.isSharedSong && ($0.unlock != nil) == capsules }.sorted { $0.when > $1.when }
-        let now = Date.now
-        let earlier = items.filter {
-            calendar.component(.year, from: $0.when) < calendar.component(.year, from: now) &&
-            calendar.component(.month, from: $0.when) == calendar.component(.month, from: now) &&
-            calendar.component(.day, from: $0.when) == calendar.component(.day, from: now)
+        let items = store.snapshot.journals.filter { ($0.unlock != nil) == capsules && !$0.isSharedAlbumPhoto && !$0.isSharedSong }.sorted { $0.when > $1.when }
+        let today = calendar.dateComponents([.year, .month, .day], from: Date.now)
+        func onThisDay(_ date: Date) -> Bool {
+            let day = calendar.dateComponents([.year, .month, .day], from: date)
+            guard let year = day.year, let current = today.year else { return false }
+            return year < current && day.month == today.month && day.day == today.day
         }
-        let earlierDates = store.snapshot.orderedDates.filter {
-            calendar.component(.year, from: $0.when) < calendar.component(.year, from: now) &&
-            calendar.component(.month, from: $0.when) == calendar.component(.month, from: now) &&
-            calendar.component(.day, from: $0.when) == calendar.component(.day, from: now)
-        }
-        List {
+        let earlier = capsules ? [] : items.filter { onThisDay($0.when) }
+        let earlierDates = capsules ? [] : store.snapshot.dates.filter { onThisDay($0.when) }.sorted(by: newestFirst)
+        return List {
             if !capsules {
                 Section(L("那年今日")) {
                     Toggle(L("只看往年同一天"), isOn: $showHistory)

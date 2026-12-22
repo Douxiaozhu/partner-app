@@ -429,6 +429,7 @@ struct PhotoDraft {
 struct DecodedDiaryPhoto: @unchecked Sendable {
     // CGImage is immutable. UIKit views and UIImage wrappers stay on the main actor.
     let image: CGImage
+    var fromCache = false
 }
 
 private actor DiaryImageCache {
@@ -446,21 +447,62 @@ private actor DiaryImageCache {
         return queue
     }()
 
-    func read(url:URL,data:Data?,pixels:Int,cacheResult:Bool) async -> DecodedDiaryPhoto? {
-        if Task.isCancelled {return nil}
-        let attrs=data==nil ? try? FileManager.default.attributesOfItem(atPath:url.path) : nil
-        let identity=data==nil ? "\(attrs?[.systemFileNumber] ?? "-"):\(attrs?[.modificationDate] ?? "-"):\(attrs?[.size] ?? "-")" : "draft"
-        let key="\(url.path)|\(identity)|\(pixels)" as NSString
-        if cacheResult,let image=cache.object(forKey:key) {return DecodedDiaryPhoto(image:image)}
-        let result:DecodedDiaryPhoto?=await withCheckedContinuation { continuation in
-            decoders.addOperation {
-                continuation.resume(returning:Self.decode(url:url,data:data,pixels:pixels))
+    private struct Request {
+        let firstReader: UUID
+        let operation: BlockOperation
+        var readers: [UUID: CheckedContinuation<DecodedDiaryPhoto?, Never>]
+    }
+    private var pending: [String: Request] = [:]
+
+    func read(url: URL, data: Data?, pixels: Int, cacheResult: Bool) async -> DecodedDiaryPhoto? {
+        guard !Task.isCancelled else { return nil }
+        var identity = "draft"
+        if data == nil {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+            let modified = (attrs[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate.bitPattern ?? 0
+            identity = "\(attrs[.systemFileNumber] ?? "-"):\(modified):\(attrs[.size] ?? "-")"
+        }
+        let key = "\(url.path)|\(identity)|\(pixels)|\(cacheResult)"
+        if cacheResult, let image = cache.object(forKey: key as NSString) {
+            return DecodedDiaryPhoto(image: image, fromCache: true)
+        }
+        let reader = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { continuation.resume(returning: nil); return }
+                if pending[key] != nil {
+                    pending[key]?.readers[reader] = continuation
+                    return
+                }
+                let operation = BlockOperation {
+                    let result = Self.decode(url: url, data: data, pixels: pixels)
+                    Task { await self.finish(key: key, firstReader: reader, result: result, cacheResult: cacheResult) }
+                }
+                // A photo opened full screen takes precedence over queued grid thumbnails.
+                operation.queuePriority = cacheResult ? .normal : .veryHigh
+                pending[key] = Request(firstReader: reader, operation: operation, readers: [reader: continuation])
+                decoders.addOperation(operation)
             }
+        } onCancel: {
+            Task { await self.cancel(key: key, reader: reader) }
         }
-        if let result,cacheResult {
-            cache.setObject(result.image,forKey:key,cost:result.image.bytesPerRow * result.image.height)
+    }
+
+    private func cancel(key: String, reader: UUID) {
+        guard let continuation = pending[key]?.readers.removeValue(forKey: reader) else { return }
+        if pending[key]?.readers.isEmpty == true {
+            pending.removeValue(forKey: key)?.operation.cancel()
         }
-        return Task.isCancelled ? nil : result
+        continuation.resume(returning: nil)
+    }
+
+    private func finish(key: String, firstReader: UUID, result: DecodedDiaryPhoto?, cacheResult: Bool) {
+        // A cancelled decode may complete after the same tile has reappeared.
+        guard pending[key]?.firstReader == firstReader, let request = pending.removeValue(forKey: key) else { return }
+        if cacheResult, let image = result?.image {
+            cache.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+        }
+        for continuation in request.readers.values { continuation.resume(returning: result) }
     }
 
     nonisolated private static func decode(url:URL,data:Data?,pixels:Int) -> DecodedDiaryPhoto? {
@@ -486,12 +528,16 @@ struct DiaryPhoto: View {
     var side: CGFloat = 76
     var sourceURL:URL?=nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var thumbnail: UIImage?
+    @Environment(\.displayScale) private var displayScale
+    @State private var thumbnail: (key: String, image: UIImage)?
 
     var body: some View {
+        let url = sourceURL ?? store.mediaURL(id)
+        let pixels = min(660, max(32, Int((side * displayScale / 32).rounded(.up)) * 32))
+        let key = "\(url.path)|\(data != nil)|\(pixels)"
         Group {
-            if let thumbnail {
-                Image(uiImage: thumbnail).resizable().scaledToFill()
+            if let thumbnail, thumbnail.key == key {
+                Image(uiImage: thumbnail.image).resizable().scaledToFill()
             } else {
                 Rectangle().fill(.quaternary).overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
             }
@@ -499,13 +545,15 @@ struct DiaryPhoto: View {
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: 12))
         .accessibilityLabel(L("照片"))
-        .task(id: "\((sourceURL ?? store.mediaURL(id)).path)-\(Int(side))") {
-            thumbnail = nil
-            let image = await DiaryImageCache.shared.read(url: sourceURL ?? store.mediaURL(id), data: data,
-                                                         pixels: Int(min(660, side * 3)), cacheResult: true)
-            guard !Task.isCancelled, let image else { return }
-            let loaded = UIImage(cgImage: image.image)
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { thumbnail = loaded }
+        .task(id: key) {
+            let result = await DiaryImageCache.shared.read(url: url, data: data, pixels: pixels, cacheResult: true)
+            guard !Task.isCancelled else { return }
+            guard let result else { thumbnail = nil; return }
+            if thumbnail?.key == key, thumbnail?.image.cgImage === result.image { return }
+            let fade = !reduceMotion && !result.fromCache && thumbnail?.key != key
+            withAnimation(fade ? .easeOut(duration: 0.16) : nil) {
+                thumbnail = (key, UIImage(cgImage: result.image))
+            }
         }
     }
 }
@@ -523,7 +571,7 @@ struct PhotoEditor: View {
     var body: some View {
         if !value.ids.isEmpty {
             ScrollView(.horizontal) {
-                HStack(spacing: 12) {
+                LazyHStack(spacing: 12) {
                     ForEach(value.ids, id: \.self) { id in
                         DiaryPhoto(id: id, data: value.data[id]).overlay(alignment: .topTrailing) {
                             Button(L("移除照片"), systemImage: "xmark.circle.fill") { value.remove(id) }
