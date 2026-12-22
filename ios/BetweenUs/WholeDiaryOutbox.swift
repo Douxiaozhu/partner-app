@@ -54,7 +54,7 @@ struct WholeDiaryOutbox {
               op.nativeDigest.map({$0.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil}) ?? true,
               !op.deleted || op.nativeDigest == nil,
               op.cipher.utf8.count % 4 != 1,
-              op.cipher.range(of: #"\A[A-Za-z0-9_-]{39,250000}\z"#,options:.regularExpression) != nil else { throw fail() }
+              SyncPilotWire.hasDiaryCipherFormat(op.cipher) else { throw fail() }
         return try file(op.id)
     }
     private func read(_ url: URL, history: Bool = false) throws -> Queued {

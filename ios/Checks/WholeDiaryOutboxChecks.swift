@@ -14,6 +14,28 @@ import Foundation
         do { try action(); check(false, line:line) }
         catch is DiaryError {}
     }
+    private static func checkCipherBounds(_ box: WholeDiaryOutbox, space: String, id: String) throws {
+        func operation(_ cipher: String) -> WholeDiaryOutbox.Queued {
+            .init(space:space, id:id, base:0, cipher:cipher, deleted:false)
+        }
+        let minimum = String(repeating:"Az0-_",count:7) + "bY9_"
+        let maximum = String(repeating:"a",count:250_000)
+        for cipher in [minimum, maximum] {
+            let op = operation(cipher)
+            try box.hold(op)
+            check(try box.pending() == [op])
+            check(try box.acknowledge(op,id:id,version:1))
+        }
+        for invalid in [String(minimum.dropLast()), maximum+"aa", minimum+"=", minimum+"+",
+                        minimum+"/", minimum+"\n", minimum+"中"] {
+            check(!SyncPilotWire.hasDiaryCipherFormat(invalid))
+            try expectRejection { try box.hold(operation(invalid)) }
+        }
+        // Unpadded Base64URL cannot have a length of 1 modulo 4.
+        try expectRejection { try box.hold(operation(minimum+"aa")) }
+        check(try box.pending().isEmpty)
+        print("PASS: diary cipher length limits, Base64URL alphabet and invalid residual length")
+    }
     @MainActor static func main() async {
         do { try await run() }
         catch {
@@ -31,9 +53,7 @@ import Foundation
         let op=WholeDiaryOutbox.Queued(space:scope,id:id,base:0,cipher:String(repeating:"b",count:40),deleted:false)
         let other=WholeDiaryOutbox.Queued(space:scope,id:id,base:0,cipher:String(repeating:"c",count:40),deleted:false)
         let one=try WholeDiaryOutbox(privateRoot:directory,account:"alice",space:scope)
-        report("initial hold")
         try one.hold(op)
-        report("idempotent hold")
         try one.hold(op)
         let reopened=try WholeDiaryOutbox(privateRoot:directory,account:"alice",space:scope)
         let second=try WholeDiaryOutbox(privateRoot:directory,account:"bobby",space:scope)
@@ -44,6 +64,7 @@ import Foundation
         check(try !reopened.acknowledge(op,id:id,version:2))
         check(try reopened.acknowledge(op,id:id,version:1))
         check(try reopened.pending().isEmpty)
+        try checkCipherBounds(reopened,space:scope,id:id)
         report("lost response and retry")
         try one.hold(op)
         var valid=true, sends=0

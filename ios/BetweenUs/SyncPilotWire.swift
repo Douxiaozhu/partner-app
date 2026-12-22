@@ -432,6 +432,18 @@ extension SyncPilotWire {
             throw Problem(status: 0, code: "space_changed")
         }; return space
     }
+    // A regex with a 250000 upper bound traps in Swift's matcher on macOS 15.
+    // Check the same wire length and Base64URL alphabet before storage and upload.
+    static func hasDiaryCipherFormat(_ cipher: String) -> Bool {
+        let bytes = cipher.utf8
+        guard (39...250_000).contains(bytes.count) else { return false }
+        return bytes.allSatisfy { byte in
+            switch byte {
+            case 65...90, 97...122, 48...57, 45, 95: return true // A-Z, a-z, 0-9, - and _
+            default: return false
+            }
+        }
+    }
     static func diaryStatus(token: String) async throws -> DiaryReply {
         try await diary("status", token: token)
     }
@@ -448,7 +460,7 @@ extension SyncPilotWire {
     static func diaryPush(space: String, id: String, base: Int, cipher: String, deleted: Bool, token: String) async throws -> DiaryReply {
         struct Mutation: Encodable { let space: String; let id: String; let base: Int; let cipher: String; let deleted: Bool }
         guard try key(id) == id, (0..<1_000_000_000).contains(base), !deleted || base>0,
-              cipher.range(of: #"\A[A-Za-z0-9_-]{39,250000}\z"#, options: .regularExpression) != nil else {
+              hasDiaryCipherFormat(cipher) else {
             throw Problem(status: 0, code: "bad_entry")
         }
         let mutation = Mutation(space:try journalScope(space), id:id, base:base, cipher:cipher, deleted:deleted)
