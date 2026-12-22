@@ -100,7 +100,7 @@ app="$work/DerivedData/Build/Products/Release-iphoneos/BetweenUs.app"
 [[ "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" == 47 ]]
 [[ ! -e "$app/embedded.mobileprovision" && ! -d "$app/_CodeSignature" ]]
 [[ -s "$app/Translations.json" && -s "$app/Assets.car" && -s "$app/PrivacyInfo.xcprivacy" ]]
-xcrun lipo -verify_arch arm64 "$app/BetweenUs"
+xcrun lipo "$app/BetweenUs" -verify_arch arm64
 mkdir "$work/Payload"
 mv "$app" "$work/Payload/"
 (cd "$work" && zip -q -r -X -y "$out/$name-unsigned.ipa" Payload)
