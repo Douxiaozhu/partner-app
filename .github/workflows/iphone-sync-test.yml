@@ -13,11 +13,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Build unsigned iPhone app and standalone Xcode project
-        run: bash ios/Checks/build-sync-test.sh "$RUNNER_TEMP/sync-test"
+      - name: Build unsigned iPhone update and Xcode project with original app identity
+        run: bash ios/Checks/build-sync-test.sh --upgrade "$RUNNER_TEMP/sync-test"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: iphone-sync-test-${{ github.sha }}
+          name: iphone-upgrade-${{ github.sha }}
           path: |
             ${{ runner.temp }}/sync-test/*.ipa
             ${{ runner.temp }}/sync-test/*-Xcode.zip

@@ -2,15 +2,33 @@
 # Run from a checkout. --prepare-only needs the command line tools, not a signing team.
 set -euo pipefail
 prepare=false
-if [[ "${1:-}" == --prepare-only ]]; then prepare=true; shift; fi
+upgrade=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --prepare-only) prepare=true ;;
+        --upgrade) upgrade=true ;;
+        *) break ;;
+    esac
+    shift
+done
 if [[ $# != 1 || -z "$1" || -e "$1" ]]; then
-    echo "Usage: bash ios/Checks/build-sync-test.sh [--prepare-only] NEW_DIRECTORY" >&2
+    echo "Usage: bash ios/Checks/build-sync-test.sh [--upgrade] [--prepare-only] NEW_DIRECTORY" >&2
     exit 2
 fi
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir "$1"
 out="$(cd "$1" && pwd)"
-name="Partner-iPhone-2.7.8-sync.1"
+version=2.7.9
+build=48
+if $upgrade; then
+    name="Partner-iPhone-$version-upgrade"
+    identifier=app.betweenus.offlinediary
+    label="伴侣"
+else
+    name="Partner-iPhone-$version-sync.1"
+    identifier=app.betweenus.offlinediary.synctest
+    label="伴侣·直连测试"
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 project="$work/$name"
@@ -18,7 +36,7 @@ if $prepare; then project="$out"; fi
 
 # Copy just the tracked app and project files. Keep the live source and Xcode user data separate.
 cd "$root/ios"
-python3 - "$project" <<'PY'
+python3 - "$project" "$upgrade" "$version" "$build" <<'PY'
 from pathlib import Path
 import shutil, subprocess, sys
 dest = Path(sys.argv[1])
@@ -41,15 +59,25 @@ def replace(path, old, new, count=1):
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 pbx = dest/"BetweenUs.xcodeproj/project.pbxproj"
-replace(pbx, 'PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";',
-        'PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary.synctest";', 2)
-replace(pbx, 'CURRENT_PROJECT_VERSION = "46";', 'CURRENT_PROJECT_VERSION = "47";', 2)
-replace(pbx, 'INFOPLIST_KEY_CFBundleDisplayName = "伴侣";',
-        'INFOPLIST_KEY_CFBundleDisplayName = "伴侣·直连测试";', 2)
+settings = pbx.read_text(encoding="utf-8")
+for key, value in {"MARKETING_VERSION":sys.argv[3], "CURRENT_PROJECT_VERSION":sys.argv[4],
+                   "PRODUCT_BUNDLE_IDENTIFIER":"app.betweenus.offlinediary",
+                   "INFOPLIST_KEY_CFBundleDisplayName":"伴侣"}.items():
+    if settings.count(f'{key} = "{value}";') != 2:
+        raise SystemExit(f"Unexpected original {key} in project")
+if "DEVELOPMENT_TEAM =" in settings or "PROVISIONING_PROFILE" in settings:
+    raise SystemExit("Do not package personal signing settings")
 replace(pbx, 'SWIFT_COMPILATION_MODE = "wholemodule";',
         'SWIFT_COMPILATION_MODE = "wholemodule";\n\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "-O";')
 replace(dest/"BetweenUs.xcodeproj/xcshareddata/xcschemes/BetweenUs.xcscheme",
         '<LaunchAction buildConfiguration="Debug"', '<LaunchAction buildConfiguration="Release"')
+# For an in-place upgrade keep the original identity, display names and executable.
+if sys.argv[2] == "true":
+    sys.exit(0)
+replace(pbx, 'PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";',
+        'PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary.synctest";', 2)
+replace(pbx, 'INFOPLIST_KEY_CFBundleDisplayName = "伴侣";',
+        'INFOPLIST_KEY_CFBundleDisplayName = "伴侣·直连测试";', 2)
 names = {
     "zh-Hans": ("伴侣", "伴侣·直连测试"), "zh-Hant": ("伴侶", "伴侶·直連測試"),
     "en": ("Partner", "Partner Sync Test"), "ja": ("パートナー", "パートナー 同期テスト"),
@@ -95,9 +123,10 @@ xcodebuild -quiet -project "$project/BetweenUs.xcodeproj" -scheme BetweenUs \
     -derivedDataPath "$work/DerivedData" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
 app="$work/DerivedData/Build/Products/Release-iphoneos/BetweenUs.app"
-[[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == app.betweenus.offlinediary.synctest ]]
-[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" == 2.7.8 ]]
-[[ "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" == 47 ]]
+[[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == "$identifier" ]]
+[[ "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" == "$label" ]]
+[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" == "$version" ]]
+[[ "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" == "$build" ]]
 [[ ! -e "$app/embedded.mobileprovision" && ! -d "$app/_CodeSignature" ]]
 [[ -s "$app/Translations.json" && -s "$app/Assets.car" && -s "$app/PrivacyInfo.xcprivacy" ]]
 xcrun lipo "$app/BetweenUs" -verify_arch arm64
