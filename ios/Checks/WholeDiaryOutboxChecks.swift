@@ -1,12 +1,25 @@
 import Foundation
 @main struct WholeDiaryOutboxChecks {
+    // Write synchronously so a trap on a CI runner cannot hide the last test phase.
+    private static func report(_ message: String) {
+        FileHandle.standardError.write(Data("Outbox: \(message)\n".utf8))
+    }
     static func check(_ condition:Bool,file:StaticString = #fileID,line:UInt = #line) {
         if !condition {
-            FileHandle.standardError.write(Data("Outbox check failed at \(file):\(line)\n".utf8))
+            report("check failed at \(file):\(line)")
             exit(1)
         }
     }
-    @MainActor static func main() async throws {
+    @MainActor static func main() async {
+        do { try await run() }
+        catch {
+            // Never include operation data, account names or filesystem paths in CI.
+            report("unexpected \(type(of:error)), code \((error as NSError).code)")
+            exit(1)
+        }
+    }
+    @MainActor private static func run() async throws {
+        report("enqueue and reopen")
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:directory)}
         let scope="11111111-1111-4111-8111-111111111111"
@@ -17,12 +30,14 @@ import Foundation
         try one.hold(op);try one.hold(op)
         let reopened=try WholeDiaryOutbox(privateRoot:directory,account:"alice",space:scope)
         let second=try WholeDiaryOutbox(privateRoot:directory,account:"bobby",space:scope)
+        report("account isolation and matching acknowledgements")
         check(try reopened.pending()==[op]);check(try second.pending().isEmpty)
         do{try reopened.hold(other);preconditionFailure("Replaced uncertain operation")}catch is DiaryError{}
         check(try !reopened.acknowledge(other,id:id,version:1))
         check(try !reopened.acknowledge(op,id:id,version:2))
         check(try reopened.acknowledge(op,id:id,version:1))
         check(try reopened.pending().isEmpty)
+        report("lost response and retry")
         try one.hold(op)
         var valid=true, sends=0
         let sender=WholeDiarySender(outbox:reopened,stillAuthorized:{valid},send:{request in
@@ -39,6 +54,19 @@ import Foundation
         valid=true
         let sent=try await sender.flush(maximum:1)
         check(sent==1 && sends==2)
+        report("authorization changes during upload")
+        try one.hold(other)
+        let stale=WholeDiarySender(outbox:one,stillAuthorized:{valid},send:{request in
+            check(request == other)
+            valid=false
+            return .init(id:id,version:1)
+        })
+        do { _ = try await stale.flush(maximum:1); preconditionFailure("Accepted stale response") }
+        catch is DiaryError {}
+        check(!valid)
+        check(try reopened.pending()==[other])
+        valid=true
+        report("private operation quarantine")
         try one.hold(other)
         try reopened.quarantine(other)
         check(try one.pending().isEmpty)
@@ -50,6 +78,7 @@ import Foundation
         let sealed = try Data(contentsOf:parked[0])
         check(try JSONDecoder().decode(WholeDiaryOutbox.Queued.self,from:sealed) == other)
         check(try await sender.flush(maximum:1) == 0)
+        report("unconfirmed operation replacement")
         try one.hold(op)
         do {
             try reopened.removeUnsent(op,remoteVersion:1)
@@ -62,9 +91,11 @@ import Foundation
         try reopened.hold(other)
         check(try reopened.pending()==[other])
         check(try reopened.evidence().map(\.op)==[op])
+        report("late acknowledgement cleanup")
         try reopened.finishEvidence(previous[0])
         check(try reopened.evidence().isEmpty)
         check(try reopened.pending()==[other])
+        report("native digest persistence")
         let originalDigest=String(repeating:"d",count:64)
         let scopedID=String(repeating:"e",count:64)
         let provenance=WholeDiaryOutbox.Queued(space:scope,id:scopedID,base:1,cipher:String(repeating:"f",count:40),
@@ -75,6 +106,7 @@ import Foundation
         try one.removeUnsent(provenance,remoteVersion:1)
         let uncertain=try reopened.evidence().first(where:{$0.op.id==scopedID})
         check(uncertain?.op.nativeDigest==originalDigest)
+        report("private root alias")
         let alias = directory.appendingPathComponent("alias")
         try FileManager.default.createSymbolicLink(at:alias,withDestinationURL:directory)
         let aliasOutbox = try WholeDiaryOutbox(privateRoot:alias,account:"alice",space:scope)
@@ -82,6 +114,7 @@ import Foundation
         check(throughAlias != nil)
         if let throughAlias { try reopened.finishEvidence(throughAlias) }
         check(try aliasOutbox.evidence().isEmpty)
+        print("PASS: a stale in-flight response cannot remove a pending operation")
         print("PASS: superseded unsent operation allows replacement and retains sealed late-ACK evidence")
         print("PASS: sealed private legacy operation removed from replay but kept locally")
         print("PASS: iOS outbox isolation, relaunch, exact retry and verified acknowledgement")
