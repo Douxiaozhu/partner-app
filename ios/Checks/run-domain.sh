@@ -17,8 +17,15 @@ compiler="${SWIFTC:-swiftc}"
 
 "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift Checks/WholeDiaryProjectionChecks.swift -o "$scratch/whole"
 "$scratch/whole"
-"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/WholeDiaryOutbox.swift Checks/WholeDiaryOutboxChecks.swift -o "$scratch/outbox"
-"$scratch/outbox"
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors -gline-tables-only BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/WholeDiaryOutbox.swift Checks/WholeDiaryOutboxChecks.swift -o "$scratch/outbox"
+"$scratch/outbox" || {
+  failure=$?
+  # The hosted macOS runner can report a trap without the Swift stack.
+  if [ "$failure" -gt 128 ] && [ "${GITHUB_ACTIONS:-}" = true ] && command -v lldb >/dev/null; then
+    lldb --batch -o run -k 'thread backtrace' -- "$scratch/outbox" || true
+  fi
+  exit "$failure"
+}
 if [ "$(uname -s)" = Linux ] || [ "$(uname -s)" = Darwin ]; then
   "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift BetweenUs/WholeDiaryCheckpoint.swift BetweenUs/SyncPilotWire.swift Checks/WholeDiaryPullFixtureCipher.swift Checks/WholeDiaryCheckpointChecks.swift -o "$scratch/checkpoint"
   "$scratch/checkpoint"

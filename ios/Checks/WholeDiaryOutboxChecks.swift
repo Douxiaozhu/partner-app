@@ -10,6 +10,10 @@ import Foundation
             exit(1)
         }
     }
+    private static func expectRejection(line: UInt = #line, _ action: () throws -> Void) throws {
+        do { try action(); check(false, line:line) }
+        catch is DiaryError {}
+    }
     @MainActor static func main() async {
         do { try await run() }
         catch {
@@ -27,7 +31,10 @@ import Foundation
         let op=WholeDiaryOutbox.Queued(space:scope,id:id,base:0,cipher:String(repeating:"b",count:40),deleted:false)
         let other=WholeDiaryOutbox.Queued(space:scope,id:id,base:0,cipher:String(repeating:"c",count:40),deleted:false)
         let one=try WholeDiaryOutbox(privateRoot:directory,account:"alice",space:scope)
-        try one.hold(op);try one.hold(op)
+        report("initial hold")
+        try one.hold(op)
+        report("idempotent hold")
+        try one.hold(op)
         let reopened=try WholeDiaryOutbox(privateRoot:directory,account:"alice",space:scope)
         let second=try WholeDiaryOutbox(privateRoot:directory,account:"bobby",space:scope)
         report("account isolation and matching acknowledgements")
@@ -106,6 +113,22 @@ import Foundation
         try one.removeUnsent(provenance,remoteVersion:1)
         let uncertain=try reopened.evidence().first(where:{$0.op.id==scopedID})
         check(uncertain?.op.nativeDigest==originalDigest)
+        report("account directory isolation")
+        if let uncertain {
+            try expectRejection { try second.finishEvidence(uncertain) }
+            let owner=queue.deletingLastPathComponent()
+            let sibling=owner.deletingLastPathComponent().appendingPathComponent("bobby")
+            try FileManager.default.createSymbolicLink(at:sibling,withDestinationURL:owner)
+            try expectRejection { _ = try second.pending() }
+            try expectRejection { _ = try second.evidence() }
+            try expectRejection { try second.hold(provenance) }
+            try expectRejection { try second.finishEvidence(uncertain) }
+            try expectRejection { _ = try second.acknowledge(other,id:id,version:1) }
+            try FileManager.default.removeItem(at:sibling)
+            check(try second.pending().isEmpty)
+            check(try one.pending()==[other])
+            check(try one.evidence().map(\.op)==[provenance])
+        }
         report("private root alias")
         let alias = directory.appendingPathComponent("alias")
         try FileManager.default.createSymbolicLink(at:alias,withDestinationURL:directory)
