@@ -658,6 +658,13 @@ struct AccountWelcomeView: View {
                 if stage == .identity || stage == .login {
                     secondary(stage == .identity ? "已有账号？去登录" : "没有账号？去注册",
                               id: "partner.account.changeMode") { change(stage == .identity ? .login : .identity) }
+                    NavigationLink {
+                        PartnerAIView(access: .preview)
+                    } label: {
+                        Label(L("离线体验 AI 灵感"), systemImage: "sparkles")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("partner.account.offlineIdeas")
                 }
                 if stage == .create { secondary("上一步", id: "partner.account.back") { change(.identity) } }
                 if stage == .login { secondary("使用备用恢复密钥", id: "partner.account.recoveryMode") { change(.recovery) } }

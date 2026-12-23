@@ -28,6 +28,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import java.io.File;
 import java.util.concurrent.ExecutorService;
@@ -324,6 +326,7 @@ public final class AccountActivity extends PrivatePartnerActivity {
             ()->moveTo(backupLogin?Enrollment.Step.LOGIN:Enrollment.Step.RECOVERY,!backupLogin));
         if(identity||login&&!backupLogin)button(actions,login?"没有账号？去注册":"已有账号？去登录",false,
             ()->moveTo(login?Enrollment.Step.IDENTITY:Enrollment.Step.LOGIN,!login));
+        if(identity || login && !backupLogin) button(actions,"离线体验 AI 灵感",false,this::offlineIdeas);
         if(identity){
             button(actions,"隐私政策",false,()->{
                 try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(SharedCipher.HOST+"/privacy")));}
@@ -336,6 +339,113 @@ public final class AccountActivity extends PrivatePartnerActivity {
         if(!startedFromWelcome)button(actions,"关闭",false,this::finish);
         page.requestFocus();
         if(animate)animateAccount();
+    }
+
+    // A modal over the welcome form keeps partially entered credentials out of the preview.
+    // No activity result, enrollment change, account lookup, diary or save callback.
+    private void offlineIdeas() {
+        if (!isPrivateReady() || busy) return;
+        hideKeyboard();
+        String[] titles = new String[PartnerAI.TITLES.length];
+        for (int i=0; i<titles.length; i++) titles[i] = t(PartnerAI.TITLES[i]);
+        privateDialog().setTitle(t("离线体验 AI 灵感"))
+            .setItems(titles, (dialog, kind) -> new OfflinePreview(kind).show())
+            .setNegativeButton(t("关闭"), null).show();
+    }
+
+    private final class OfflinePreview {
+        final int kind;
+        final LinearLayout controls = column(), results = column();
+        final Spinner topic, city, budget, slot, duration, noteLanguage;
+        int round;
+
+        OfflinePreview(int kind) {
+            this.kind = kind;
+            controls.setBackgroundColor(bg);
+            controls.setPadding(dp(18),dp(12),dp(18),dp(12));
+            margin(controls, label("本机模拟，不用登录。进入手帐后才能保存计划和查看回忆。",14,muted,false),0,8);
+            topic = picker(PartnerAI.PREFERENCES[kind], PartnerAI.TOPIC_LABELS[kind], 0);
+            if (kind == PartnerAI.NOTE) {
+                city = budget = slot = duration = null;
+                noteLanguage = picker("文案语言", LocalCopy.LABELS, Math.max(0, java.util.Arrays.asList(LocalCopy.IDS).indexOf(language)));
+            } else {
+                noteLanguage = null;
+                city = picker("约会城市", PartnerAI.CITY_LABELS, 0);
+                budget = picker("两人预算", PartnerAI.BUDGET_LABELS, 1);
+                slot = picker("开始时间", new String[]{"明天上午","明天下午","明天晚上"}, 1);
+                duration = picker("可用时间", PartnerAI.DURATIONS, 1);
+                if (kind == PartnerAI.PLACE) margin(controls, label("只提供选店或拍照思路。出发前请向商家或场馆核实地点、价格和开放时间。",13,muted,false),4,8);
+            }
+            controls.addView(results,-1,-2);
+            reset();
+        }
+
+        Spinner picker(String name, String[] values, int initial) {
+            TextView caption = label(name,13,muted,true);
+            margin(controls,caption,6,0);
+            Spinner choice = new Spinner(AccountActivity.this);
+            choice.setId(View.generateViewId());
+            caption.setLabelFor(choice.getId());
+            String[] options = new String[values.length];
+            for (int i=0; i<options.length; i++) options[i] = t(values[i]);
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(AccountActivity.this, android.R.layout.simple_spinner_item, options);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            choice.setAdapter(adapter);
+            choice.setSelection(initial);
+            choice.setMinimumHeight(dp(46));
+            controls.addView(choice,-1,-2);
+            choice.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                int prior = initial;
+                public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                    if (position != prior) { prior = position; reset(); }
+                }
+            });
+            return choice;
+        }
+
+        void reset() {
+            round = 0;
+            results.removeAllViews();
+            button(results,"生成灵感",true,this::generate);
+        }
+
+        void generate() {
+            if (!isPrivateReady()) return;
+            boolean note = kind == PartnerAI.NOTE;
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            int hour = note ? 0 : 9 + 5 * Math.max(0, slot.getSelectedItemPosition());
+            long when = note ? 0 : java.time.LocalDate.now(zone).plusDays(1).atTime(hour,0).atZone(zone).toInstant().toEpochMilli();
+            PartnerAI.Options input = new PartnerAI.Options(kind, Math.max(0,topic.getSelectedItemPosition()),
+                note ? LocalCopy.IDS[Math.max(0,noteLanguage.getSelectedItemPosition())] : (LocalCopy.supported(language) ? language : LocalCopy.IDS[0]),
+                note ? 0 : Math.max(0,city.getSelectedItemPosition()), note ? 0 : Math.max(0,budget.getSelectedItemPosition()),
+                when, zone, note ? 120 : 60 * (1 + Math.max(0,duration.getSelectedItemPosition())));
+            PartnerAI.Result pair = input.offline(round);
+            round = (round+1)%3;
+            results.removeAllViews();
+            button(results,"换一组灵感",true,this::generate);
+            for (int id : pair.indices) {
+                TextView text = label("",16,ink,false);
+                // The selected greeting language can differ from the UI language.
+                text.setText(input.render(id));
+                text.setTextIsSelectable(true);
+                text.setLineSpacing(dp(4),1);
+                text.setPadding(dp(14),dp(14),dp(14),dp(14));
+                text.setBackground(round(card,16));
+                margin(results,text,10,2);
+            }
+            results.post(() -> {
+                if (isPrivateReady() && results.isAttachedToWindow())
+                    results.requestRectangleOnScreen(new android.graphics.Rect(0,0,results.getWidth(),Math.min(dp(210),results.getHeight())));
+            });
+        }
+
+        void show() {
+            ScrollView scroll = new ScrollView(AccountActivity.this);
+            scroll.addView(controls);
+            privateDialog().setTitle(t(PartnerAI.TITLES[kind])).setView(scroll)
+                .setNegativeButton(t("关闭"),null).show();
+        }
     }
 
     private void connect(EditText edit,EditText next){

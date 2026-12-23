@@ -26,8 +26,11 @@ final class PartnerAI {
     static final String[] KINDS = {"date", "place", "note"};
     static final String[] TITLES = {"约会助手", "吃饭与打卡", "纪念日文案"};
     static final String[] PREFERENCES = {"活动偏好", "打卡类别", "文案风格"};
-    static final String[] CITIES = {"other", "beijing", "shanghai", "guangzhou", "shenzhen", "hangzhou", "chengdu", "taipei", "tokyo", "seoul"};
-    static final String[] CITY_LABELS = {"其他城市", "北京", "上海", "广州", "深圳", "杭州", "成都", "台北", "东京", "首尔"};
+    static final String[] CITIES = {"other", "beijing", "shanghai", "guangzhou", "shenzhen", "hangzhou", "chengdu", "taipei", "tokyo", "seoul",
+        "nanjing", "wuhan", "chongqing", "xian", "changsha", "suzhou", "xiamen", "qingdao", "tianjin", "zhengzhou", "fuzhou", "kunming"};
+    static final String[] CITY_LABELS = {"其他城市", "北京", "上海", "广州", "深圳", "杭州", "成都", "台北", "东京", "首尔",
+        "南京", "武汉", "重庆", "西安", "长沙", "苏州", "厦门", "青岛", "天津", "郑州", "福州", "昆明"};
+    static final String[] DURATIONS = {"1 小时", "2 小时", "3 小时"};
     static final String[] BUDGETS = {"low", "mid", "high"};
     static final String[] BUDGET_LABELS = {"尽量省钱", "适中消费", "多留些预算"};
     private static final String[] SLOTS = {"morning", "afternoon", "evening"};
@@ -51,57 +54,91 @@ final class PartnerAI {
         { // walk
             "各选一种颜色，沿途找三处同色的小细节，最后互相指给对方看。",
             "散步半小时，坐下来用五分钟画出对方眼里的风景，再交换画作。",
-            "散步时拍下一个圆、一条线和一对影子，回程选出最喜欢的一张。"
+            "散步时拍下一个圆、一条线和一对影子，回程选出最喜欢的一张。",
+            "各自带一首适合散步的歌，走完一首就换对方领路。",
+            "在一条熟悉的路上找出三个以前没留意过的招牌，猜猜哪家最早开门。",
+            "挑一段平坦的小路，去程聊童年，回程聊以后想一起学的事。"
         },
         { // art
             "选一个展览，各挑一幅作品，试着猜对方为什么喜欢它。",
             "在书架前给对方挑一本书，各读一页，再分享喜欢的句子。",
-            "准备一张纸，每人画一分钟就换手，给合画取个名字。"
+            "准备一张纸，每人画一分钟就换手，给合画取个名字。",
+            "各自给今天挑一张明信片，在背面写下此刻听见的声音。",
+            "轮流说一句话，编一个只有六句话的小故事，再一起取标题。",
+            "各画一半想象中的家，拼在一起看看哪件家具最意外。"
         },
         { // food
             "各挑一道没吃过的小菜，一起尝尝，再散步聊聊下一次想吃什么。",
             "一起试两种口味的甜点，给最喜欢的那款起个只有你们懂的名字。",
-            "每人准备一种小吃和一首歌，选个允许用餐的地方来场小野餐。"
+            "每人准备一种小吃和一首歌，选个允许用餐的地方来场小野餐。",
+            "选一种当季水果，各想一种吃法，交换尝一口。",
+            "把预算分成两份，一人选主食，一人搭配饮料，见面时揭晓菜单。",
+            "各挑一样小时候爱吃的点心，说说第一次吃到它的地方。"
         },
         { // cafe
             "找适合阅读的咖啡馆，先问座位时限，带一本书交换着读。",
             "找有座位的面包店，各选一甜一咸搭配饮品。",
-            "找能按壶点单的茶馆，先核实最低消费，再选一款茶慢慢聊。"
+            "找能按壶点单的茶馆，先核实最低消费，再选一款茶慢慢聊。",
+            "找能选茶底的饮品店，试两种不同茶香，先确认甜度能否调整。",
+            "找有窗边座位的小店，带两张纸，边喝边给对方画一张杯垫。",
+            "挑一家有无咖啡因选项的店，点两杯不同的热饮，交换今天听过的趣事。"
         },
         { // meal
             "找菜单标价清楚的面馆，选两种不同汤底，搭配一份小菜。",
             "找有小份菜的家常餐馆，先问分量，再搭配两菜一汤。",
-            "找双人套餐，比较单点总价，提前核实忌口和预约要求。"
+            "找双人套餐，比较单点总价，提前核实忌口和预约要求。",
+            "找能点小份主食的店，搭配两种时蔬，先核对两人的总价。",
+            "各挑一种家乡味道，找能分享小盘菜的餐馆，聊聊家里的做法。",
+            "想安静聊天，先问能否安排靠边的双人座，再点一道一起分享的热菜。"
         },
         { // photo
             "找有拱门或长廊的公共空间，用对称构图拍一组合照。",
             "找有树荫的步道，轮流拍一张远景和一张叶片特写。",
-            "找允许拍照的玻璃外墙，用倒影拍一组双人剪影。"
+            "找允许拍照的玻璃外墙，用倒影拍一组双人剪影。",
+            "选一面纯色墙，轮流拍同一个动作，回去把两张照片并排放。",
+            "找一处有层次的台阶，分别从上方和下方取景，留出通行空间。",
+            "在允许拍照的地方各拍一张手部特写，用两个小动作讲一个故事。"
         },
         { // warm
             "谢谢你把平凡的一天，过成了我想珍藏的日子。纪念日快乐。",
             "最喜欢的还是那些小事，和你一起吃饭，慢慢走回家。",
-            "又到这一天了。接下来的一年，也想听你讲每天的小事。"
+            "又到这一天了。接下来的一年，也想听你讲每天的小事。",
+            "今天也想把过马路时牵住的那只手，一直牵下去。纪念日快乐。",
+            "跟你在一起，连回家路上的那几分钟，我都舍不得省。",
+            "又多了一段可以一起回想的日子。谢谢你，下一段也一起走吧。"
         },
         { // playful
             "最佳搭档，合作愉快！下一季也要一起出演。",
             "今天有两个愿望，和你过纪念日，还有分你一半甜点。",
-            "纪念日快乐！今年也请继续负责接住我的冷笑话。"
+            "纪念日快乐！今年也请继续负责接住我的冷笑话。",
+            "本年度最满意的决定，还是把最后一口好吃的留给你。",
+            "我们的双人会员今天续期，福利是不限次数的拥抱。",
+            "纪念日特别节目，主角是你和我，片尾有甜品。"
         },
         { // poetic
             "四季又走了一圈，最想停留的地方，还是你身旁。",
             "那些一起等过的晚霞，悄悄照亮了今天。",
-            "把今天折成一张书签，下一页，仍想和你一起写。"
+            "把今天折成一张书签，下一页，仍想和你一起写。",
+            "日历翻到今天，连纸张的声音都像一句轻轻的喜欢。",
+            "想把今夜的月光夹进信里，等下一个纪念日一起拆。",
+            "从前我用季节记时间，后来我记得的是和你走过的路。"
         }
     };
 
     static final class Options {
         final int kind, topic, city, budget, slot;
-        final boolean weekend;
+        final int duration;
+        final boolean weekend, late;
         final String language;
         final long when;
 
         Options(int kind, int topic, String language, int city, int budget, long when, ZoneId zone) {
+            this(kind, topic, language, city, budget, when, zone, 120);
+        }
+
+        Options(int kind, int topic, String language, int city, int budget, long when, ZoneId zone, int duration) {
+            if (duration != 60 && duration != 120 && duration != 180) throw new IllegalArgumentException();
+            this.duration = duration;
             if (kind < DATE || kind > NOTE || topic < 0 || topic >= 3 || !LocalCopy.supported(language)
                     || city < 0 || city >= CITIES.length || budget < 0 || budget >= BUDGETS.length)
                 throw new IllegalArgumentException();
@@ -112,6 +149,7 @@ final class PartnerAI {
             this.language = language;
             this.when = when;
             ZonedDateTime date = Instant.ofEpochMilli(when).atZone(zone);
+            late = date.getHour() < 6 || date.getHour() >= 22;
             slot = date.getHour() < 12 ? 0 : date.getHour() < 18 ? 1 : 2;
             weekend = date.getDayOfWeek().getValue() >= 6;
         }
@@ -123,9 +161,12 @@ final class PartnerAI {
 
         private String route() {
             switch (CITIES[city]) {
-                case "shanghai": case "hangzhou": case "seoul": return "可以从滨水步道开始，再到附近街区休息。";
+                case "shanghai": case "hangzhou": case "seoul": case "wuhan": case "xiamen": case "qingdao": case "tianjin": return "可以从滨水步道开始，再到附近街区休息。";
                 case "guangzhou": case "shenzhen": return "优先找有遮荫的街道，把两个停留点安排在同一片区。";
-                case "chengdu": case "taipei": return "把公园和附近的小街串成一条散步路线。";
+                case "chengdu": case "taipei": case "kunming": return "把公园和附近的小街串成一条散步路线。";
+                case "changsha": case "fuzhou": return "下雨时可改走有遮挡的连廊，挑一个方便会合的入口。";
+                case "chongqing": return "先确认台阶和坡度，尽量把停留点选在同一高度。";
+                case "nanjing": case "xian": case "suzhou": return "沿着老街找一处安静的院落，在入口确认能否参观。";
                 case "tokyo": return "从同一座车站出发和返回，沿途选两个停留点。";
                 default: return "选相邻的两个街区，中间留十分钟步行。";
             }
@@ -134,23 +175,29 @@ final class PartnerAI {
         String render(int index) {
             String text = LocalCopy.text(language, IDEAS[kind * 3 + topic][index]);
             if (kind == NOTE) return text;
-            return text + "\n" + LocalCopy.text(language, route()) + "\n" + LocalCopy.text(language, TIMING[slot]) + "\n" + LocalCopy.text(language, TIPS[budget]);
+            String path = duration == 60 ? "只挑一个停留点，把最后十分钟留给返程。" : route();
+            String timing = late ? "夜深了，选离家近的安静活动，先确认返程方式。" : TIMING[slot];
+            String pause = duration == 180 ? "\n" + LocalCopy.text(language, "中间留半小时坐下来，轮流说说今天的小惊喜。") : "";
+            return text + "\n" + LocalCopy.text(language, path) + "\n" + LocalCopy.text(language, timing)
+                + pause + "\n" + LocalCopy.text(language, TIPS[budget]);
         }
 
         JSONObject fields(int round) throws Exception {
             JSONObject data = new JSONObject().put("kind", KINDS[kind]).put("topic", TOPICS[kind * 3 + topic])
                 .put("language", language).put("round", String.valueOf(round % 3));
             if (kind != NOTE) {
-                data.put("city", CITIES[city]).put("budget", BUDGETS[budget]).put("slot", SLOTS[slot])
+                // The v1 vocabulary ends at Seoul. Additional cities and duration stay on this device.
+                data.put("city", city < 10 ? CITIES[city] : "other").put("budget", BUDGETS[budget]).put("slot", SLOTS[slot])
                     .put("day", weekend ? "weekend" : "weekday");
             }
             return data;
         }
 
-        Result mock(int round) {
+        /** Three distinct pairs per cycle, independent of account and network state. */
+        Result offline(int round) {
             int offset = kind == NOTE ? 0 : city + budget + slot + (weekend ? 1 : 0);
-            int first = (round + offset) % 3;
-            return new Result(true, first, (first + 1) % 3);
+            int first = (offset + 2 * Math.floorMod(round, 3)) % 6;
+            return new Result(true, first, (first + 1) % 6);
         }
     }
 

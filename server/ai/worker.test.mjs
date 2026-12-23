@@ -190,3 +190,46 @@ test("the same contract vectors run in Swift, Java and the Worker", async () => 
     assert.deepEqual(await (await post(vector.request)).json(), vector.response);
   }
 });
+
+test("CN and missing country cannot invoke live generation even with mistaken approval", async () => {
+  for (const country of ["CN", "XX", "", "cn", "T1", null]) {
+    let checked = false;
+    const {post, calls} = harness({...stub, APPROVED_COUNTRIES: "JP,CN,XX,T1",
+      ELIGIBILITY: {check: arg => { checked = true; return eligible(arg); }}});
+    const res = await post(sample, bearer, country);
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), {error:"local_only"});
+    assert.equal(checked, false);
+    assert.equal(calls.length, 1); // auth only, never the provider
+  }
+});
+
+test("mock with CN metadata still requires auth, shares no city with any model and obeys quota", async () => {
+  const {post, calls} = harness();
+  assert.equal((await post(sample, "", "CN")).status, 401);
+  const res = await post({...sample,city:"beijing"}, bearer, "CN");
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).source, "mock");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.body, undefined);
+  for (const extra of [{city:"nanjing"}, {duration:180}, {venue:"arbitrary"}]) {
+    assert.equal((await post({...sample,...extra}, bearer, "CN")).status, 400);
+  }
+  assert.equal(calls.length,1);
+  const limited = harness({INGRESS:{limit:async()=>({success:false})}});
+  assert.equal((await limited.post(sample,bearer,"CN")).status, 429);
+  assert.equal(limited.calls.length,0);
+});
+
+test("DNS failure, timeout-like disconnect and captive portal cannot leak errors or trigger replay", async () => {
+  for (const auth of [async () => {throw new TypeError("synthetic DNS error");},
+                      async () => {throw new DOMException("synthetic timeout", "TimeoutError");},
+                      async () => new Response("<html>portal</html>", {status:200}),
+                      async () => Response.redirect("https://portal.invalid/",302)]) {
+    const { post, calls } = harness({...stub, auth});
+    const response = await post();
+    assert.equal(response.status,503);
+    assert.deepEqual(await response.json(),{error:"unavailable"});
+    assert.equal(calls.length,1);
+  }
+});

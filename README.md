@@ -16,7 +16,7 @@
 
 ### 下载或自己构建
 
-**2.7.13 为未发布的真机整合测试版。** [iPhone 52](ios/RELEASE-2.7.13.md) 和 [华为体验版 56](android/RELEASE-2.7.13.md) 同时包含重连修复和本机模拟 AI。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
+**2.7.14 为未发布的真机整合测试版。** [iPhone 53](ios/RELEASE-2.7.14.md) 和 [华为体验版 57](android/RELEASE-2.7.14.md) 同时包含重连修复和本机模拟 AI。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
 
 | 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
@@ -29,7 +29,7 @@
 
 选择城市、两人预算、日期、时间和活动偏好，生成两份约会方案。点「加入计划」后可修改，只有点「保存」才会写入并按原设置同步。「吃饭与打卡」给出选择思路，具体地点、价格和营业时间请向商家核实。纪念日文案可单独选择五种语言和三种风格。
 
-默认使用本机模拟，可离线使用。回忆助手只在本机按月统计约会。无需提供密钥，也不会向模型发送手帐、照片、聊天或开销。[AI 配置与测试](server/ai/README.md)
+断网时也能从注册或登录页点「离线体验 AI 灵感」，试用前三项。每个主题连续换三组可看六条不同的内容。首页可选 1、2 或 3 小时，查看结束时间并复制纪念日文案。默认使用本机模拟。回忆助手只在本机按月统计约会。无需提供密钥，也不会向模型发送手帐、照片、聊天或开销。[AI 配置与测试](server/ai/README.md)
 
 ### 从第一次约会到下一次见面
 
@@ -44,7 +44,7 @@
 2. 双方同意共享后，先用一条虚构日记验证自动同步。两端保持解锁、应用在前台，等对方收到后再改回一条内容。首次共享前请核对将合并的历史记录。
 3. 若没有收到，在登录页或账号页打开「检查同步连接」。2.7.12 使用系统 DNS，线路变慢时用匿名健康检查选择备用入口。切换网络后会重新检查。系统挂起或强制退出时无法保证实时更新。
 
-### 2.7.13 重连测试
+### 2.7.14 重连测试
 
 Android 手动检查会重新尝试同一网络中暂时失败的线路，工作线程忙时在原超时范围内重试。iPhone 在线路过期后先匿名检查，再发送账号或会话请求。手动诊断会复用检查结果，两端继续遵守服务端限流。[Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时会跳过联网探测。中国广电热点下的登录和双向同步仍待双机验证。
 
@@ -64,7 +64,7 @@ Android 手动检查会重新尝试同一网络中暂时失败的线路，工作
 
 ## 繁體中文
 
-本分支的 2.7.13 為未發行的實機測試版（iPhone 52、Android 56），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
+本分支的 2.7.14 為未發行的實機測試版（iPhone 53、Android 57），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
 
 Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原限時內重試。iPhone 在連線過期後先匿名檢查，再傳送帳號請求。兩端遵守限流。[Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command) 偵測到網路隧道時會略過連線探測。中國廣電熱點下的實機同步仍待驗證。
 
@@ -72,7 +72,7 @@ Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原
 
 選擇城市、預算、日期、時間與喜好的活動，產生兩份約會提案。點「加入計畫」後可編輯，儲存後才會依現有設定同步。吃飯與打卡提供選擇方向，地點、價格與營業時間請向店家確認。紀念日文案可選五種語言與三種風格。
 
-預設為離線模擬，回憶助手只在本機統計每月約會。手帳、相片、聊天與花費不會傳給模型。[AI 設定與測試](server/ai/README.md)
+註冊或登入頁可離線試用前三項。每個主題連續三組共六則不同建議。首頁可選 1、2 或 3 小時、查看結束時間及複製紀念日文案。預設為離線模擬，回憶助手只在本機統計每月約會。手帳、相片、聊天與花費不會傳給模型。[AI 設定與測試](server/ai/README.md)
 
 ### 伴侶：兩個人的生活手帳
 
@@ -107,7 +107,7 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 
 ## English
 
-This branch contains the unreleased 2.7.13 device test (iPhone 52 and Android 56). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
+This branch contains the unreleased 2.7.14 device test (iPhone 53 and Android 57). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
 
 Android manual checks reconsider temporary failures and retry busy workers within the original deadline. iPhone renews expired routes with anonymous probes before account or session requests. Both respect rate limits. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when it detects a tunnel. Sync on two phones using a China Broadnet hotspot remains unverified.
 
@@ -115,7 +115,7 @@ Android manual checks reconsider temporary failures and retry busy workers withi
 
 Choose a city, budget, date, time and activity to get two suggestions. **Add to plans** opens a draft. Saving it uses your normal sync settings. Dining and photo ideas cover categories only. Confirm the location, prices and hours with the venue. Anniversary notes support three styles and five languages.
 
-The default preview works offline. Memory recap counts dates by month on your device. No journal, photos, chat or expenses go to a model. See [AI configuration and tests](server/ai/README.md).
+Try the first three tools offline from the sign-up or sign-in screen. Each topic has six different ideas across three pairs. From Home, choose one, two or three hours, check the end time or copy an anniversary message. The preview uses local templates. Memory recap counts dates by month on your device. No journal, photos, chat or expenses go to a model. See [AI configuration and tests](server/ai/README.md).
 
 ### Partner: a journal for two
 
@@ -150,7 +150,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 ## 日本語
 
-このブランチは実機テスト用の未リリース版 2.7.13（iPhone 52、Android 56）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
+このブランチは実機テスト用の未リリース版 2.7.14（iPhone 53、Android 57）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
 
 Android は手動接続チェック時に経路を再選択し、処理が混み合っても既存の制限時間内で再試行します。iPhone は経路の期限が切れるとアカウント操作の前に匿名で接続を確認します。両端末ともリクエスト制限を守ります。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると通信テストを行いません。中国広電のテザリング環境での同期は未検証です。
 
@@ -158,7 +158,7 @@ Android は手動接続チェック時に経路を再選択し、処理が混み
 
 街、予算、日時、過ごし方を選ぶと、2つのデート案が表示されます。「予定に追加」で編集し、保存すると現在の設定で同期されます。食事や写真の提案は選び方のヒントです。場所、料金、営業時間は施設にご確認ください。記念日の言葉は3種類の雰囲気と5言語から選べます。
 
-初期設定ではオフラインで動作します。思い出の振り返りは端末内で月別に集計します。手帳、写真、チャット、支出はモデルに送信しません。[AI の設定とテスト](server/ai/README.md)
+登録・ログイン画面から最初の3機能をオフラインで試せます。各テーマで2件ずつ、3回で異なる6件を表示します。ホームでは1〜3時間を選んで終了時刻を確認したり、記念日の言葉をコピーしたりできます。初期設定は端末内のプレビューです。思い出の振り返りは端末内で月別に集計します。手帳、写真、チャット、支出はモデルに送信しません。[AI の設定とテスト](server/ai/README.md)
 
 ### パートナー：ふたりの日々を残す記録アプリ
 
@@ -193,7 +193,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 
 ## 한국어
 
-이 브랜치는 실제 기기 테스트용 2.7.13 버전(iPhone 52, Android 56)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
+이 브랜치는 실제 기기 테스트용 2.7.14 버전(iPhone 53, Android 57)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
 
 Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 확인하고 작업이 몰리면 기존 제한 시간 안에서 재시도해요. iPhone은 경로 유효 기간이 지나면 계정 요청 전에 익명으로 연결을 확인해요. 두 기기 모두 요청 제한을 지켜요. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 검사를 건너뛰어요. 중국 광전 핫스팟에서의 기기 간 동기화는 아직 확인하지 않았어요.
 
@@ -201,7 +201,7 @@ Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 �
 
 도시와 예산, 날짜와 시간, 선호 활동을 고르면 데이트 계획 두 가지를 제안해요. ‘계획에 추가’에서 수정하고 저장해야 기존 설정에 따라 동기화돼요. 식사와 사진 촬영 장소를 고르는 팁을 제공해요. 위치, 가격, 영업시간은 업체에 확인하세요. 기념일 문구는 세 가지 스타일과 다섯 언어로 만들 수 있어요.
 
-기본 모드는 오프라인에서 작동해요. 추억 돌아보기는 기기에서 월별 데이트 횟수를 집계해요. 일기, 사진, 채팅, 지출 내역은 모델로 보내지 않아요. [AI 설정과 테스트](server/ai/README.md)
+가입 또는 로그인 화면에서 처음 세 기능을 오프라인으로 체험할 수 있어요. 주제별로 두 개씩 세 번, 여섯 가지 다른 제안을 볼 수 있어요. 홈에서 1~3시간을 선택해 종료 시각을 확인하거나 기념일 문구를 복사하세요. 기본 모드는 기기 내 모의 기능이에요. 추억 돌아보기는 기기에서 월별 데이트 횟수를 집계해요. 일기, 사진, 채팅, 지출 내역은 모델로 보내지 않아요. [AI 설정과 테스트](server/ai/README.md)
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 

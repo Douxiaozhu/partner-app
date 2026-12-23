@@ -140,7 +140,9 @@ async function chooseProvider(request, env, subject, send) {
   const country = request.cf?.country;
   // No client assertion, language, selected city or Worker egress location establishes eligibility.
   // A separately reviewed private service must verify each session and actual region.
-  if (env.AI_PROVIDER !== "gemini" || env.LIVE_ENABLED !== "true" ||
+  // Mainland China is outside the current Gemini API availability list.
+  // A mistaken allowlist or eligibility-fixture configuration must not turn it on.
+  if (country === "CN" || env.AI_PROVIDER !== "gemini" || env.LIVE_ENABLED !== "true" ||
       !/^gemini-[a-z0-9.-]{1,64}$/.test(env.GEMINI_MODEL ?? "") ||
       !/^[A-Z]{2}$/.test(country ?? "") || country === "XX" ||
       !(env.APPROVED_COUNTRIES ?? "").split(",").includes(country) ||
