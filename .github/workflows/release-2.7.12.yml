@@ -1,0 +1,117 @@
+name: Publish Partner 2.7.12 preview
+"on":
+  push:
+    branches: [codex/release-2.7.12]
+permissions: {}
+concurrency: partner-release-2-7-12
+jobs:
+  publish:
+    if: github.repository == 'Douxiaozhu/partner-app' && github.ref == 'refs/heads/codex/release-2.7.12'
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Verify main checks, stage both original ZIPs, validate their digests and publish the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          python3 -I - <<'PY'
+          # One specific, already verified commit. Never build or run code from a release archive.
+          import base64, hashlib, json, subprocess
+          from pathlib import Path
+
+          REPO = "Douxiaozhu/partner-app"
+          COMMIT = "8cef2820a997ceb29f2be741c33cff3141b7e2e7"
+          RUN = 51215985051
+          TAG = "v2.7.12-preview"
+          NAME = "伴侣 Partner 2.7.12 Preview · 华为与 iPhone 配套升级包"
+          FILES = [{'name': 'Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip', 'size': 1116742, 'hash': 'f5da954f8db36b9e3f4851f0e649067d0faa216228dbdfa53d3c39019d3b56d5', 'blobs': ['fb4bb46c2b9f69e0a9d0b43a16365fee16167150', '4e9c224a77567734e6054cc92df680a096e2003f', '83433eb18a8291b5aab995ec4897c34af31f6332']}, {'name': 'Partner-iPhone-2.7.12-51-Xcode-QA.zip', 'size': 8180005, 'hash': 'd44606b5fd56bdf0fdceed7bf6a4e18199fe2f6724515d078365cd011b71864f', 'blobs': ['745eb9cf681318016092acb26e20e9bbb2567784', '537dd30c131340a5a88b13bed5f1bfbe5d96400b', 'a3581e3c2217d78dbdfe2e3c96a218a868f6c3b7', '3df816ccf64daaa5b4fa2bc2c0d73a5b0da4f09b', '97c195af113636cb742acc627909772de2365f1f', 'd888bbe8375bdfd934184540199fe0d4a9b6ae57', 'df2d37d4e5d67bbe11a4d8d3614049921fd4179c', '598aaf5a309944fc1cff5c2b2c7aab5b8e7742b6', 'f42b39dcd7b99e61146c580d07dd4f6d4ea5928f', '92c33b9dfadadabc4e8441f27854dd79ff68ec63', '188f958019566893715f57f0ee100798b88827ce', '6d73123628a0e8caa2b6f4ed6288d399c2242e5c', '34aed464f6be4b8a2f087fe8f7b5cab722043c80', '61e4fdb2c3665360fd1dafafcb2c005da28537f2', 'f00a79b474befad99a94eab147d2fea663da72be', 'e0a8c7aea797f8eb4ee772b44196bbead56a9dfd', '938e607047e0d6bb0434db712341842a08b1d4d3', 'bb20593db41d47418e7cc77ef5ddcf7e225b5ba8', 'f5b4fa0772a7c9c27da5fc35467051ee82852309']}]
+          NOTES = '**2.7.12 是双端配套预览版。两个 ZIP 均需在原签名 Mac 上完成签名后才能覆盖安装。** 华为包内的 APK 尚未签名，iPhone 包提供 Xcode 工程。请先导出本地备份，另存恢复密钥，保留旧应用和现有绑定。\n\n| 设备 | 在下方 Assets 选择 | 覆盖安装 |\n| --- | --- | --- |\n| 华为「伴侣·体验」 · 55 | `Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip` | 支持 Android APK 的设备，最低 Android 8。将 ZIP 完整解压，在装有 JDK 17 或更新版本的 Mac 上运行「给体验版签名.command」，使用原体验版签名库。只把生成的已签名 APK 传到手机。 |\n| iPhone 原版 · 51 | `Partner-iPhone-2.7.12-51-Xcode-QA.zip` | iOS 26 或更高版本。在 Mac 上完整解压，运行「沿用旧版签名.command」，选择旧工程。用兼容手机系统的 Xcode 核对原 Team 和 Bundle ID，连接原手机运行。 |\n\n华为体验版包名为 `app.betweenus.diary.polishpreview`。只有持有对应原签名私钥的人才能生成可覆盖旧体验版的 APK。签名材料请始终留在本人电脑。若提示卸载、签名冲突或出现第二个图标，请停止安装。GitHub 自动生成的 Source code 压缩包用于查看源码。\n\n### 本次更新\n\n- 只使用系统 DNS。冷启动、换网或线路变慢时，通过匿名健康检查选择可用入口。账号、消息和附件不会在多条线路上并行发送。\n- 改进前台手帐断网重连、消息与附件丢失回执后的恢复，修复部分 Android 弹窗关闭后手帐停止同步的问题。\n- 私人加密备份由本人单独开启，请妥善保存恢复密钥。\n\n### 验证范围\n\n同一版源码已通过 [main 的四项自动检查](https://github.com/Douxiaozhu/partner-app/actions/runs/51215985051)，包括未签名 iPhone 和 Android 构建、Swift 回归及离线双端互测。iPhone ZIP 中的说明记录的是制包时的构建状态。\n\n原签名覆盖、旧数据保留和中国移动蜂窝网络下的登录、手帐、照片与语音仍需[双机实测](https://github.com/Douxiaozhu/partner-app/blob/8cef2820a997ceb29f2be741c33cff3141b7e2e7/docs/testing/paired-acceptance.md)。使用「检查同步连接」可以查看入口状态。若所有入口均不可达，仍需等待网络恢复或切换网络。\n\n### SHA-256\n\n```text\nf5da954f8db36b9e3f4851f0e649067d0faa216228dbdfa53d3c39019d3b56d5  Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip\nd44606b5fd56bdf0fdceed7bf6a4e18199fe2f6724515d078365cd011b71864f  Partner-iPhone-2.7.12-51-Xcode-QA.zip\n```\n\n**English** · Both upgrade kits require the original signing identity. The Huawei ZIP contains an unsigned Android preview APK. The iPhone ZIP contains the Xcode project. Back up first and keep the current app installed. Real-device upgrades and cellular sync still need verification.\n'
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def gh(*args):
+              return subprocess.check_output(["gh", *args])
+
+          def api(path):
+              return json.loads(gh("api", f"repos/{REPO}/{path}"))
+
+          def green():
+              require(api("branches/main")["commit"]["sha"] == COMMIT, "main changed")
+              run = api(f"actions/runs/{RUN}")
+              require(run["head_sha"] == COMMIT and run["head_branch"] == "main"
+                      and run["event"] == "push" and run["status"] == "completed"
+                      and run["conclusion"] == "success", "Required main checks have not passed")
+              jobs = api(f"actions/runs/{RUN}/jobs")["jobs"]
+              require(len(jobs) == 4 and all(job["conclusion"] == "success" for job in jobs),
+                      "Missing or unsuccessful check")
+
+          def current():
+              matches = [r for r in api("releases?per_page=100") if r["tag_name"] == TAG]
+              require(len(matches) <= 1, "Multiple matching releases")
+              return matches[0] if matches else None
+
+          def verify_identity(release):
+              require(release and release["name"] == NAME and release["target_commitish"] == COMMIT
+                      and release["prerelease"] and release["draft"]
+                      and release["body"].replace("\r\n", "\n").strip() == NOTES.strip(),
+                      "Release already exists or draft changed. No replacement allowed")
+
+          def validate_assets(release, complete):
+              expected = {k["name"]: k for k in FILES}
+              assets = release["assets"]
+              names = set()
+              for asset in assets:
+                  name = asset["name"]
+                  require(name not in names and name in expected, "Unexpected asset")
+                  names.add(name)
+                  kit = expected[name]
+                  require(asset["size"] == kit["size"] and asset["state"] == "uploaded"
+                          and asset.get("digest") == "sha256:" + kit["hash"], "Remote asset mismatch")
+              if complete:
+                  require(names == set(expected), "Missing asset")
+              return names
+
+          def publish():
+              green()
+              release = current()
+              if release:
+                  verify_identity(release)
+              else:
+                  require(not api("git/matching-refs/tags/" + TAG), "Tag already exists")
+              for kit in FILES:
+                  # Read only the pre-approved public ZIP bytes. No signing keys are used.
+                  data = b"".join(base64.b64decode(api("git/blobs/" + oid)["content"]) for oid in kit["blobs"])
+                  require(len(data) == kit["size"] and hashlib.sha256(data).hexdigest() == kit["hash"],
+                          "Local asset mismatch")
+                  Path(kit["name"]).write_bytes(data)
+                  print("Verified", kit["name"], kit["hash"], flush=True)
+              if not release:
+                  Path("notes.md").write_text(NOTES, encoding="utf-8")
+                  gh("release", "create", TAG, "--repo", REPO, "--target", COMMIT,
+                     "--draft", "--prerelease", "--title", NAME, "--notes-file", "notes.md")
+                  release = current()
+              verify_identity(release)
+              existing = validate_assets(release, False)
+              missing = [k["name"] for k in FILES if k["name"] not in existing]
+              if missing:
+                  gh("release", "upload", TAG, *missing, "--repo", REPO)
+              green()
+              draft = api("releases/" + str(release["id"]))
+              verify_identity(draft)
+              validate_assets(draft, True)
+              published = json.loads(gh("api", "--method", "PATCH", f"repos/{REPO}/releases/{draft['id']}",
+                                        "-F", "draft=false", "-F", "prerelease=true", "-f", "make_latest=false"))
+              require(not published["draft"] and published["prerelease"], "Release not public")
+              validate_assets(published, True)
+              print(published["html_url"])
+
+          if __name__ == "__main__":
+              publish()
+          PY
