@@ -16,14 +16,20 @@
 
 ### 下载或自己构建
 
-**本分支包含 2.7.12 之后尚未发布的重连修复。** 已有 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 的未签名 Android QA 包和 iPhone Xcode 工程；它们不包含本次分支改动。下表的 2.7.8 是历史预览版，已装更高版本请勿降级。
+**2.7.13 为未发布的真机整合测试版。** [iPhone 52](ios/RELEASE-2.7.13.md) 和 [华为体验版 56](android/RELEASE-2.7.13.md) 同时包含重连修复和本机模拟 AI。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
 
-| 平台 | 已发布的 2.7.8 | 2.7.12 客户端源码 |
+| 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
-| iPhone · iOS 26+ | [Xcode 工程 ZIP](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-iPhone-2.7.8-Xcode.zip) | [原版 51 · 构建指南](ios/README.md) · [更新说明](ios/RELEASE-2.7.12.md) |
-| Android 8+ · 含可安装 APK 的华为设备 | [伴侣·体验 APK](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-Android-2.7.8-Preview.apk) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
+| iPhone · iOS 26+ | [Xcode QA 工程](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-iPhone-2.7.12-51-Xcode-QA.zip) | [原版 51 · 构建指南](ios/README.md) · [更新说明](ios/RELEASE-2.7.12.md) |
+| Android 8+ · 含可安装 APK 的华为设备 | [未签名 QA 压缩包](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
 
 > 升级前导出本地备份，单独保存恢复密钥。Android 覆盖升级需要原包名和原签名。iPhone 需要在 Mac 上用原 Team 与 Bundle ID 签名。若出现签名冲突或要求卸载，请停止安装并保留旧应用。
+
+### 首页 → AI 灵感（未发布）
+
+选择城市、两人预算、日期、时间和活动偏好，生成两份约会方案。点「加入计划」后可修改，只有点「保存」才会写入并按原设置同步。「吃饭与打卡」给出选择思路，具体地点、价格和营业时间请向商家核实。纪念日文案可单独选择五种语言和三种风格。
+
+默认使用本机模拟，可离线使用。回忆助手只在本机按月统计约会。无需提供密钥，也不会向模型发送手帐、照片、聊天或开销。[AI 配置与测试](server/ai/README.md)
 
 ### 从第一次约会到下一次见面
 
@@ -38,7 +44,9 @@
 2. 双方同意共享后，先用一条虚构日记验证自动同步。两端保持解锁、应用在前台，等对方收到后再改回一条内容。首次共享前请核对将合并的历史记录。
 3. 若没有收到，在登录页或账号页打开「检查同步连接」。2.7.12 使用系统 DNS，线路变慢时用匿名健康检查选择备用入口。切换网络后会重新检查。系统挂起或强制退出时无法保证实时更新。
 
-**本次未发布修复：** Android 手动检查可在同一网络重选暂时失败的线路，线程池繁忙时在原超时预算内重试；iPhone 在已验证线路过期后重新做匿名健康检查，避免直接发送账号或会话信息。本次连接检查复用匿名探测结果，遵守服务器限流。可用 [Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检查配置；检测到隧道时不进行联网探测。尚未完成中国广电热点下双真机验收，模拟器或匿名接口成功不等于实际登录或同步成功。
+### 2.7.13 重连测试
+
+Android 手动检查会重新尝试同一网络中暂时失败的线路，工作线程忙时在原超时范围内重试。iPhone 在线路过期后先匿名检查，再发送账号或会话请求。手动诊断会复用检查结果，两端继续遵守服务端限流。[Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时会跳过联网探测。中国广电热点下的登录和双向同步仍待双机验证。
 
 **哪些内容会共享？** 共同手帐可同步约会、普通开销及关联照片。礼物开销、相关备注和专属照片不进入共同账本。碰面位置需要本人主动开启，最长 30 分钟。原始足迹不会自动发给伴侣。
 
@@ -56,9 +64,15 @@
 
 ## 繁體中文
 
-此分支包含 2.7.12 之後尚未發行的重新連線修正。[2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 的未簽章 Android QA 套件與 iPhone Xcode 專案不含本次修正。下方 2.7.8 為歷史預覽版；兩部實機在中國廣電熱點下的更新與同步仍待驗證。
+本分支的 2.7.13 為未發行的實機測試版（iPhone 52、Android 56），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
 
-本次修正：Android 手動重新選擇連線，執行緒池忙碌時在原逾時限制內重試；iPhone 在連線有效期結束時先匿名檢查，再進行帳號操作。另附 [Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command)，偵測到網路隧道時略過連線探測。
+Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原限時內重試。iPhone 在連線過期後先匿名檢查，再傳送帳號請求。兩端遵守限流。[Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command) 偵測到網路隧道時會略過連線探測。中國廣電熱點下的實機同步仍待驗證。
+
+### 首頁 → AI 靈感
+
+選擇城市、預算、日期、時間與喜好的活動，產生兩份約會提案。點「加入計畫」後可編輯，儲存後才會依現有設定同步。吃飯與打卡提供選擇方向，地點、價格與營業時間請向店家確認。紀念日文案可選五種語言與三種風格。
+
+預設為離線模擬，回憶助手只在本機統計每月約會。手帳、相片、聊天與花費不會傳給模型。[AI 設定與測試](server/ai/README.md)
 
 ### 伴侶：兩個人的生活手帳
 
@@ -87,15 +101,21 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 - **iPhone：**[原生 SwiftUI / SwiftData 工程](ios/BetweenUs.xcodeproj)，需要含 iOS 26 或以上 SDK 的 Xcode。模擬器可先跑；實機需自行簽署，覆蓋舊版須沿用 Team 和 Bundle ID。
 - **Android：**[原生 Java 工程](android/) 最低 API 26，可用 Android Studio 或 [建置腳本](android/build-apk.sh)。舊 APK 的套件名稱與簽章不同時，請勿覆蓋；先匯出備份。
 - **後端：**[server/](server/) 含帳號、配對、同步服務的歷史原始碼，以及聊天與碰面定位 Worker 快照；不包括線上資料庫。
-- **版本：**[2.7.8 iOS](ios/RELEASE-2.7.8.md) · [2.7.8 Android](android/RELEASE-2.7.8.md) · [各版下載](https://github.com/Douxiaozhu/partner-app/releases) · [詳細更新史（簡體中文）](CHANGELOG.md)。這是原始碼與歷史版本頁，不是 App Store 或 Google Play 上架；個人簽署的 IPA 不公開。2.7.4 的回歸檢查通過，Android 簽章已核對，iPhone 完成模擬器建置，尚未驗證兩支實機之間的完整同步流程。
+- **版本：**[2.7.12 iOS](ios/RELEASE-2.7.12.md) · [2.7.12 Android](android/RELEASE-2.7.12.md) · [各版下載](https://github.com/Douxiaozhu/partner-app/releases) · [詳細更新史（簡體中文）](CHANGELOG.md)。兩部實機的更新與同步仍待驗證。
 
 ---
 
 ## English
 
-This branch contains unreleased reconnect fixes after the [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview). That preview's unsigned Android QA kit and iPhone Xcode project do not include these fixes. The 2.7.8 links below are historical. In-place upgrades and sync on two physical phones on a China Broadnet hotspot remain unverified.
+This branch contains the unreleased 2.7.13 device test (iPhone 52 and Android 56). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
 
-Unreleased changes: Android manual checks can reconsider transport failures and retry busy health-check workers within the existing deadline. iPhone renews expired routes via anonymous health checks before account or session requests. Rate limits remain enforced. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when a tunnel is detected; a health check is not proof of login or sync.
+Android manual checks reconsider temporary failures and retry busy workers within the original deadline. iPhone renews expired routes with anonymous probes before account or session requests. Both respect rate limits. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when it detects a tunnel. Sync on two phones using a China Broadnet hotspot remains unverified.
+
+### Home → AI ideas
+
+Choose a city, budget, date, time and activity to get two suggestions. **Add to plans** opens a draft. Saving it uses your normal sync settings. Dining and photo ideas cover categories only. Confirm the location, prices and hours with the venue. Anniversary notes support three styles and five languages.
+
+The default preview works offline. Memory recap counts dates by month on your device. No journal, photos, chat or expenses go to a model. See [AI configuration and tests](server/ai/README.md).
 
 ### Partner: a journal for two
 
@@ -124,15 +144,21 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 - **iPhone:** Open the [SwiftUI / SwiftData project](ios/BetweenUs.xcodeproj) in Xcode with the iOS 26 SDK or later. Run on a simulator first, or sign the app for your own device. To update an existing installation, keep the same signing team and bundle ID.
 - **Android:** Open the [native Java project](android/) in Android Studio or use the [build script](android/build-apk.sh). The minimum is API 26. Back up first and check the package name and signing certificate before installing over an older APK.
 - **Backend:** [Server archives](server/) contain historical account, pairing, and journal-sync code and a snapshot of the chat/meetup Worker. They do not contain the production database.
-- **Releases:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [Version downloads](https://github.com/Douxiaozhu/partner-app/releases) · [Detailed changelog in Simplified Chinese](CHANGELOG.md). This is a source repository with historical downloads, not an App Store or Google Play listing. Device-signed IPAs are not published. Both 2.7.4 regression suites passed; Android signing and the iPhone simulator build were verified; end-to-end sync between two physical phones has not been verified.
+- **Releases:** [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [Version downloads](https://github.com/Douxiaozhu/partner-app/releases) · [Detailed changelog in Simplified Chinese](CHANGELOG.md). In-place upgrades and sync on two physical phones still need testing.
 
 ---
 
 ## 日本語
 
-このブランチには [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 以降の未リリースの再接続修正が含まれます。公開済みの未署名 Android QA パッケージと iPhone Xcode プロジェクトには今回の修正は含まれていません。下の 2.7.8 は以前のプレビュー版です。中国広電（China Broadnet）のテザリング環境での実機 2 台による上書き更新と同期は未検証です。
+このブランチは実機テスト用の未リリース版 2.7.13（iPhone 52、Android 56）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
 
-今回の修正：Android は手動接続チェック時に経路を再選択し、スレッドプール混雑時も既存の制限時間内で再試行します。iPhone は経路の有効期限が切れると匿名のヘルスチェックを行ってからアカウント操作を実行します。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると接続テストを行いません。
+Android は手動接続チェック時に経路を再選択し、処理が混み合っても既存の制限時間内で再試行します。iPhone は経路の期限が切れるとアカウント操作の前に匿名で接続を確認します。両端末ともリクエスト制限を守ります。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると通信テストを行いません。中国広電のテザリング環境での同期は未検証です。
+
+### ホーム → AI アイデア
+
+街、予算、日時、過ごし方を選ぶと、2つのデート案が表示されます。「予定に追加」で編集し、保存すると現在の設定で同期されます。食事や写真の提案は選び方のヒントです。場所、料金、営業時間は施設にご確認ください。記念日の言葉は3種類の雰囲気と5言語から選べます。
+
+初期設定ではオフラインで動作します。思い出の振り返りは端末内で月別に集計します。手帳、写真、チャット、支出はモデルに送信しません。[AI の設定とテスト](server/ai/README.md)
 
 ### パートナー：ふたりの日々を残す記録アプリ
 
@@ -161,15 +187,21 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 - **iPhone：**[SwiftUI / SwiftData の Xcode プロジェクト](ios/BetweenUs.xcodeproj) を iOS 26 以降の SDK がある Xcode で開きます。シミュレータで試すことができます。実機には自身の署名が必要で、上書き時は同じ Team と Bundle ID を使います。
 - **Android：**[Java プロジェクト](android/) を Android Studio で開くか、[ビルドスクリプト](android/build-apk.sh) を使います。最小 API は26です。上書き前にバックアップをとり、パッケージ名と署名証明書を確認してください。
 - **サーバー：**[server/](server/) にアカウント、連携、記録同期の過去のソースと、チャット・待ち合わせ用 Worker のスナップショットがあります。本番データベースの内容は含みません。
-- **バージョン：**[iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [バージョン別ダウンロード](https://github.com/Douxiaozhu/partner-app/releases) · [変更履歴（簡体字中国語）](CHANGELOG.md)。ストア配信ページではなく、端末用に署名された個人向け IPA は公開していません。2.7.4 の回帰チェック、Android の署名検証、iPhone のシミュレータビルドが完了しましたが、2台の実機間での全同期は未検証です。
+- **バージョン：**[iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [バージョン別ダウンロード](https://github.com/Douxiaozhu/partner-app/releases) · [変更履歴（簡体字中国語）](CHANGELOG.md)。実機2台での上書き更新と同期は未検証です。
 
 ---
 
 ## 한국어
 
-이 브랜치에는 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 이후의 미출시 재연결 수정 사항이 포함되어 있습니다. 기존에 공개된 서명되지 않은 Android QA 키트와 iPhone Xcode 프로젝트에는 이번 수정 사항이 없습니다. 아래 2.7.8 링크는 이전 미리보기입니다. 중국 광전(China Broadnet) 핫스팟에서 실제 기기 두 대의 덮어쓰기 업데이트 및 동기화는 아직 검증되지 않았습니다.
+이 브랜치는 실제 기기 테스트용 2.7.13 버전(iPhone 52, Android 56)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
 
-이번 수정: Android에서는 수동 연결 검사 시 경로를 다시 선택하고 스레드 풀이 바쁠 때 기존 제한 시간 내에 재시도합니다. iPhone에서는 경로의 유효 시간이 지나면 계정 요청 전에 익명 상태 확인을 다시 수행합니다. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 테스트를 건너뜁니다.
+Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 확인하고 작업이 몰리면 기존 제한 시간 안에서 재시도해요. iPhone은 경로 유효 기간이 지나면 계정 요청 전에 익명으로 연결을 확인해요. 두 기기 모두 요청 제한을 지켜요. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 검사를 건너뛰어요. 중국 광전 핫스팟에서의 기기 간 동기화는 아직 확인하지 않았어요.
+
+### 홈 → AI 아이디어
+
+도시와 예산, 날짜와 시간, 선호 활동을 고르면 데이트 계획 두 가지를 제안해요. ‘계획에 추가’에서 수정하고 저장해야 기존 설정에 따라 동기화돼요. 식사와 사진 촬영 장소를 고르는 팁을 제공해요. 위치, 가격, 영업시간은 업체에 확인하세요. 기념일 문구는 세 가지 스타일과 다섯 언어로 만들 수 있어요.
+
+기본 모드는 오프라인에서 작동해요. 추억 돌아보기는 기기에서 월별 데이트 횟수를 집계해요. 일기, 사진, 채팅, 지출 내역은 모델로 보내지 않아요. [AI 설정과 테스트](server/ai/README.md)
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 
@@ -198,7 +230,7 @@ iPhone과 Android 모두 중국어 간체·번체, 영어, 일본어, 한국어�
 - **iPhone:** iOS 26 이상 SDK가 설치된 Xcode에서 [SwiftUI / SwiftData 프로젝트](ios/BetweenUs.xcodeproj)를 엽니다. 시뮬레이터에서 먼저 실행할 수 있고, 실제 기기에 설치하려면 직접 서명해야 합니다. 기존 앱을 업데이트할 때는 같은 팀과 번들 ID를 사용하세요.
 - **Android:** Android Studio에서 [Java 프로젝트](android/)를 열거나 [빌드 스크립트](android/build-apk.sh)를 사용합니다. 최소 버전은 API 26입니다. 이전 앱에 덮어쓰기 전에 백업하고 패키지 이름과 서명 인증서를 확인하세요.
 - **서버:** [server/](server/)에는 계정, 연결, 기록 동기화의 이전 소스와 채팅·만남 위치 기능의 Worker 스냅샷이 있습니다. 운영 데이터베이스는 포함하지 않습니다.
-- **버전:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 앱 스토어 등록 페이지가 아니며 개인 기기용으로 서명된 IPA는 공개하지 않습니다. 2.7.4는 회귀 검사, Android 서명과 iPhone 시뮬레이터 빌드를 확인했지만 두 대의 실제 휴대전화 사이의 전체 동기화는 검증하지 않았습니다.
+- **버전:** [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 실제 기기 두 대에서 업데이트와 동기화는 아직 검증하지 않았어요.
 
 
 [iPhone 2.6.8 · Screenshots / 界面截图](docs/screenshots/ios-2.6.8/README.md) · [Release notes / 版本说明](ios/RELEASE-2.6.8.md)

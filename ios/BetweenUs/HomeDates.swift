@@ -31,6 +31,12 @@ struct HomeView: View {
                 if !diary.dates.isEmpty || !diary.plans.isEmpty || !diary.special.isEmpty || diary.profile.relationshipStart() != nil {
                     section("近期重点") { highlights }
                 }
+                NavigationLink { PartnerAIView() } label: {
+                    highlight(L("AI 灵感"), detail: L("安排约会、寻找美食，或写一句纪念日祝福"),
+                              footnote: PartnerAI.origin.isEmpty ? L("本机模拟 · 离线可用") : "",
+                              icon: "sparkles", color: .indigo, linked: true)
+                }.buttonStyle(DiaryTileStyle())
+                    .accessibilityIdentifier("partner.home.ai")
                 section("定位") {
                     NavigationLink { ContactFeatureView(mode: .meetup) } label: {
                         highlight(L("约会碰面"), detail: L("与另一半限时共享位置"),

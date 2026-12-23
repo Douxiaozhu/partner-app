@@ -1,15 +1,35 @@
 # 《伴侣》版本史
 
-从早期「我们的时光」到「伴侣」2.7.12 开发版，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+从早期「我们的时光」到「伴侣」2.7.12 预览版，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
 
 - [项目介绍与当前用法](README.md)
 - [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
-## 2.7.12 预览版及尚未发布的重连修复
+## 2.7.13 · 未发布的真机整合测试版
 
-[iPhone 51](ios/RELEASE-2.7.12.md) 和 [Android 体验版 55](android/RELEASE-2.7.12.md) 是同一轮客户端源码。[2.7.8 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.8-preview)的下载文件保持原样。 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)已提供未签名 QA 工具包；下列新增重连修复不在该版本中。
+[iPhone 52](ios/RELEASE-2.7.13.md) 和 [Android 体验版 56](android/RELEASE-2.7.13.md) 整合 [PR #4](https://github.com/Douxiaozhu/partner-app/pull/4) 与 [PR #5](https://github.com/Douxiaozhu/partner-app/pull/5)。仅提高客户端版本与构建号，覆盖安装需要原签名。
+
+### 重连恢复
+
+- Android 手动检查会重试同一网络中暂时失败的线路，排除明确拒绝的入口，工作线程繁忙时在原截止时间内重试。
+- iPhone 在线路过期后，先匿名检查再请求登录盐值、会话、资料或手帐。手动诊断复用探测结果，两端遵守服务器限流。
+- 增加匿名选择、限流、线程池恢复、过期重选和并行诊断测试。[Mac 与 Android 模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时仅核对配置。中国广电热点下的真机登录和同步仍待验证。
+
+### 首页 AI 灵感
+
+- 双端支持离线模拟、约会方案、餐饮和打卡方向，以及五种语言、三种风格的纪念日文案。方案只填入新计划草稿，须本人保存。
+- 回忆按约会日期在本机汇总。模型接口只接收固定选项，禁止上传自由文本、日记、礼物、照片、聊天、精确定位和身份资料。
+- 新增[独立 AI Worker 与测试](server/ai/README.md)，真实模型默认关闭。既有服务器、签名、应用标识、数据格式、配对和同步协议不变。
+- **繁體中文**　首頁新增離線 AI 靈感、約會草稿、餐飲與拍照建議、紀念日文案和本機回顧，尚未發行。
+- **English**　Unreleased offline ideas for dates, dining, photos and anniversaries, with editable drafts and an on-device recap.
+- **日本語**　デートの下書き、食事と写真のヒント、記念日の言葉、端末内の振り返りをホームに追加しました。未リリースです。
+- **한국어**　홈에 데이트 초안, 식사와 사진 아이디어, 기념일 문구, 기기 내 추억 돌아보기를 추가했어요. 아직 출시되지 않았어요.
+
+## [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)
+
+[iPhone 51](ios/RELEASE-2.7.12.md) 和 [Android 体验版 55](android/RELEASE-2.7.12.md) 为同一轮配套预览。下载包需沿用原签名，未包含 2.7.13 的重连修复与 AI 功能。
 
 | 开发版本 | iPhone 构建号 | Android 体验版构建号 | 主要变化 |
 | --- | ---: | ---: | --- |
@@ -17,13 +37,6 @@
 | 2.7.10 | 49 | 53 | 账号、绑定和手帐优先检查同一服务。聊天独立选择线路。写入结果不明时不立即换线重发。 |
 | 2.7.11 | 50 | 54 | 优化聊天和附件恢复，增加本人可选的私人加密云备份。连接检查区分聊天、附件和私人备份。 |
 | 2.7.12 | 51 | 55 | 仅用系统 DNS，冷启动和换网时用匿名请求选择线路。短暂断连后尽早重试手帐同步，遵守服务器限流。修复部分弹窗关闭后 Android 手帐不再同步的问题。 |
-
-### 尚未发布 · 重连恢复
-
-- Android 手动匿名健康检查恢复同一 Wi-Fi 下暂时冷却的路径，仍排除明确拒绝的入口并遵守限流；线程池饱和时在原始截止时间内重试，避免丢掉未开始的候选。
-- iPhone 已过期的线路在盐值、会话、资料、手帐请求前重新做匿名健康选择；手动诊断使用同一套交错探测，不重复请求健康接口。
-- 增加匿名选择、限流、线程池恢复、过期重选及并行诊断的回归检查，以及 [Mac 与 Android 模拟器自测工具](docs/testing/emulator-connection.command)。主机检测到隧道时只核对配置，不进行联网探测。
-- 尚未验证中国广电热点下两部真机覆盖更新、登录和双向同步，健康检查或离线回归通过不代表真机验收通过。未部署、未发版。
 
 两端离线互测覆盖日记、约会、消息、照片、语音、丢失回执及冲突。原签名覆盖升级、旧数据保留和蜂窝网络下的双向收发仍需按[真机验收步骤](docs/testing/paired-acceptance.md)核对。
 
