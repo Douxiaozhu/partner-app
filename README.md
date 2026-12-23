@@ -16,14 +16,20 @@
 
 ### 下载或自己构建
 
-**当前分支为 2.7.12 开发版，尚未发布。** 表中可下载的两个文件均来自 [2.7.8 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.8-preview)，不包含本轮重连修复。已装更高版本请勿降级。
+**当前下载为 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 两个 QA 包都需要沿用原签名。下列 AI 功能尚未发布，未包含在这两个下载中。
 
-| 平台 | 已发布的 2.7.8 | 2.7.12 客户端源码 |
+| 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
-| iPhone · iOS 26+ | [Xcode 工程 ZIP](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-iPhone-2.7.8-Xcode.zip) | [原版 51 · 构建指南](ios/README.md) · [更新说明](ios/RELEASE-2.7.12.md) |
-| Android 8+ · 含可安装 APK 的华为设备 | [伴侣·体验 APK](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-Android-2.7.8-Preview.apk) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
+| iPhone · iOS 26+ | [Xcode QA 工程](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-iPhone-2.7.12-51-Xcode-QA.zip) | [原版 51 · 构建指南](ios/README.md) · [更新说明](ios/RELEASE-2.7.12.md) |
+| Android 8+ · 含可安装 APK 的华为设备 | [未签名 QA 压缩包](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
 
 > 升级前导出本地备份，单独保存恢复密钥。Android 覆盖升级需要原包名和原签名。iPhone 需要在 Mac 上用原 Team 与 Bundle ID 签名。若出现签名冲突或要求卸载，请停止安装并保留旧应用。
+
+### 首页 → AI 灵感（未发布）
+
+选择城市、两人预算、日期、时间和活动偏好，生成两份约会方案。点「加入计划」后可修改，只有点「保存」才会写入并按原设置同步。「吃饭与打卡」给出选择思路，具体地点、价格和营业时间请向商家核实。纪念日文案可单独选择五种语言和三种风格。
+
+默认使用本机模拟，可离线使用。回忆助手只在本机按月统计约会。无需提供密钥，也不会向模型发送手帐、照片、聊天或开销。[AI 配置与测试](server/ai/README.md)
 
 ### 从第一次约会到下一次见面
 
@@ -54,7 +60,13 @@
 
 ## 繁體中文
 
-此分支是 2.7.12 開發版，尚未發行。下方 2.7.8 連結指向歷史預覽版，兩部實機的更新與同步仍待驗證。
+目前提供 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，兩端更新都要沿用原簽章。下列功能尚未發行。
+
+### 首頁 → AI 靈感
+
+選擇城市、預算、日期、時間與喜好的活動，產生兩份約會提案。點「加入計畫」後可編輯，儲存後才會依現有設定同步。吃飯與打卡提供選擇方向，地點、價格與營業時間請向店家確認。紀念日文案可選五種語言與三種風格。
+
+預設為離線模擬，回憶助手只在本機統計每月約會。手帳、相片、聊天與花費不會傳給模型。[AI 設定與測試](server/ai/README.md)
 
 ### 伴侶：兩個人的生活手帳
 
@@ -83,13 +95,19 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 - **iPhone：**[原生 SwiftUI / SwiftData 工程](ios/BetweenUs.xcodeproj)，需要含 iOS 26 或以上 SDK 的 Xcode。模擬器可先跑；實機需自行簽署，覆蓋舊版須沿用 Team 和 Bundle ID。
 - **Android：**[原生 Java 工程](android/) 最低 API 26，可用 Android Studio 或 [建置腳本](android/build-apk.sh)。舊 APK 的套件名稱與簽章不同時，請勿覆蓋；先匯出備份。
 - **後端：**[server/](server/) 含帳號、配對、同步服務的歷史原始碼，以及聊天與碰面定位 Worker 快照；不包括線上資料庫。
-- **版本：**[2.7.8 iOS](ios/RELEASE-2.7.8.md) · [2.7.8 Android](android/RELEASE-2.7.8.md) · [各版下載](https://github.com/Douxiaozhu/partner-app/releases) · [詳細更新史（簡體中文）](CHANGELOG.md)。這是原始碼與歷史版本頁，不是 App Store 或 Google Play 上架；個人簽署的 IPA 不公開。2.7.4 的回歸檢查通過，Android 簽章已核對，iPhone 完成模擬器建置，尚未驗證兩支實機之間的完整同步流程。
+- **版本：**[2.7.12 iOS](ios/RELEASE-2.7.12.md) · [2.7.12 Android](android/RELEASE-2.7.12.md) · [各版下載](https://github.com/Douxiaozhu/partner-app/releases) · [詳細更新史（簡體中文）](CHANGELOG.md)。兩部實機的更新與同步仍待驗證。
 
 ---
 
 ## English
 
-This branch contains the unreleased 2.7.12 clients. The 2.7.8 links below are for an earlier preview. In-place upgrades and sync on two physical phones still need testing.
+The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) requires the original signing identity on each platform. The features below are unreleased.
+
+### Home → AI ideas
+
+Choose a city, budget, date, time and activity to get two suggestions. **Add to plans** opens a draft. Saving it uses your normal sync settings. Dining and photo ideas cover categories only. Confirm the location, prices and hours with the venue. Anniversary notes support three styles and five languages.
+
+The default preview works offline. Memory recap counts dates by month on your device. No journal, photos, chat or expenses go to a model. See [AI configuration and tests](server/ai/README.md).
 
 ### Partner: a journal for two
 
@@ -118,13 +136,19 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 - **iPhone:** Open the [SwiftUI / SwiftData project](ios/BetweenUs.xcodeproj) in Xcode with the iOS 26 SDK or later. Run on a simulator first, or sign the app for your own device. To update an existing installation, keep the same signing team and bundle ID.
 - **Android:** Open the [native Java project](android/) in Android Studio or use the [build script](android/build-apk.sh). The minimum is API 26. Back up first and check the package name and signing certificate before installing over an older APK.
 - **Backend:** [Server archives](server/) contain historical account, pairing, and journal-sync code and a snapshot of the chat/meetup Worker. They do not contain the production database.
-- **Releases:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [Version downloads](https://github.com/Douxiaozhu/partner-app/releases) · [Detailed changelog in Simplified Chinese](CHANGELOG.md). This is a source repository with historical downloads, not an App Store or Google Play listing. Device-signed IPAs are not published. Both 2.7.4 regression suites passed; Android signing and the iPhone simulator build were verified; end-to-end sync between two physical phones has not been verified.
+- **Releases:** [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [Version downloads](https://github.com/Douxiaozhu/partner-app/releases) · [Detailed changelog in Simplified Chinese](CHANGELOG.md). In-place upgrades and sync on two physical phones still need testing.
 
 ---
 
 ## 日本語
 
-このブランチは未リリースの開発版 2.7.12 です。下の 2.7.8 は以前のプレビュー版です。実機 2 台での上書き更新と同期は引き続き検証が必要です。
+現在の配布版は [2.7.12 プレビュー](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) です。更新には元の署名が必要です。以下の機能は未リリースです。
+
+### ホーム → AI アイデア
+
+街、予算、日時、過ごし方を選ぶと、2つのデート案が表示されます。「予定に追加」で編集し、保存すると現在の設定で同期されます。食事や写真の提案は選び方のヒントです。場所、料金、営業時間は施設にご確認ください。記念日の言葉は3種類の雰囲気と5言語から選べます。
+
+初期設定ではオフラインで動作します。思い出の振り返りは端末内で月別に集計します。手帳、写真、チャット、支出はモデルに送信しません。[AI の設定とテスト](server/ai/README.md)
 
 ### パートナー：ふたりの日々を残す記録アプリ
 
@@ -153,13 +177,19 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 - **iPhone：**[SwiftUI / SwiftData の Xcode プロジェクト](ios/BetweenUs.xcodeproj) を iOS 26 以降の SDK がある Xcode で開きます。シミュレータで試すことができます。実機には自身の署名が必要で、上書き時は同じ Team と Bundle ID を使います。
 - **Android：**[Java プロジェクト](android/) を Android Studio で開くか、[ビルドスクリプト](android/build-apk.sh) を使います。最小 API は26です。上書き前にバックアップをとり、パッケージ名と署名証明書を確認してください。
 - **サーバー：**[server/](server/) にアカウント、連携、記録同期の過去のソースと、チャット・待ち合わせ用 Worker のスナップショットがあります。本番データベースの内容は含みません。
-- **バージョン：**[iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [バージョン別ダウンロード](https://github.com/Douxiaozhu/partner-app/releases) · [変更履歴（簡体字中国語）](CHANGELOG.md)。ストア配信ページではなく、端末用に署名された個人向け IPA は公開していません。2.7.4 の回帰チェック、Android の署名検証、iPhone のシミュレータビルドが完了しましたが、2台の実機間での全同期は未検証です。
+- **バージョン：**[iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [バージョン別ダウンロード](https://github.com/Douxiaozhu/partner-app/releases) · [変更履歴（簡体字中国語）](CHANGELOG.md)。実機2台での上書き更新と同期は未検証です。
 
 ---
 
 ## 한국어
 
-이 브랜치는 아직 출시되지 않은 2.7.12 개발 버전입니다. 아래 2.7.8 링크는 이전 미리보기 버전입니다. 실제 기기 두 대에서 업데이트와 동기화를 추가로 확인해야 합니다.
+현재 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)를 받을 수 있어요. 업데이트할 때는 두 기기 모두 기존 서명을 사용하세요. 아래 기능은 아직 출시되지 않았어요.
+
+### 홈 → AI 아이디어
+
+도시와 예산, 날짜와 시간, 선호 활동을 고르면 데이트 계획 두 가지를 제안해요. ‘계획에 추가’에서 수정하고 저장해야 기존 설정에 따라 동기화돼요. 식사와 사진 촬영 장소를 고르는 팁을 제공해요. 위치, 가격, 영업시간은 업체에 확인하세요. 기념일 문구는 세 가지 스타일과 다섯 언어로 만들 수 있어요.
+
+기본 모드는 오프라인에서 작동해요. 추억 돌아보기는 기기에서 월별 데이트 횟수를 집계해요. 일기, 사진, 채팅, 지출 내역은 모델로 보내지 않아요. [AI 설정과 테스트](server/ai/README.md)
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 
@@ -188,7 +218,7 @@ iPhone과 Android 모두 중국어 간체·번체, 영어, 일본어, 한국어�
 - **iPhone:** iOS 26 이상 SDK가 설치된 Xcode에서 [SwiftUI / SwiftData 프로젝트](ios/BetweenUs.xcodeproj)를 엽니다. 시뮬레이터에서 먼저 실행할 수 있고, 실제 기기에 설치하려면 직접 서명해야 합니다. 기존 앱을 업데이트할 때는 같은 팀과 번들 ID를 사용하세요.
 - **Android:** Android Studio에서 [Java 프로젝트](android/)를 열거나 [빌드 스크립트](android/build-apk.sh)를 사용합니다. 최소 버전은 API 26입니다. 이전 앱에 덮어쓰기 전에 백업하고 패키지 이름과 서명 인증서를 확인하세요.
 - **서버:** [server/](server/)에는 계정, 연결, 기록 동기화의 이전 소스와 채팅·만남 위치 기능의 Worker 스냅샷이 있습니다. 운영 데이터베이스는 포함하지 않습니다.
-- **버전:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 앱 스토어 등록 페이지가 아니며 개인 기기용으로 서명된 IPA는 공개하지 않습니다. 2.7.4는 회귀 검사, Android 서명과 iPhone 시뮬레이터 빌드를 확인했지만 두 대의 실제 휴대전화 사이의 전체 동기화는 검증하지 않았습니다.
+- **버전:** [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 실제 기기 두 대에서 업데이트와 동기화는 아직 검증하지 않았어요.
 
 
 [iPhone 2.6.8 · Screenshots / 界面截图](docs/screenshots/ios-2.6.8/README.md) · [Release notes / 版本说明](ios/RELEASE-2.6.8.md)

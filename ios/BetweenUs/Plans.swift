@@ -347,10 +347,10 @@ struct PlanEditor: View {
     let existing: Plan?
     let reschedule: Bool
 
-    init(existing: Plan? = nil, reschedule: Bool = false, suggestedPlace: Place? = nil) {
+    init(existing: Plan? = nil, reschedule: Bool = false, suggestedPlace: Place? = nil, suggestion: Plan? = nil) {
         self.existing = existing
         self.reschedule = reschedule
-        var initial = existing ?? suggestedPlace.map { Plan.draft(at: $0) } ?? Plan()
+        var initial = existing ?? suggestion ?? suggestedPlace.map { Plan.draft(at: $0) } ?? Plan()
         if reschedule && initial.when <= .now { initial.when = .now.addingTimeInterval(3600) }
         _item = State(initialValue: initial)
     }

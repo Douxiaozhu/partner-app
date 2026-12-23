@@ -42,7 +42,7 @@ if [ "$(uname -s)" = Darwin ]; then
   "$scratch/account-cleanup"
   mkdir -p "$scratch/LocaleFixture.app/Contents/MacOS" "$scratch/LocaleFixture.app/Contents/Resources"
   cp BetweenUs/Translations.json "$scratch/LocaleFixture.app/Contents/Resources/"
-  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift BetweenUs/SharedCipher.swift BetweenUs/SyncPilotWire.swift Checks/LocalizationRuntimeChecks.swift -o "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift BetweenUs/SharedCipher.swift BetweenUs/SyncPilotWire.swift BetweenUs/PartnerAI.swift Checks/PartnerAIChecks.swift Checks/LocalizationRuntimeChecks.swift -o "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
   "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
 fi
 

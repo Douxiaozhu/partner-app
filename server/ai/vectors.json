@@ -1,0 +1,64 @@
+[
+  {
+    "request": {
+      "kind": "date",
+      "topic": "walk",
+      "language": "en",
+      "round": "0",
+      "city": "tokyo",
+      "slot": "morning",
+      "day": "weekend",
+      "budget": "low"
+    },
+    "response": {
+      "version": 1,
+      "source": "mock",
+      "kind": "date",
+      "language": "en",
+      "ideas": [
+        "walk.0",
+        "walk.1"
+      ]
+    }
+  },
+  {
+    "request": {
+      "kind": "place",
+      "topic": "photo",
+      "language": "ja",
+      "round": "1",
+      "city": "seoul",
+      "slot": "morning",
+      "day": "weekend",
+      "budget": "mid"
+    },
+    "response": {
+      "version": 1,
+      "source": "mock",
+      "kind": "place",
+      "language": "ja",
+      "ideas": [
+        "photo.0",
+        "photo.1"
+      ]
+    }
+  },
+  {
+    "request": {
+      "kind": "note",
+      "topic": "playful",
+      "language": "ko",
+      "round": "2"
+    },
+    "response": {
+      "version": 1,
+      "source": "mock",
+      "kind": "note",
+      "language": "ko",
+      "ideas": [
+        "playful.2",
+        "playful.0"
+      ]
+    }
+  }
+]
