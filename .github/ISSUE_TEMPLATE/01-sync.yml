@@ -1,0 +1,68 @@
+name: 登录、绑定或双机同步故障
+description: 无法连接、两端记录不一致，或消息、照片、语音没有送达
+title: "[同步] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这里是公开页面。** 只用虚构数据描述现象，请勿上传截图、日志或文件。不要填写账号、密码、密钥、绑定码、位置、IP 或私人内容。
+
+        保留两端现有数据。无需为复现而解绑、卸载、清空数据或反复发送。
+  - type: dropdown
+    id: stage
+    attributes:
+      label: 最早在哪一步遇到问题？
+      options:
+        - 注册或登录
+        - 绑定或确认共享
+        - 共同手帐自动同步
+        - 聊天文字或已读状态
+        - 聊天照片或语音
+        - 个人加密备份或恢复
+        - 检查同步连接
+        - 其他或不确定
+    validations:
+      required: true
+  - type: textarea
+    id: devices
+    attributes:
+      label: 哪些设备受影响？
+      description: 填平台、系统版本、应用版本和构建号。只涉及一端时填一端即可。请标明真机或模拟器。
+      placeholder: |
+        A 端　华为真机，Android 兼容环境，伴侣·体验 2.x（构建号）
+        B 端　iPhone 真机，iOS 版本，伴侣 2.x（构建号）
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: 故障出现在哪种网络下？
+      options:
+        - Wi-Fi
+        - 移动数据
+        - Wi-Fi 和移动数据都出现
+        - 切换网络或断网重连时
+        - 不确定或与网络无关
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 做了什么，预期和实际结果有什么差异？
+      description: 说明哪端发起、另一端是否在前台、等了多久，以及重连后是否自动恢复或出现重复。
+      placeholder: A 端离线新增一条虚构日记。恢复网络后两端都在前台，等了两分钟，B 端仍未看到。重新打开后出现了一次。
+    validations:
+      required: true
+  - type: input
+    id: check
+    attributes:
+      label: 如已运行「检查同步连接」，哪一项失败了？
+      description: 只填故障类别和大致耗时。可补充运营商名称，无需提供地区或网络标识。
+      placeholder: 中国移动，账号登录，系统 DNS 解析失败，约 10 秒
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交前核对
+      options:
+        - label: 我已检查标题和正文，仅包含可公开的信息，没有上传附件。
+          required: true

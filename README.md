@@ -1,75 +1,60 @@
 # 伴侣 · Partner
 
-[简体中文](#简体中文) · [繁體中文](#繁體中文) · [English](#english) · [日本語](#日本語) · [한국어](#한국어)
+两个人的日常，记在同一本手帐里。用 iPhone 或 Android 一起安排约会、分享照片、记录开销，回看走过的地方。
 
-[维护与贡献 / Contributing](CONTRIBUTING.md) · [软件许可 / MIT](LICENSE) · [授权范围 / Licensing scope](LICENSING.md)
+[简体中文](#简体中文)　[繁體中文](#繁體中文)　[English](#english)　[日本語](#日本語)　[한국어](#한국어)
 
-> **预览版下载 / Preview downloads:** [GitHub Releases](https://github.com/Douxiaozhu/partner-app/releases)
-> **最新源码 / Latest source / 最新原始碼 / 最新ソース / 최신 소스:** iOS · Android **2.7.8**. [五语更新说明 / Release notes](ios/RELEASE-2.7.8.md) · [发行版 / Releases](https://github.com/Douxiaozhu/partner-app/releases).
-> 安卓请下载具名 APK；iPhone 请下载具名 Xcode ZIP，在 Mac 上自行签名安装（不是 IPA）。
-> The tagged source and the named downloads serve different purposes. Choose the APK for Android, or the Xcode ZIP for signing on a Mac.
+[下载预览版](https://github.com/Douxiaozhu/partner-app/releases) · [版本记录](CHANGELOG.md) · [构建与测试](CONTRIBUTING.md) · [反馈问题](https://github.com/Douxiaozhu/partner-app/issues/new/choose)
 
-| 想找什么 / Start here | 入口 / Link |
-| --- | --- |
-| 项目界面 / Screenshots | [iPhone 2.6.8 · 三张演示截图](docs/screenshots/ios-2.6.8/README.md) |
-| 完整版本史 / Changelog | [CHANGELOG.md](CHANGELOG.md) |
-| 独立发行版 / Releases | [GitHub Releases](https://github.com/Douxiaozhu/partner-app/releases) |
-| 维护、构建与贡献 / Contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| 聊天首页 | 双人对话 | 共同相册 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/ios-2.6.8/hub.jpg" width="224" alt="聊天首页的双人对话与相册入口"> | <img src="docs/screenshots/ios-2.6.8/chat.jpg" width="224" alt="使用虚构内容展示的双人对话"> | <img src="docs/screenshots/ios-2.6.8/album.jpg" width="224" alt="六张示例图片组成的相册"> |
+
+[演示截图](docs/screenshots/ios-2.6.8/README.md)来自 iPhone 2.6.8 模拟器，使用虚构数据。
 
 ## 简体中文
 
-**版本与截图：** 主分支按顺序保留 2.7 系列的客户端源码和近期稳定性修改。请在发行页下载具名 APK 或 Xcode 工程；跨两台真机的同步还未验证。
+### 下载或自己构建
 
-**两个人的日常，记在同一本手帐里。**
+**当前分支为 2.7.12 开发版，尚未发布。** 表中可下载的两个文件均来自 [2.7.8 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.8-preview)，不包含本轮重连修复。已装更高版本请勿降级。
 
-「伴侣」是一款原生 iPhone 和 Android 情侣手帐。从记录在一起的时间、一次约会和一笔开支，到安排下次见面、回顾照片和走过的路。双方各用自己的账号，绑定后，不必切换到另一个「共同空间」，直接在原来的页面查看和编辑同步记录。
+| 平台 | 已发布的 2.7.8 | 2.7.12 客户端源码 |
+| --- | --- | --- |
+| iPhone · iOS 26+ | [Xcode 工程 ZIP](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-iPhone-2.7.8-Xcode.zip) | [原版 51 · 构建指南](ios/README.md) · [更新说明](ios/RELEASE-2.7.12.md) |
+| Android 8+ · 含可安装 APK 的华为设备 | [伴侣·体验 APK](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-Android-2.7.8-Preview.apk) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
 
-| 从这里开始 | 链接 |
-| --- | --- |
-| 看完整更新史：从「我们的时光」初版到 2.7.8 | [CHANGELOG.md](CHANGELOG.md) |
-| 看当前版本改动 | [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) |
-| 下历史源码和安卓安装包 | [按版本下载](https://github.com/Douxiaozhu/partner-app/releases) · [历史总归档](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件下载索引](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md) |
+> 升级前导出本地备份，单独保存恢复密钥。Android 覆盖升级需要原包名和原签名。iPhone 需要在 Mac 上用原 Team 与 Bundle ID 签名。若出现签名冲突或要求卸载，请停止安装并保留旧应用。
 
-**支持语言：** iPhone 和安卓均支持简体中文、繁體中文、English、日本語和한국어。在「我们 → 设置 → 语言与颜色」切换；不会翻译或改写已保存的手帐。
+### 从第一次约会到下一次见面
 
-## 五个页面
+- **首页与计划**　看在一起的天数，把餐厅存到「想去」，选好日期后安排约会。
+- **聊天**　配对后收发文字、照片和语音。对方看到消息后才标记已读。
+- **回忆**　从日历、照片或足迹找到同一次约会，回看当时的日记和开销。
+- **我们**　管理账号、绑定、纪念日、礼物和备份。可在设置里切换五种语言。
 
-- **首页**：恋爱天数、约会和足迹统计、自选摘要、近期计划、快速记约会，以及「定位 → 约会碰面」。
-- **计划**：安排约会、管理愿望和待办；在「想去」提前收藏餐厅和地点，从收藏直接安排约会，去过后可以打勾。完成约会计划后可转成回忆。
-- **聊天**：绑定双方收发加密文字；看到对方的消息后才标记已读。此版不承诺后台推送。
-- **回忆**：约会时间线、日历、照片、统计与足迹；可以回看去过的地点和关联约会。
-- **我们**：账号、绑定、设置、约会与礼物支出、纪念日、日记、年度回顾、时光胶囊及本地备份。
+### 两台手机怎么同步
 
-## 第一次使用
+1. 两个人各自注册或登录。在「我们」里由一方生成绑定码，另一方确认。已有绑定的用户直接检查原绑定。
+2. 双方同意共享后，先用一条虚构日记验证自动同步。两端保持解锁、应用在前台，等对方收到后再改回一条内容。首次共享前请核对将合并的历史记录。
+3. 若没有收到，在登录页或账号页打开「检查同步连接」。2.7.12 使用系统 DNS，线路变慢时用匿名健康检查选择备用入口。切换网络后会重新检查。系统挂起或强制退出时无法保证实时更新。
 
-1. 两个人分别注册或登录自己的账号。
-2. 在「我们」进入绑定，一方生成绑定码，另一方确认。
-3. 绑定后继续在原来的首页、计划和回忆里记东西。不需要再找一个共享空间，也不用每次手动同步。
+**哪些内容会共享？** 共同手帐可同步约会、普通开销及关联照片。礼物开销、相关备注和专属照片不进入共同账本。碰面位置需要本人主动开启，最长 30 分钟。原始足迹不会自动发给伴侣。
 
-## 同步与隐私
+**哪些内容可以恢复？** 本人可单独开启私人加密云备份。恢复时需要自己的恢复密钥。保留独立本地备份，尤其是在换机、重新安装和恢复之前。
 
-- 新安装可创建账号或登录：可重名的是显示名，唯一的是自选「伴侣 ID」，不是身份证号。日常使用 ID + 密码，旧账号另保留恢复入口。
-- 双方同意绑定后，当前版本会自动尝试上传和接收共享手帐；前台重新联网或重新打开会再检查。无需日常手动点同步。系统暂停或强制退出后不保证后台实时更新。「从头接收云端记录」是排障入口。
-- 各自管理显示名和头像；礼物开销、相关备注和仅属于礼物的照片不进入共享账本和共享统计。约会支出与礼物支出不同，约会支出可同步。系统权限和设备设置不会被对方的设备改写。
-- 碰面位置须本人开启，最长 30 分钟。单独开启的约会足迹在前台约每 5 分钟尝试采样；原始点只留本机，只有手动选作约会地点的点进入手帐。
+### 测试与反馈
 
-## 源码与安装
+[双机验收步骤](docs/testing/paired-acceptance.md) · [手帐互测](docs/testing/interop/README.md) · [聊天与附件互测](docs/testing/contact-interop/README.md) · [自动检查](https://github.com/Douxiaozhu/partner-app/actions/workflows/checks.yml)
 
-| 部分 | 路径与使用方式 |
-| --- | --- |
-| iPhone | [ios/](ios/)：Swift、SwiftUI、SwiftData。用包含 iOS 26 或更新 SDK 的 Xcode 打开 [BetweenUs.xcodeproj](ios/BetweenUs.xcodeproj)。模拟器可直接选设备运行；真机须自行签名，已有安装需沿用 Team 与 Bundle ID。 |
-| Android | [android/](android/)：原生 Java，最低 API 26。可用 Android Studio 或项目的 [构建脚本](android/build-apk.sh)。历史包有多个应用 ID 和签名渠道，不能只凭版本号覆盖。升级前先导出备份。 |
-| 服务端 | [server/](server/)：包含账号、绑定和手帐同步历史源码归档，以及聊天／碰面定位 Worker 快照。历史归档不等于对当前线上环境做了镜像，也不含线上数据库。 |
+离线测试覆盖双向同步、冲突、丢失回执和附件内容核对。两台真机的原签名升级和移动网络收发仍待验证。匿名检查通过只能说明入口可达。公开反馈请使用虚构数据，不要附账号、绑定码、密钥、坐标、聊天内容或原始日志。
 
-iOS 和 Android 子目录里较旧的 README 是历史构建说明；当前改动见 2.7.8 的五语说明；下载请使用发行页上的具名附件。公开仓库不等于 App Store 或 Google Play 上架。历史安卓安装包放在 Releases，不在主分支；真实手帐、个人开发签名 IPA 和签名私钥不在公开下载中。
-
-**验证边界：**版本史区分了源码、构建、模拟器与真机。2.7.4 两端回归通过，安卓已校验签名、iPhone 完成模拟器构建；两台真实手机之间的完整同步未验证。原创客户端代码按 MIT 授权；图标、第三方文件和历史包不随之重新授权，详见[授权范围](LICENSING.md)。
+[贡献指南](CONTRIBUTING.md) · [MIT 许可证](LICENSE) · [图标、第三方文件与历史归档授权范围](LICENSING.md)
 
 ---
 
 ## 繁體中文
 
-**版本與截圖：** 主分支依序保留 2.7 系列的用戶端原始碼和近期穩定性修改。請從發行頁下載具名 APK 或 Xcode 專案；尚未驗證兩部實機之間的同步。
+此分支是 2.7.12 開發版，尚未發行。下方 2.7.8 連結指向歷史預覽版，兩部實機的更新與同步仍待驗證。
 
 ### 伴侶：兩個人的生活手帳
 
@@ -81,7 +66,7 @@ iOS 和 Android 子目录里较旧的 README 是历史构建说明；当前改�
 | --- | --- |
 | 首頁 | 看交往天數、約會次數和到訪地點，選擇摘要卡片；快速記約會、查看下次行程，也能開啟碰面定位。 |
 | 計畫 | 安排約會、追蹤願望和待辦；在「想去」先收藏餐廳和地點，可從收藏直接安排約會，去過後打勾。完成的約會計畫可轉成回憶。 |
-| 聊天 | 和已配對的另一半傳送加密文字，實際看到訊息才標記已讀；此版本不保證背景推播。 |
+| 聊天 | 和已配對的另一半傳送文字、照片和語音。看到訊息後才標記已讀。背景推播可能延遲。 |
 | 回憶 | 透過時間軸、日曆、相簿和統計回顧約會；在足跡查看到訪地點及相關記錄。 |
 | 我們 | 管理帳號、配對、語言和外觀；查看紀念日、日記、時光膠囊、年度回顧、約會與禮物支出，並匯出本機備份。 |
 
@@ -89,7 +74,7 @@ iOS 和 Android 子目录里较旧的 README 是历史构建说明；当前改�
 
 1. 建立自己的帳號或登入。顯示名稱可以重複；伴侶 ID 是自選的唯一識別碼，不是身分證號。平常用 ID 和密碼登入。
 2. 在「我們」開啟配對，產生邀請碼並由另一半確認。雙方同意後，共享手帳會自動雙向同步；重新開啟 App 或在前景恢復連線時會再檢查。系統暫停或強制關閉後不保證即時更新。從頭接收雲端記錄只用於排除同步問題。
-3. 暱稱與頭像由本人管理。約會支出可同步；禮物支出、備註和專屬照片不進共享帳本或統計。碰面位置需本人開啟，最長 30 分鐘；另行開啟的約會足跡約每五分鐘在前景嘗試採樣，原始座標留在本機，只有手動選成約會地點才會同步。
+3. 約會支出可以同步，禮物花費、備註與專屬照片不會進入共同帳本。碰面定位由本人開啟，最長 30 分鐘。原始足跡不會自動分享給伴侶。私人加密雲端備份需另行啟用，請妥善保存復原金鑰。
 
 ### 語言、安裝與下載
 
@@ -104,7 +89,7 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 
 ## English
 
-**Versions and screenshots:** The main branch records the 2.7 client snapshots and the recent stability updates in order. Download the named APK or Xcode project from Releases. Sync between two physical devices has not been verified.
+This branch contains the unreleased 2.7.12 clients. The 2.7.8 links below are for an earlier preview. In-place upgrades and sync on two physical phones still need testing.
 
 ### Partner: a journal for two
 
@@ -116,7 +101,7 @@ Partner is a native iPhone and Android app for recording your relationship as it
 | --- | --- |
 | Home | See your days together, date and place counts, and upcoming plans. Choose which summary cards to show, log a date quickly, or start meetup location sharing. |
 | Plans | Arrange dates, keep to-dos, and track wishes. Save restaurants and other places to your visit list, use a saved place to start a date plan, and mark it visited afterward. Turn a completed date plan into a memory. |
-| Chat | Send encrypted text messages to your paired partner. A message is marked as read only when they see it; this version does not promise background push notifications. |
+| Chat | Exchange texts, photos and voice messages. Read receipts reflect messages seen in the conversation. Background delivery can be delayed. |
 | Memories | Revisit dates in a timeline, calendar, album, or statistics view. Open Footprints to see places you’ve visited and the dates linked to them. |
 | Us | Manage your account, pairing, language, appearance, anniversaries, diary, time capsules, spending, year-in-review reports, and local backups. |
 
@@ -124,7 +109,7 @@ Partner is a native iPhone and Android app for recording your relationship as it
 
 1. Create an account or sign in. Display names can be reused. Your Partner ID is a unique identifier you choose, not a government ID. For routine sign-in, use your Partner ID and password.
 2. Open pairing under **Us**, generate an invite, and have your partner accept it. After both agree, eligible journal entries sync both ways automatically. The app checks again when reopened or back online in the foreground. Sync isn’t guaranteed while the system suspends the app or after a force-quit. A full cloud replay is for troubleshooting, not everyday use.
-3. Each person manages their own name and avatar. Date expenses can sync; gift expenses, gift notes, and gift-only photos stay out of the shared journal and its totals. Meetup location sharing requires your explicit action and lasts at most 30 minutes. If you enable date footprints separately, the app attempts a foreground sample about every five minutes. Raw points stay on your device; only a point you choose as a date location becomes part of the journal.
+3. Date expenses can sync. Gift expenses, notes and gift-only photos stay out of the shared ledger. You can share a meetup location for up to 30 minutes. Raw location history is never shared automatically with your partner. Private encrypted cloud backup is opt-in. Keep your recovery key and a separate local backup.
 
 ### Languages, builds, and releases
 
@@ -139,7 +124,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 ## 日本語
 
-**バージョンと画面例：** main ブランチでは 2.7 シリーズのクライアントソースと最近の安定性修正を順に確認できます。Releases から名前付きの APK または Xcode プロジェクトを取得してください。2 台の実機間の同期は未検証です。
+このブランチは未リリースの開発版 2.7.12 です。下の 2.7.8 は以前のプレビュー版です。実機 2 台での上書き更新と同期は引き続き検証が必要です。
 
 ### パートナー：ふたりの日々を残す記録アプリ
 
@@ -151,7 +136,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 | --- | --- |
 | ホーム | 交際日数やデート回数、訪れた場所、次の予定を確認。サマリーカードを選んだり、デートをすぐに記録したり、待ち合わせの位置共有を始めたりできます。 |
 | 予定 | デートの予定や、やること、ふたりで叶えたいことを管理。気になるお店や場所を「行きたい場所」に保存し、そこから予定を立てたり、訪問済みにしたりできます。終わった予定は思い出に残せます。 |
-| チャット | 連携した相手と暗号化されたテキストを送受信。相手が実際にメッセージを見たときに既読が付きます。バックグラウンドでのプッシュ通知は保証していません。 |
+| チャット | 連携した相手とメッセージ、写真、音声を送受信できます。実際に表示したメッセージに既読が付きます。バックグラウンドでの通知は遅れる場合があります。 |
 | 思い出 | デートをタイムライン、カレンダー、アルバム、統計で振り返る。「足跡」では訪れた場所と関連する記録を確認できます。 |
 | ふたり | アカウント連携、言語、表示設定のほか、記念日、日記、タイムカプセル、デートや贈り物の出費、年間の振り返り、端末内のバックアップを扱えます。 |
 
@@ -159,7 +144,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 1. それぞれアカウントを作成するか、既存のアカウントでログインします。表示名は重複しても構いません。パートナー ID は自分で選ぶ一意の ID で、公的な身分証番号ではありません。通常は ID とパスワードでログインします。
 2. 「ふたり」から招待コードを発行し、相手が承認します。双方の同意後、対象の記録は双方向に自動同期されます。アプリの再起動時や、前面で通信が復旧したときに再確認します。OS による一時停止中や強制終了後の即時同期は保証されません。クラウドからの再取得はトラブル時に使います。
-3. 表示名とプロフィール写真は各自が管理します。デートの出費は同期できますが、贈り物の費用・メモ・専用写真は共有記録や集計に含めません。待ち合わせの位置共有は本人が開始し、最長30分です。別途有効にした足跡は、前面で約5分ごとに位置取得を試みます。取得した点は端末内に残り、手動でデート場所に選んだ点だけが記録に入ります。
+3. デートの支出は同期できます。プレゼントの支出、メモ、専用写真は共有の家計簿に入りません。待ち合わせの位置共有は本人が開始し、最長 30 分間です。移動の生データが相手に自動送信されることはありません。個人用の暗号化クラウドバックアップは任意で有効にできます。復元キーは別途保管してください。
 
 ### 対応言語・ビルド・配布
 
@@ -174,7 +159,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 
 ## 한국어
 
-**버전과 화면 예시:** main 브랜치에서 2.7 클라이언트 소스와 최근 안정성 변경를 순서대로 볼 수 있습니다. Releases에서 파일명이 표시된 APK 또는 Xcode 프로젝트를 받으세요. 실제 기기 두 대 사이의 동기화는 아직 검증하지 않았습니다.
+이 브랜치는 아직 출시되지 않은 2.7.12 개발 버전입니다. 아래 2.7.8 링크는 이전 미리보기 버전입니다. 실제 기기 두 대에서 업데이트와 동기화를 추가로 확인해야 합니다.
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 
@@ -186,7 +171,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 | --- | --- |
 | 홈 | 함께한 날, 데이트 횟수, 가 본 곳과 다음 일정을 확인합니다. 원하는 요약 카드를 고르고, 데이트를 빠르게 기록하거나 만남을 위한 위치 공유를 시작할 수 있습니다. |
 | 계획 | 데이트 일정, 할 일과 함께 이루고 싶은 목표를 관리합니다. 가고 싶은 식당이나 장소를 저장해 바로 데이트 일정을 만들고, 다녀온 뒤 방문 완료로 표시할 수 있습니다. 완료한 데이트 계획은 추억으로 남길 수 있습니다. |
-| 채팅 | 연결된 상대와 암호화된 문자 메시지를 주고받습니다. 상대가 메시지를 실제로 봤을 때 읽음으로 표시되며, 이 버전은 백그라운드 푸시 알림을 보장하지 않습니다. |
+| 채팅 | 연결된 상대와 문자, 사진, 음성 메시지를 주고받습니다. 대화에서 실제로 본 메시지만 읽음으로 표시됩니다. 백그라운드 전송은 지연될 수 있습니다. |
 | 추억 | 데이트를 타임라인, 달력, 사진첩, 통계로 돌아봅니다. 발자취에서는 방문한 장소와 관련 기록을 볼 수 있습니다. |
 | 우리 | 계정, 연결, 언어 및 화면 설정을 관리합니다. 기념일, 일기, 타임캡슐, 데이트와 선물 지출, 연간 돌아보기와 기기 내 백업도 이곳에서 이용할 수 있습니다. |
 
@@ -194,7 +179,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 
 1. 각각 계정을 만들거나 기존 계정으로 로그인합니다. 표시 이름은 같아도 됩니다. 연인 ID는 직접 정하는 고유 식별자이며 주민등록번호가 아닙니다. 평소에는 ID와 비밀번호로 로그인합니다.
 2. **우리** 탭에서 초대 코드를 만들고 상대가 수락하면 됩니다. 두 사람 모두 동의하면 공유 대상 기록이 양쪽에 자동으로 동기화됩니다. 앱을 다시 열거나 앱을 사용하는 중에 연결이 돌아오면 다시 확인합니다. 시스템이 앱을 일시 중지했거나 강제 종료한 상태에서는 실시간 동기화를 보장하지 않습니다. 클라우드 기록을 처음부터 다시 받는 기능은 문제 해결용입니다.
-3. 이름과 프로필 사진은 각자 관리합니다. 데이트 지출은 동기화할 수 있지만 선물 지출, 메모와 선물 전용 사진은 공유 기록과 합계에서 제외됩니다. 만남용 위치 공유는 본인이 직접 시작해야 하며 최장 30분입니다. 별도로 발자취를 켜면 앱을 사용하는 동안 약 5분마다 위치를 가져오려고 시도합니다. 원본 위치 정보는 기기에 남고, 사용자가 데이트 장소로 선택한 위치만 기록에 들어갑니다.
+3. 데이트 지출은 동기화할 수 있습니다. 선물 지출, 메모와 선물 전용 사진은 공유 가계부에서 제외됩니다. 만남 위치는 본인이 직접 켜면 최대 30분간 공유됩니다. 원본 이동 기록은 상대에게 자동으로 공유되지 않습니다. 개인 암호화 클라우드 백업은 별도로 켜야 합니다. 복구 키는 따로 보관하세요.
 
 ### 지원 언어, 빌드 및 다운로드
 

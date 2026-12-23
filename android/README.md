@@ -1,46 +1,60 @@
-# 伴侣 2.5.2 · Android
+# 伴侣 · Android
 
-本次体验包（app.betweenus.diary.polishpreview）在桌面显示为「伴侣·体验」。最低 Android 8.0，目标 API 36，versionCode 32。
+**2.7.12-preview（55）开发版** · 原生 Java · 最低 Android 8.0（API 26）· 目标 API 36
 
-账号密码最少 6 个字符，可以只用 6 位数字，也可以使用更长的密码。原密码继续有效。建议两台设备都更新到 2.5.1 后再更改密码。备份加密口令、恢复密钥及伴侣 ID 规则保持不变。
+[本版改动](RELEASE-2.7.12.md) · [配套 iPhone 工程](../ios/README.md) · [应用配置](app/build.gradle)
 
-本次体验包与旧版签名不同，以独立应用安装，不读取旧版本地数据。不要卸载旧版。如需在体验版查看旧记录，可先从旧版导出备份，再手动导入体验版。
+华为设备需要支持 Android APK。先确认手机上已有应用的包名和签名，再选择构建方式。以下命令均从仓库根目录运行。
 
-## 保留旧版记录
+## 从源码构建
 
-上传的 2.4.2 使用 app.betweenus.diary.v4dev。由于缺少其原私钥，新包使用独立标识 app.betweenus.diary.preview 和测试签名。两个应用可并存，本地数据分开保存。请保留原版。
+使用 Android Studio 打开 `android/`，或在 macOS、Linux 上使用 [APK 构建脚本](build-apk.sh)。命令行需要 JDK 17、Android SDK Platform 36、Build Tools 36.0.0、Bash、zip 和 unzip。将 `ANDROID_HOME` 设为本机 SDK 目录。
 
-1. 需要迁移时，在旧版「我们 → 打开设置 → 本地存储与备份」选择「导出本地备份」。加密备份需要记住自己设置的口令。
-2. 安装预览包。已有账号请从首屏点「已有账号？去登录」。登录仍连接原有账号服务，预览包也会使用真实账号。请勿用正式共同空间做破坏性测试。
-3. 在新版的私人手帐中选择「我们 → 打开设置 → 从备份恢复」。恢复会替换新版当前私人手帐，操作前请检查约会、照片数量并备份已有的新记录。账号恢复密钥和共同空间密钥请单独保管。
-4. 确认内容完整后，再决定日常使用哪个版本。不要在两份私人手帐中交替新增记录来测试同步。
+| 用途 | 安装包名 |
+| --- | --- |
+| Gradle 默认应用 | `app.betweenus.diary` |
+| 独立开发预览 | `app.betweenus.diary.preview` |
+| 「伴侣·体验」 | `app.betweenus.diary.polishpreview` |
 
-## 体验要点
+**在测试设备上试用**时，可以构建带本机测试签名的独立预览。此应用有单独的数据目录，登录后会访问实际服务，请使用测试账号。
 
-- 注册分为资料和密码两步。轻点「上一步」或用系统返回，用户名与 ID 保留。两次密码不一致时可直接修正。提交后敏感输入会清空。
-- 首次进入使用双心动画，成功后显示勾选和进入按钮。系统停用动画时直接显示结果。可在「我们」进入头像与账号管理。
-- 轻点首页天数卡设置开始日期。常用的记录约会、安排约会都在顶部，点摘要可直接前往相关页面。再次点击当前底部标签可回到顶部。
-- 计划、足迹和回忆保留原有数据。新版支持在搜索无结果时清除筛选，调整了大字布局、图标对比度和切换动画。
-
-## 构建
-
-用 Android Studio 打开目录，或配置 JDK 17、Android SDK Platform 36 和 Build Tools 36.0.0。在 macOS 或 Linux 上构建独立预览包可运行以下命令。
-
-```sh
-BETWEEN_APK_PACKAGE=app.betweenus.diary.preview bash build-apk.sh
+```bash
+BETWEEN_APK_PACKAGE=app.betweenus.diary.preview \
+  bash android/build-apk.sh "$PWD/android/build/Partner-preview.apk"
 ```
 
-脚本会使用本机测试签名。源码包不含任何私钥，另一台电脑生成的测试签名可能无法覆盖现有预览包。若要覆盖 2.4.2，需要同时使用原包名和原签名。可在本机配置 BETWEEN_APK_PACKAGE、BETWEEN_KEYSTORE、BETWEEN_KEY_ALIAS 和 BETWEEN_KEYSTORE_PASSWORD_FILE。构建脚本不会默认使用测试签名发布正式包。
+**准备「伴侣·体验」覆盖升级**时，下面的命令生成待签 APK。未签名文件无法安装。
+
+```bash
+BETWEEN_APK_PACKAGE=app.betweenus.diary.polishpreview \
+  BETWEEN_UNSIGNED_PREVIEW=1 \
+  bash android/build-apk.sh "$PWD/android/build/Partner-2.7.12-unsigned.apk"
+```
+
+## 保留旧版数据
+
+1. 在旧版「我们」的设置中导出本地备份，另存备份口令和恢复密钥。保留原应用、数据和绑定。
+2. 在持有原签名密钥的环境中使用 SDK 的 `apksigner` 签名。用 `apksigner verify --print-certs` 比对新包与原 APK 的签名证书，同时确认包名一致、版本号可升级。请勿提交密钥或密码文件。
+3. 确认系统提示更新已有应用。遇到签名冲突、要求卸载或出现第二个应用时立即停止。安装后先核对旧数据，再用虚构记录测试双向同步。
 
 ## 验证
 
-```sh
-python3 checks/check-design.py
-python3 checks/check-onboarding.py
-# 以下测试需要将 ORG_JSON_JAR 指向本机 JSON-java 20240303 的 JAR 文件
-bash checks/run.sh
-# 跨端备份测试另需 Swift 编译器，IOS_SOURCE_ROOT 指向 iPhone 工程根目录
-bash checks/interop/roundtrip.sh
+JVM 测试使用 JDK 17、Python 3 和本地 JSON-java 20240303。请把第一行换成本机 JAR 的绝对路径。
+
+```bash
+export ORG_JSON_JAR="/absolute/path/to/json-20240303.jar"
+bash android/checks/run.sh
+python3 android/checks/check-onboarding.py
+python3 android/checks/check-design.py
 ```
 
-已通过原生编译、APK 签名与对齐检查、账号输入与密码、备份、统计、提醒队列和存储逻辑测试。离线界面测试使用独立的示例数据和模拟结果，交付包不包含示例账号、数据或测试入口。尚未使用真实账号联调注册、双人同步或实体手机系统授权。注册和首页文案已做五语检查，旧同步与诊断页面仍有部分简体中文回退。
+在第一条测试命令前设置 `PARTNER_TEST_SLOW_ROUTE=1`，可增加一次约 13 秒的离线慢连接测试。跨端联调见[手帐互测](../docs/testing/interop/README.md)与[聊天互测](../docs/testing/contact-interop/README.md)。签名覆盖和实际网络仍需真机验证。
+
+<details>
+<summary>旧版本迁移参考</summary>
+
+早期 2.4.2 使用过 `app.betweenus.diary.v4dev`。不同包名的应用各自存储记录，旧版迁移前请分别导出备份。恢复可能替换目标应用的私人手帐，先在隔离环境核对格式、照片和记录数量，避免在两个副本中交替修改。
+
+[2.4.2 说明](RELEASE-2.4.2.md) · [2.5.2 说明](RELEASE-2.5.2.md) · [早期跨端备份格式](BACKUP-CONTRACT.md) · [版本史](../CHANGELOG.md)
+
+</details>
