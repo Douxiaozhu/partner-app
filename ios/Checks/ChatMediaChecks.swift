@@ -58,6 +58,30 @@ import UniformTypeIdentifiers
             .init(status:200,contentType:"application/octet-stream",digest:String(repeating:"a",count:64),body:object.packet)
         })
         do { _=try await forged.ciphertext(object.pointer);preconditionFailure() } catch ChatMediaCodec.Failure.format {}
+        let found=try await mock.alreadyUploaded(object)
+        let missing=try await disabled.alreadyUploaded(object)
+        precondition(found && !missing)
+        let tampered=ChatMediaTransport(audience:sender,request:{ _ in
+            .init(status:200,contentType:"application/octet-stream",digest:vector.sha256,
+                  body:Data(repeating:0,count:object.packet.count))
+        })
+        do { _=try await tampered.alreadyUploaded(object);preconditionFailure() } catch ChatMediaCodec.Failure.format {}
+        for status in [404,409,429] {
+            let notSafe=ChatMediaTransport(audience:sender,request:{ _ in
+                .init(status:status,contentType:"text/html",digest:nil,body:Data())
+            })
+            do { _=try await notSafe.alreadyUploaded(object);preconditionFailure() }
+            catch let issue as ChatMediaTransport.Problem {precondition(issue.status==status)}
+        }
+        for (status, code, canReconcile) in [(502,"media_unavailable",true),(503,"upstream_unavailable",true),
+                                              (503,"setup_required",false),(429,"slow_down",false),(403,"pair_required",false)] {
+            let failed=ChatMediaTransport(audience:sender,request:{ _ in
+                .init(status:status,contentType:"application/json",digest:nil,body:try JSONEncoder().encode(["error":code]))
+            })
+            do {try await failed.upload(object);preconditionFailure()}
+            catch let issue as ChatMediaTransport.Problem { precondition(issue.gatewayLost == canReconcile) }
+        }
+        print("PASS: encrypted upload reconciliation checks exact bytes and refuses malformed 404, conflict and rate limit")
         let photos=try sender.prepare([clear,clear,clear],type:.photos,durationMs:nil,limits:limits)
         let photoText=try photos.manifest.text()
         precondition(ChatMediaCodec.Manifest.parse(photoText)==photos.manifest)
@@ -69,6 +93,66 @@ import UniformTypeIdentifiers
         let shape=try JSONSerialization.jsonObject(with:ContactChat.encodedMessage(photoText)) as? [String:Any]
         precondition(shape?.count==1 && shape?["text"] as? String==photoText)
         print("PASS: exact cross-platform AES-GCM vector, sender/object binding, disabled capability, bounded pointer/receipt and ciphertext-only cache")
+
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:folder)}
+        let scope=try ContactChat.Scope(space:vector.pair,actor:vector.sender,peer:peer,circle:vector.circle,cacheOwner:"alice")
+        let alice=ContactChat.Client(scope:scope,request:{_,_ in throw CancellationError()})
+        let message=try alice.prepare(photoText),voice=try alice.prepare(audioText)
+        let disk=ContactChat.HistoryDisk(directory:folder)
+        let restarted=ContactChat.HistoryDisk(directory:folder)
+        try await disk.storeMedia(photos,wire:message,in:scope,session:"initial")
+        let firstLaunch=try await restarted.restoreMedia(in:scope,session:"initial")
+        precondition(firstLaunch?.0.timing==nil && firstLaunch?.0.pending==message)
+        let folderURL=try await disk.mediaQueue(scope)
+        let packetURL=folderURL.appendingPathComponent("0")
+        let bytes=try Data(contentsOf:packetURL)
+        let meta=try String(contentsOf:folderURL.appendingPathComponent("state"),encoding:.utf8)
+        precondition(bytes==photos.objects[0].packet && !meta.contains(message.id) && !meta.contains("initial"))
+        let changedSession=try await restarted.restoreMedia(in:scope,session:"next")
+        let changedOwner=try ContactChat.Scope(space:vector.pair,actor:vector.sender,peer:peer,circle:vector.circle,cacheOwner:"bravo")
+        let another=try await restarted.restoreMedia(in:changedOwner,session:"initial")
+        let newCircle=try ContactChat.Scope(space:vector.pair,actor:vector.sender,peer:peer,circle:String(repeating:"a",count:64),cacheOwner:"alice")
+        let failed=try? await restarted.restoreMedia(in:newCircle,session:"initial")
+        precondition(changedSession==nil && another==nil && failed==nil)
+        var retry=ContactChat.DeliveryRetry()
+        retry.failed(URLError(.networkConnectionLost))
+        try await disk.updateMedia(message,in:scope,session:"initial",timing:retry.timing())
+        let restored=try await restarted.restoreMedia(in:scope,session:"initial")
+        precondition(restored?.0.timing != nil && restored?.1.manifest==photos.manifest &&
+                     restored?.1.objects.map(\.packet)==photos.objects.map(\.packet))
+        // Simulate an immediate process exit after the user cancels. Leave
+        // both packets and a still-valid timer on disk as if cleanup failed.
+        guard let permit=restored?.2,permit.active else {preconditionFailure()}
+        try permit.revoke()
+        precondition(!permit.active && FileManager.default.fileExists(atPath:packetURL.path))
+        let cancelled=try await ContactChat.HistoryDisk(directory:folder).restoreMedia(in:scope,session:"initial")
+        precondition(cancelled==nil)
+        do {
+            try await disk.updateMedia(message,in:scope,session:"initial",timing:retry.timing())
+            preconditionFailure("a stale write rearmed a cancelled send")
+        } catch ChatMediaCodec.Failure.unavailable {}
+        let next=try alice.prepare(photoText)
+        // No callback to attach the new permit to UI, e.g. immediately leaving a chat.
+        try await disk.storeMedia(photos,wire:next,in:scope,session:"initial")
+        do {try permit.revoke();preconditionFailure("a stale cancellation erased another draft")} catch {}
+        let preserved=try await restarted.restoreMedia(in:scope,session:"initial")
+        precondition(preserved?.0.pending==next && preserved?.0.timing==nil && preserved?.2.active==true)
+        print("PASS: durable cancel survives interrupted cleanup, blocks stale retry and isolates the next send on navigation")
+        try corrupt.write(to:packetURL,options:.atomic)
+        let invalid=try? await restarted.restoreMedia(in:scope,session:"initial")
+        precondition(invalid==nil)
+        try await disk.storeMedia(audio,wire:voice,in:scope,session:"initial")
+        try? await disk.updateMedia(message,in:scope,session:"initial",timing:nil,remove:true)
+        let replacement=try await restarted.restoreMedia(in:scope,session:"initial")
+        precondition(replacement?.1.manifest==audio.manifest && replacement?.0.pending==voice)
+        try await disk.updateMedia(voice,in:scope,session:"initial",timing:nil,remove:true)
+        precondition(!FileManager.default.fileExists(atPath:folderURL.path))
+        try await disk.storeMedia(audio,wire:voice,in:scope,session:"initial")
+        let removed=await disk.removeAccount("alice",knownLegacy:[])
+        precondition(removed && !FileManager.default.fileExists(atPath:folderURL.path))
+        do {try await disk.storeMedia(photos,wire:message,in:scope,session:"initial");preconditionFailure()} catch {}
+        print("PASS: submitted photo/voice restart, exact ciphertext, session/owner/key isolation, tamper, stale cancellation and account erasure")
 
         let ctx=CGContext(data:nil,width:40,height:20,bitsPerComponent:8,bytesPerRow:0,
           space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!

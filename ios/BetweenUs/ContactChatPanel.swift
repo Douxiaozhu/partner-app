@@ -11,7 +11,10 @@ struct ContactChatPanel: View {
     let draftMemory: ContactChat.ComposerMemory
     let composerLease: ContactChat.ComposerMemory.Lease
     let media: ChatMediaTransport?
+    let generation: UUID?
     let authorizeMedia: @MainActor () -> Bool
+    let authorized: @MainActor () -> Bool
+    let reconnect: @MainActor () -> Void
     let invalidated: (Int, String) -> Void
     @Environment(\.scenePhase) private var phase
     @State private var messages:[ContactChat.Message]=[]
@@ -67,6 +70,14 @@ struct ContactChatPanel: View {
     @State private var capFinished=false
     @State private var mediaCache=ChatMediaCodec.Cache()
     @State private var mediaDraft: ChatMediaCodec.Draft?
+    @State private var mediaWire: ContactChat.Pending?
+    @State private var mediaSession: String?
+    @State private var mediaPermit: ChatMediaCodec.UploadPermit?
+    @State private var mediaCommitting=false
+    @State private var mediaChecked=false
+    @State private var mediaSubmitted=false
+    @State private var uploading=false
+    @State private var mediaRetry=ContactChat.DeliveryRetry()
     @State private var mediaWork: UUID?
     @State private var mediaTask: Task<Void,Never>?
     @State private var albumOpen=false
@@ -143,22 +154,18 @@ struct ContactChatPanel: View {
         .fullScreenCover(item:$gallery) { selection in
             if let media {
                 ChatMediaGallery(selection:selection,transport:media,cache:mediaCache,
-                                 authorized:{mediaAllowed(selection.pin)})
+                                 authorized:{mediaAllowed(selection.pin) && authorized()})
             }
         }
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { _ in
             voice.cancel()
         }
         .onChange(of:voice.failed) { _,failed in if failed {error="无法完成语音录制。"} }
-        .task(id:phase == .active ? viewID : nil) {
-            guard !capFinished,let id=viewID,let media,phase == .active,authorizeMedia() else {return}
-            do {
-                let value=try await media.capabilities()
-                guard !Task.isCancelled,mediaAllowed(id) else {return}
-                mediaCaps=value;capFinished=true
-            } catch let failure as ChatMediaTransport.Problem {
-                if failure.status==404,mediaAllowed(id) {capFinished=true}
-            } catch { /* Down-level servers or temporary outages retain ordinary chat. */ }
+        .task(id:phase == .active && viewID != nil ? generation : nil) {
+            guard let id=viewID,phase == .active,authorized() else {return}
+            requestRefresh()
+            await loadCapabilities(id)
+            await restoreMedia(id)
         }
 
         .sheet(isPresented: $showLocationPicker, onDismiss: confirmSelectedLocation) {
@@ -196,7 +203,9 @@ struct ContactChatPanel: View {
         }
         .onAppear {
             guard viewID==nil else {return}
-            viewID=UUID()
+            let view=UUID()
+            viewID=view
+            draftMemory.opened(view,in:composerLease)
             let resume=draftMemory.presentation(for:composerLease)
             query=resume.search
             rememberedViewport=resume.viewport
@@ -204,6 +213,7 @@ struct ContactChatPanel: View {
         .onDisappear {
             guard !cameraOpen,gallery==nil,!albumOpen else {return}
             rememberPosition()
+            if let viewID {draftMemory.closed(viewID)}
             viewID=nil
             clearPresentation()
         }
@@ -239,8 +249,8 @@ struct ContactChatPanel: View {
             }
             while !Task.isCancelled,viewID==id,phase == .active {
                 pendingRefresh=false
-                let more=await refresh(id)
-                if !more { Task { await receipts(id) } }
+                let more=authorized() ? await refresh(id) : false
+                if !more,authorized() { Task { await receipts(id) } }
                 if pendingRefresh {continue}
                 let delay=Task { try await Task.sleep(for:more ? .milliseconds(30) : .seconds(5)) }
                 pollDelay=delay
@@ -307,7 +317,9 @@ struct ContactChatPanel: View {
                 }
             }
             .onScrollTargetVisibilityChange(idType:Int64.self,threshold:0.20) { rows in
-                visibleRows=Set(rows)
+                let current=Set(rows)
+                guard current != visibleRows else {return}
+                visibleRows=current
                 if restoreAnchor==nil, let viewport=ContactChat.ConversationViewport.capture(
                     messages:messages,visible:visibleRows,revealedCount:shownCount) { stableViewport=viewport }
             }
@@ -372,9 +384,13 @@ struct ContactChatPanel: View {
                     .font(.caption2).foregroundStyle(outgoingBytes > ContactChat.messageByteLimit ? Color.red : Color.secondary)
                     .frame(maxWidth:.infinity,alignment:.trailing)
             }
-            if !error.isEmpty || reconnecting {
+            if !error.isEmpty || reconnecting || generation==nil {
                 Text(L(error.isEmpty ? "连接不稳定，稍后重试。" : error))
                     .font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+            }
+            if composerSnapshot.storageFailed {
+                Text(L("无法更新本机的待发消息。请在退出前核对发送状态。"))
+                    .font(.footnote).foregroundStyle(.orange).frame(maxWidth:.infinity,alignment:.leading)
             }
             if pending != nil && !busy {
                 HStack {
@@ -383,7 +399,7 @@ struct ContactChatPanel: View {
                     Button(L("重试")) { if let pending { transmit(pending) } }.font(.footnote.weight(.semibold))
                     Button(L("放弃"), role:.cancel) {
                         draftMemory.abandonPending(in:composerLease)
-                        error="已停止重试。若对方已经收到，不会撤回该消息。"
+                        if pending == nil {error="已停止重试。若对方已经收到，不会撤回该消息。"}
                     }.font(.footnote)
                 }
             }
@@ -494,7 +510,7 @@ struct ContactChatPanel: View {
 
 
     private var canStartMedia:Bool {
-        mediaCaps != nil && authorizeMedia() && hydrated && !busy && pending==nil
+        mediaChecked && mediaCaps != nil && authorizeMedia() && hydrated && !busy && pending==nil
             && mediaWork==nil && mediaDraft==nil && voice.state == .idle
     }
 
@@ -503,14 +519,14 @@ struct ContactChatPanel: View {
             HStack {
                 ProgressView(L("正在处理聊天附件…"))
                 Spacer()
-                Button(L("取消"),role:.cancel) {cancelMediaWork()}
+                Button(L("取消"),role:.cancel) {cancelSubmittedMedia()}.disabled(mediaCommitting)
             }.font(.footnote)
         } else if let mediaDraft {
             HStack {
                 Text(mediaDraft.manifest.type == .photos
                      ? LF("待发送 {0} 张照片","\(mediaDraft.manifest.items.count)") : L("待发送语音"))
                 Spacer()
-                Button(L("取消"),role:.cancel) {self.mediaDraft=nil}
+                Button(L("取消"),role:.cancel) {cancelSubmittedMedia()}
                 Button(L("发送")) {uploadMedia(mediaDraft)}.disabled(busy || pending != nil)
             }.font(.footnote)
         } else if voice.state == .recording {
@@ -551,7 +567,7 @@ struct ContactChatPanel: View {
         if let transport=media,mediaCaps != nil,let pin=viewID,authorizeMedia() {
             if manifest.type == .photos {
                 ChatMediaPhotoStack(items:manifest.items,sender:item.sender,transport:transport,cache:mediaCache,
-                                    authorized:{mediaAllowed(pin)}) { selected in
+                                    generation:generation,authorized:{mediaAllowed(pin) && authorized()}) { selected in
                     guard mediaAllowed(pin) else {return}
                     typing=false
                     voice.stopPlayer()
@@ -561,8 +577,9 @@ struct ContactChatPanel: View {
                 Button {
                     if voice.playing==item.id { voice.stopPlayer();return }
                     beginMediaWork(pin:pin) { run in
+                        guard authorized() else {throw URLError(.notConnectedToInternet)}
                         let clear=try await transport.read(asset,sender:item.sender,cache:mediaCache)
-                        guard mediaAllowed(pin,run:run) else {return}
+                        guard mediaAllowed(pin,run:run),authorized() else {return}
                         try voice.play(clear,id:item.id,advertised:duration)
                     }
                 } label: {
@@ -579,6 +596,30 @@ struct ContactChatPanel: View {
     }
 
     private func voiceDuration(_ ms:Int) -> String { String(format:"%d:%02d",ms/60_000,(ms/1_000)%60) }
+
+    private func loadCapabilities(_ id:UUID) async {
+        guard !capFinished,let media else {return}
+        var delay=5
+        while mediaAllowed(id),authorized() {
+            do {
+                let value=try await media.capabilities()
+                guard mediaAllowed(id),authorized() else {return}
+                mediaCaps=value;capFinished=true
+                return
+            } catch let failure as ChatMediaTransport.Problem {
+                guard mediaAllowed(id),authorized() else {return}
+                if failure.invalidatesScope {handle(ContactChat.Failure.rejected(failure.status,failure.code))}
+                if failure.status==404 {capFinished=true}
+                guard failure.gatewayLost || failure.status==429 else {return}
+                do {try await Task.sleep(for:.seconds(failure.status==429 ? 70 : delay))} catch {return}
+                delay=min(60,delay*2)
+            } catch {
+                guard ContactChat.transient(error) else {return}
+                do {try await Task.sleep(for:.seconds(delay))} catch {return}
+                delay=min(60,delay*2)
+            }
+        }
+    }
 
     private func mediaAllowed(_ pin:UUID,run:UUID?=nil) -> Bool {
         !Task.isCancelled && viewID==pin && authorizeMedia()
@@ -621,20 +662,89 @@ struct ContactChatPanel: View {
         }
     }
 
-    private func cancelMediaWork() {
+    private func restoreMedia(_ id:UUID) async {
+        guard !mediaChecked,mediaCaps != nil,mediaAllowed(id),authorized(),mediaDraft==nil,
+              let session=draftMemory.sessionHash(in:composerLease) else {return}
+        do {
+            let restored=try await ContactChat.HistoryDisk.shared.restoreMedia(in:client.scope,session:session)
+            guard mediaAllowed(id),authorized(),session==draftMemory.sessionHash(in:composerLease),
+                  mediaDraft==nil,!mediaChecked else {return}
+            mediaChecked=true
+            guard let (record,batch,permit)=restored,permit.active else {return}
+            mediaPermit=permit
+            mediaWire=record.pending;mediaSession=session
+            mediaDraft=batch;mediaSubmitted=true
+            if let timing=record.timing {mediaRetry.restore(timing)}
+            reconcileMedia(messages)
+            requestRefresh()
+        } catch {
+            guard mediaAllowed(id),authorized() else {return}
+            mediaChecked=true
+            self.error="无法处理聊天附件，请重试。"
+        }
+    }
+
+    private func reconcileMedia(_ history:[ContactChat.Message]) {
+        guard let wire=mediaWire,let mediaDraft else {return}
+        if pending?.wire==wire {clearMediaDraft();return}
+        guard let row=history.first(where:{ContactChat.usesPendingID($0,wire)}) else {return}
+        if let text=try? mediaDraft.manifest.text(),row.text.utf8.elementsEqual(text.utf8) {
+            clearMediaDraft()
+        } else {
+            mediaRetry = .init()
+            saveMediaRetry()
+            error="无法处理聊天附件，请重试。"
+        }
+    }
+
+    private func saveMediaRetry(remove:Bool=false) {
+        guard let wire=mediaWire,let session=mediaSession else {return}
+        let scope=client.scope,timing=mediaRetry.timing()
+        Task {
+            try? await ContactChat.HistoryDisk.shared.updateMedia(wire,in:scope,session:session,timing:timing,remove:remove)
+        }
+    }
+
+    private func clearMediaDraft(erase:Bool=true) {
+        if erase {saveMediaRetry(remove:true)}
+        mediaWire=nil;mediaSession=nil;mediaPermit=nil
+        mediaDraft=nil;mediaSubmitted=false;mediaRetry = .init()
+    }
+
+    private func cancelSubmittedMedia() {
+        guard !mediaCommitting else {return}
         mediaTask?.cancel()
-        mediaTask=nil;mediaWork=nil
+        mediaTask=nil;mediaWork=nil;uploading=false
+        mediaRetry = .init()
+        if let permit=mediaPermit {
+            do {try permit.revoke()}
+            catch {
+                saveMediaRetry()
+                self.error="无法处理聊天附件，请重试。"
+                return
+            }
+        }
+        clearMediaDraft()
     }
 
     private func resetMedia(keepCapabilities:Bool) {
-        cancelMediaWork()
+        // Dismissing a view is not consent to discard an explicit Send. Let a
+        // local commit finish without starting network work from the old view.
+        let committing=mediaCommitting
+        if !committing {
+            if uploading {mediaRetry.failed(URLError(.networkConnectionLost));saveMediaRetry()}
+            mediaTask?.cancel()
+        }
+        mediaTask=nil;mediaWork=nil;uploading=false;mediaCommitting=false
+        if committing {mediaChecked=false}
         voice.cancel()
         albumOpen=false;selectedPhotos=[]
-        cameraOpen=false;cameraPin=nil;gallery=nil;mediaDraft=nil
+        cameraOpen=false;cameraPin=nil;gallery=nil
+        if committing || !keepCapabilities || !mediaSubmitted {clearMediaDraft(erase:false)}
         let old=mediaCache
         mediaCache=ChatMediaCodec.Cache()
         Task {await old.clear()}
-        if !keepCapabilities {mediaCaps=nil;capFinished=false}
+        if !keepCapabilities {mediaCaps=nil;capFinished=false;mediaChecked=false}
     }
 
     private func importChatPhotos(_ items:[PhotosPickerItem]) {
@@ -724,19 +834,69 @@ struct ContactChatPanel: View {
             try media.audience.prepare(data,type:type,durationMs:duration,limits:caps)
         }.value
         guard mediaAllowed(pin,run:run) else {return}
+        clearMediaDraft()
         mediaDraft=staged
     }
 
-    private func uploadMedia(_ staged:ChatMediaCodec.Draft) {
-        guard let pin=viewID,let media,!busy,pending==nil,mediaCaps != nil else {return}
-        beginMediaWork(pin:pin) { run in
-            for file in staged.objects {
-                guard mediaAllowed(pin,run:run) else {return}
-                try await media.upload(file)
-                guard mediaAllowed(pin,run:run) else {return}
+    private func uploadMedia(_ staged:ChatMediaCodec.Draft, automatic:Bool=false) {
+        guard let pin=viewID,let media,!busy,pending==nil,mediaCaps != nil,mediaWork==nil,
+              mediaAllowed(pin),mediaDraft?.manifest==staged.manifest,
+              let session=draftMemory.sessionHash(in:composerLease) else {return}
+        if automatic {
+            guard mediaSubmitted,mediaSession==session,mediaRetry.take() else {return}
+        } else {mediaRetry = .init()}
+        let reconcile=mediaSubmitted
+        let commit:Task<(ContactChat.Pending,ChatMediaCodec.UploadPermit),Error>?
+        if mediaWire==nil || mediaSession != session {
+            // Start the local commit with the explicit Send, independently of
+            // view lifetime. A detached view must never issue the network send.
+            let sender=client
+            commit=Task {
+                let wire=try sender.prepare(staged.manifest.text())
+                let permit=try await ContactChat.HistoryDisk.shared.storeMedia(staged,wire:wire,in:sender.scope,session:session)
+                return (wire,permit)
             }
-            let text=try staged.manifest.text()
-            if sendPayload(text,quoted:nil,clearsDraft:false) {mediaDraft=nil}
+        } else {commit=nil}
+        mediaSubmitted=true
+        uploading=true
+        mediaCommitting=commit != nil
+        beginMediaWork(pin:pin) { run in
+            guard mediaWork==run else {return}
+            defer {if mediaWork==run {uploading=false;mediaCommitting=false}}
+            do {
+                let text=try staged.manifest.text()
+                let wire:ContactChat.Pending
+                if let commit {
+                    let (saved,permit)=try await commit.value
+                    guard mediaWork==run,session==draftMemory.sessionHash(in:composerLease) else {return}
+                    wire=saved
+                    mediaWire=wire;mediaSession=session;mediaPermit=permit;mediaCommitting=false
+                } else if let saved=mediaWire,mediaSession==session {
+                    wire=saved
+                    try await ContactChat.HistoryDisk.shared.updateMedia(wire,in:client.scope,session:session,timing:nil)
+                } else {return}
+                for file in staged.objects {
+                    guard mediaAllowed(pin,run:run),mediaPermit?.active==true,authorized(),session==draftMemory.sessionHash(in:composerLease) else {throw URLError(.notConnectedToInternet)}
+                    if reconcile,try await media.alreadyUploaded(file) {continue}
+                    guard mediaAllowed(pin,run:run),mediaPermit?.active==true,authorized(),session==draftMemory.sessionHash(in:composerLease) else {throw URLError(.notConnectedToInternet)}
+                    try await media.upload(file)
+                }
+                guard mediaAllowed(pin,run:run),mediaPermit?.active==true,authorized(),session==draftMemory.sessionHash(in:composerLease) else {throw URLError(.notConnectedToInternet)}
+                if sendPayload(text,quoted:nil,clearsDraft:false,prepared:wire) {clearMediaDraft()}
+            } catch {
+                guard mediaWork==run else {return}
+                // A gateway may have lost the upload response. The next attempt
+                // must read back the exact sealed object before considering a write.
+                if (error as? ChatMediaTransport.Problem)?.gatewayLost == true {
+                    mediaRetry.failed(URLError(.networkConnectionLost))
+                    reconnect()
+                } else {
+                    mediaRetry.failed(error)
+                    if ContactChat.transient(error) {reconnect()}
+                }
+                saveMediaRetry()
+                throw error
+            }
         }
     }
 
@@ -979,11 +1139,12 @@ struct ContactChatPanel: View {
 
     private func send() { cancelLinkPreview();sendPayload(wireDraft,quoted:replyTo.map{displayText($0.text)},clearsDraft:true) }
 
-    @discardableResult private func sendPayload(_ payload:String,quoted:String?,clearsDraft:Bool) -> Bool {
+    @discardableResult private func sendPayload(_ payload:String,quoted:String?,clearsDraft:Bool,prepared:ContactChat.Pending?=nil) -> Bool {
         guard viewID != nil,phase == .active,hydrated,!busy,pending==nil else {return false}
+        guard !draftMemory.limited else {error="发送太快，请稍后再试。";return false}
         do {
             let outgoing=ContactChat.QuoteText.compose(payload,quoting:quoted)
-            let wire=try client.prepare(outgoing)
+            let wire=try prepared ?? client.prepare(outgoing)
             if let operation=draftMemory.enqueue(wire,text:outgoing,clearsDraft:clearsDraft,in:composerLease) {
                 transmit(operation)
                 return true
@@ -992,11 +1153,14 @@ struct ContactChatPanel: View {
         return false
     }
 
-    private func transmit(_ item:Sending) {
-        guard let id=viewID,phase == .active,draftMemory.begin(item,in:composerLease) else {return}
+    private func transmit(_ item:Sending,automatic:Bool=false) {
+        guard !draftMemory.limited else {error="发送太快，请稍后再试。";return}
+        guard let id=viewID,phase == .active,authorizeMedia(),
+              draftMemory.begin(item,in:composerLease,automatic:automatic) else {return}
         error=""
         Task {
             do {
+                guard mediaAllowed(id),authorized() else {throw URLError(.notConnectedToInternet)}
                 let ack=try await client.send(item.wire)
                 guard draftMemory.accepted(item,in:composerLease),id==viewID else {return}
                 if !messages.contains(where:{ContactChat.usesPendingID($0,item.wire)}) {
@@ -1005,9 +1169,10 @@ struct ContactChatPanel: View {
                 requestRefresh()
             } catch {
                 let failure=error as? ContactChat.Failure
-                guard draftMemory.failed(item,terminal:failure?.terminalSend==true,in:composerLease) else {return}
+                guard draftMemory.failed(item,terminal:failure?.terminalSend==true,in:composerLease,error:error) else {return}
                 if id==viewID {
                     handle(error,sending:true)
+                    if ContactChat.transient(error) {reconnect()}
                     requestRefresh()
                 } else if case let .rejected(status,code)?=failure,failure?.invalidatesScope==true {
                     invalidated(status,code)
@@ -1034,40 +1199,49 @@ struct ContactChatPanel: View {
         pendingSeen.formIntersection(retained)
         pendingSeen.subtract(recordedSeen)
         confirmed.removeAll { $0.seq <= saved.cursor }
-        if let pending,saved.messages.contains(where:{ContactChat.usesPendingID($0,pending.wire)}),
-           draftMemory.accepted(pending,in:composerLease) { error="" }
+        if draftMemory.reconcile(saved.messages,in:composerLease) {error=""}
+        reconcileMedia(saved.messages)
     }
 
     private func refresh(_ id: UUID) async -> Bool {
-        guard pollID==nil else {return false}
+        guard pollID==nil,mediaAllowed(id),authorized(),!draftMemory.limited else {return false}
         let run=UUID();pollID=run
         defer { if pollID==run { pollID=nil } }
         let from=cursor
         do{
             let page=try await client.poll(after:from)
-            guard !Task.isCancelled, phase == .active, viewID==id, cursor==from else {return false}
+            guard mediaAllowed(id),authorized(),cursor==from,pollID==run else {return false}
             if !page.messages.isEmpty {
                 let saved = try await ContactChat.HistoryDisk.shared.append(page, after: from, in: client.scope)
-                guard !Task.isCancelled, phase == .active, viewID == id, cursor == from else { return false }
+                guard mediaAllowed(id),authorized(),cursor==from,pollID==run else {return false}
                 acceptHistory(saved)
             }
+            if reconnecting,pending==nil,!mediaSubmitted {error=""}
             reconnecting=false
+            if !page.more,chattingUnobscured,!busy,mediaWork==nil {
+                if let pending {
+                    if !pending.manualOnly {transmit(pending,automatic:true)}
+                } else if mediaSubmitted,let mediaDraft {uploadMedia(mediaDraft,automatic:true)}
+            }
             return page.more
         } catch {
-            if !Task.isCancelled && viewID==id {handle(error)}
+            if mediaAllowed(id),authorized() {
+                handle(error)
+                if ContactChat.transient(error) {reconnect()}
+            }
             return false
         }
     }
 
     private func queueVisible(){
         guard chattingUnobscured else { return }
-        for item in messages where item.sender != selfID && visibleRows.contains(item.seq) && !recordedSeen.contains(item.seq) {
+        for item in ContactChat.visible(visibleRows, in:messages) where item.sender != selfID && !recordedSeen.contains(item.seq) {
             pendingSeen.insert(item.seq)
         }
     }
 
     private func receipts(_ id:UUID) async {
-        guard !Task.isCancelled,viewID==id,chattingUnobscured,readOperation==nil else {return}
+        guard mediaAllowed(id),authorized(),chattingUnobscured,readOperation==nil,!draftMemory.limited else {return}
         let run=UUID();readOperation=run
         defer {if readOperation==run {readOperation=nil}}
         repeat {
@@ -1078,22 +1252,23 @@ struct ContactChatPanel: View {
                     do {try await Task.sleep(for:delay)} catch {return}
                 }
             }
-            guard !Task.isCancelled,viewID==id,chattingUnobscured,readOperation==run else {return}
+            guard mediaAllowed(id),authorized(),chattingUnobscured,readOperation==run else {return}
             queueVisible()
             let seen=Array(pendingSeen.sorted().prefix(32))
-            let own=messages.reversed().filter {$0.sender==selfID && !readByPeer.contains($0.seq)}
-            let watch=Array((own.filter {visibleRows.contains($0.seq)}+own.filter {!visibleRows.contains($0.seq)}).prefix(32).map(\.seq))
+            let watch=ContactChat.receiptWatch(in:messages,actor:selfID,read:readByPeer,visible:visibleRows)
             guard !seen.isEmpty || !watch.isEmpty else {return}
             lastReadRequest=ContinuousClock().now
             do {
                 let result=try await client.readReceipts(seen:seen,watch:watch)
-                guard !Task.isCancelled,phase == .active,viewID==id else {return}
+                guard mediaAllowed(id),authorized(),readOperation==run else {return}
+                guard !seen.isEmpty || !result.isEmpty else {return}
                 let retained=Set(messages.map(\.seq))
                 pendingSeen.subtract(seen);recordedSeen.formUnion(seen.filter(retained.contains))
                 readByPeer.formUnion(result.intersection(retained))
                 try? await ContactChat.HistoryDisk.shared.saveReceipts(peerRead:result,localSeen:Set(seen),in:client.scope)
             } catch {
                 // A receipt failure must never block encrypted message delivery.
+                if case .rejected(429,_)? = error as? ContactChat.Failure { draftMemory.limited(in:composerLease) }
                 return
             }
         } while !pendingSeen.isEmpty
@@ -1102,9 +1277,14 @@ struct ContactChatPanel: View {
     private func handle(_ issue:Error,sending:Bool=false) {
         let contact=issue as? ContactChat.Failure
         if case let .rejected(status,code)?=contact,contact?.invalidatesScope==true {
+            if let viewID {draftMemory.closed(viewID)}
             viewID=nil
             clearPresentation()
             invalidated(status,code)
+        } else if case .rejected(429,_)?=contact {
+            draftMemory.limited(in:composerLease)
+            error="发送太快，请稍后再试。"
+            reconnecting=true
         } else if sending,contact?.terminalSend==true {
             error=issue.localizedDescription
         } else if sending {

@@ -1,6 +1,6 @@
 import Foundation
 @main struct SamplerCheck {
- static func main() {
+ static func main() throws {
     var draft=DateFootprintSampler()
     let date=UUID(), first=DateFootprintSampler.Point(lat:38,lon:120,accuracy:10,measured:2_000_000)
     precondition(!draft.offer(first,dateID:date,monotonicMs:0,wallMs:2_000_000))
@@ -28,5 +28,31 @@ import Foundation
     let edge=ContactLocationWire.Fix(lat:38,lon:120,accuracy:100_000,measured:2_600_000,approximate:true)
     precondition(!edge.valid)
     print("PASS: first and manual footprint samples, monotonic spacing, no backfill, stop and shared time/accuracy boundaries")
+    let fm=FileManager.default
+    let root=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer {try? fm.removeItem(at:root)}
+    let local=root.appendingPathComponent("local"),owner=root.appendingPathComponent("user")
+    let otherAccount=root.appendingPathComponent("other"),restored=root.appendingPathComponent("restored")
+    for folder in [local,owner,otherAccount,restored] {try fm.createDirectory(at:folder,withIntermediateDirectories:true)}
+    let name=date.uuidString.lowercased()+".json",orphan=UUID().uuidString.lowercased()+".json"
+    let fixture=try JSONEncoder().encode(draft.points)
+    try fixture.write(to:local.appendingPathComponent(name))
+    try fixture.write(to:local.appendingPathComponent(orphan))
+    try fixture.write(to:owner.appendingPathComponent(name))
+    try fixture.write(to:otherAccount.appendingPathComponent(orphan))
+    let payload=try PrivateTracks.capture(local:local,owner:owner,dates:[date])
+    precondition(!String(decoding:payload,as:UTF8.self).contains(orphan.dropLast(5)))
+    let archive=try PrivateTracks.decode(payload,dates:[date])
+    precondition(archive.count==2 && !draft.points.isEmpty)
+    precondition((try? PrivateTracks.decode(payload,dates:[]))==nil)
+    let installed=try archive.install(local:restored,owner:owner)
+    precondition(installed.count==1)
+    let localFile=restored.appendingPathComponent(name)
+    let revised=try JSONEncoder().encode([first])
+    try revised.write(to:localFile)
+    do {_=try archive.install(local:restored,owner:owner);preconditionFailure()} catch PrivateTracks.Failure.conflict {}
+    let preserved=try Data(contentsOf:localFile)
+    precondition(preserved==revised)
+    print("PASS: saved tracks exclude other users and orphaned private dates, restore without recording or replacing conflicts")
  }
 }

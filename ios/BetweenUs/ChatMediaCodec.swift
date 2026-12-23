@@ -80,6 +80,27 @@ enum ChatMediaCodec {
         let packet: Data
     }
 
+    /// A cancellation removes this one empty file synchronously. An old timing
+    /// write can never recreate it, even if cleanup of the large packets fails.
+    struct UploadPermit: Sendable {
+        private let url:URL
+        fileprivate init(_ queue:URL,wire:ContactChat.Pending) throws {
+            guard ChatMediaCodec.validID(wire.id) else {throw Failure.format}
+            url=queue.appendingPathComponent("active-"+wire.id)
+        }
+        fileprivate func create() throws {
+            try Data().write(to:url,options:[.atomic,.completeFileProtection])
+        }
+        var active:Bool {
+            // URL resource values may be cached even after an unlink.
+            guard let info=try? FileManager.default.attributesOfItem(atPath:url.path) else {return false}
+            return info[.type] as? FileAttributeType == .typeRegular && info[.size] as? Int == 0
+        }
+        func revoke() throws {
+            try FileManager.default.removeItem(at:url)
+        }
+    }
+
     struct Draft: Sendable {
         let manifest: Manifest
         let objects: [SealedObject]
@@ -164,5 +185,88 @@ enum ChatMediaCodec {
             }
         }
         func clear() {entries=[:];order=[]}
+    }
+}
+
+/// A single submitted batch per account and conversation. The metadata is sealed
+/// independently of the Keychain outbox. Each file is already an encrypted packet.
+/// Retrying touches only the small metadata file, never the attachment bytes.
+extension ContactChat.HistoryDisk {
+    private func mediaState(_ scope: ContactChat.Scope, _ session: String) throws -> ContactChat.DeliveryStore {
+        let url=try mediaQueue(scope).appendingPathComponent("state")
+        return .init(sessionHash:session,get:{ _ in
+            guard FileManager.default.fileExists(atPath:url.path) else {return nil}
+            let info=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard info.isRegularFile==true,info.isSymbolicLink != true,
+                  let size=info.fileSize,size<=16_384 else {throw ChatMediaCodec.Failure.format}
+            return try String(contentsOf:url,encoding:.utf8)
+        },put:{ _,raw in
+            guard let raw else {throw ChatMediaCodec.Failure.format}
+            try Data(raw.utf8).write(to:url,options:[.atomic,.completeFileProtection])
+        })
+    }
+
+    @discardableResult func storeMedia(_ draft:ChatMediaCodec.Draft, wire:ContactChat.Pending, in scope:ContactChat.Scope,
+                    session:String) throws -> ChatMediaCodec.UploadPermit {
+        try Task.checkCancellation()
+        guard let owner=scope.cacheOwner,!session.isEmpty,wire.space==scope.space,wire.sender==scope.actor,
+              try ContactChat.open(scope,sender:wire.sender,id:wire.id,cipher:wire.cipher)==draft.manifest.text(),
+              draft.manifest.items==draft.objects.map(\.pointer) else {throw ChatMediaCodec.Failure.format}
+        let queue=try mediaQueue(scope)
+        let state=try mediaState(scope,session)
+        if FileManager.default.fileExists(atPath:queue.path) {try FileManager.default.removeItem(at:queue)}
+        try prepareFolder(queue.appendingPathComponent("state"))
+        do {
+            for (i,file) in draft.objects.enumerated() {
+                try Task.checkCancellation()
+                guard file.pointer.bytes+28==file.packet.count,
+                      ChatMediaCodec.digest(file.packet)==file.pointer.sha256 else {throw ChatMediaCodec.Failure.format}
+                try file.packet.write(to:queue.appendingPathComponent(String(i)),options:[.atomic,.completeFileProtection])
+            }
+            try Task.checkCancellation()
+            let permit=try ChatMediaCodec.UploadPermit(queue,wire:wire)
+            try permit.create()
+            try state.write(wire,timing:nil,owner:"media-v1/"+owner,scope:scope)
+            return permit
+        } catch {
+            try? FileManager.default.removeItem(at:queue)
+            throw error
+        }
+    }
+
+    func restoreMedia(in scope:ContactChat.Scope, session:String) throws -> (ContactChat.DeliveryStore.Record,ChatMediaCodec.Draft,ChatMediaCodec.UploadPermit)? {
+        guard let owner=scope.cacheOwner,!session.isEmpty,
+              let (record,text)=try mediaState(scope,session).read(owner:"media-v1/"+owner,scope:scope),
+              record.sessionHash==session,let manifest=ChatMediaCodec.Manifest.parse(text) else {return nil}
+        let queue=try mediaQueue(scope)
+        let permit=try ChatMediaCodec.UploadPermit(queue,wire:record.pending)
+        guard permit.active else {return nil}
+        let objects=try manifest.items.enumerated().map { i,pointer -> ChatMediaCodec.SealedObject in
+            try Task.checkCancellation()
+            let url=queue.appendingPathComponent(String(i))
+            let info=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard info.isRegularFile==true,info.isSymbolicLink != true,
+                  info.fileSize==pointer.bytes+28 else {throw ChatMediaCodec.Failure.format}
+            let packet=try Data(contentsOf:url,options:.mappedIfSafe)
+            guard ChatMediaCodec.digest(packet)==pointer.sha256 else {throw ChatMediaCodec.Failure.format}
+            return .init(pointer:pointer,packet:packet)
+        }
+        guard permit.active else {return nil}
+        return (record,.init(manifest:manifest,objects:objects),permit)
+    }
+
+    func updateMedia(_ wire:ContactChat.Pending, in scope:ContactChat.Scope, session:String,
+                     timing:ContactChat.DeliveryRetry.Timing?, remove:Bool=false) throws {
+        let state=try mediaState(scope,session)
+        guard let owner=scope.cacheOwner,
+              let (record,_)=try state.read(owner:"media-v1/"+owner,scope:scope),
+              record.pending==wire,record.sessionHash==session else {throw ChatMediaCodec.Failure.unavailable}
+        if remove {try FileManager.default.removeItem(at:mediaQueue(scope))}
+        else {
+            guard try ChatMediaCodec.UploadPermit(mediaQueue(scope),wire:wire).active else {
+                throw ChatMediaCodec.Failure.unavailable
+            }
+            try state.write(wire,timing:timing,owner:"media-v1/"+owner,scope:scope)
+        }
     }
 }

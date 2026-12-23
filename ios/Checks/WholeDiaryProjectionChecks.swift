@@ -28,6 +28,35 @@ import Foundation
         let plain = encoded.packets.map { String(decoding: $0.plaintext, as: UTF8.self) }.joined()
         precondition(!plain.contains("theme") && !plain.contains("locked") && !plain.contains("不得进入同步"))
         precondition(!plain.contains("礼物备注") && plain.contains("约会餐饮"))
+        #if canImport(CryptoKit)
+        do {
+            let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer {try? FileManager.default.removeItem(at:root)}
+            let tracks=root.appendingPathComponent("local"),owner=root.appendingPathComponent("owner")
+            for folder in [tracks,owner] {try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)}
+            for (index,id) in [photo,capsulePhoto,giftPhoto].enumerated() {
+                let bytes=Data([255,216,UInt8(index),255,217])
+                try bytes.write(to:BackupTransfer.photoURL(in:root,id:id))
+            }
+            let record=DateFootprintSampler.Point(lat:35.123456,lon:121.654321,accuracy:12,measured:1_700_000_000_000)
+            let data=try JSONEncoder().encode([record])
+            try data.write(to:tracks.appendingPathComponent(local.dates[0].id.uuidString.lowercased()+".json"))
+            // An observation associated with a shared date exists only in the owner's private folder.
+            let sharedDate=UUID()
+            try data.write(to:owner.appendingPathComponent(sharedDate.uuidString.lowercased()+".json"))
+            let privateData=try PrivateTracks.capture(local:tracks,owner:owner,dates:[local.dates[0].id])
+            let credential=try PrivateArchive.Credential(number:"123456",secret:PrivateArchive.Credential.generate())
+            let jpeg:(Data)->Bool = { $0.count == 5 && $0.first == 255 && $0.last == 217 }
+            let packet=try PrivateArchive.pack(local,media:root,tracks:privateData,credential:credential,previous:nil,checkImage:jpeg)!
+            let restored=try PrivateArchive.unpack(packet.bytes,credential:credential,checkImage:jpeg)
+            let decoded=try PrivateTracks.decode(restored.tracks,dates:Set(restored.diary.snapshot.dates.map(\.id)))
+            precondition(decoded.count==2 && restored.diary.photoCount==3 && restored.diary.snapshot.photoIDs==local.photoIDs)
+            precondition(restored.diary.snapshot.journals==local.journals && restored.diary.snapshot.expenses==local.expenses)
+            let projected=try WholeDiaryProjection.records(restored.diary.snapshot)
+            precondition(projected.photoIDs==[photo] && !plain.contains("35.123456") && !plain.contains(sharedDate.uuidString.lowercased()))
+            print("PASS: private capsule, gift-only photos and both local and shared-date personal tracks round-trip outside the shared projection")
+        }
+        #endif
         let legacyGift = try WholeDiaryProjection.packet("expensesV2", stableID: gift.id.uuidString.lowercased(), value: [
             "id": gift.id.uuidString.lowercased(), "kind": "送礼", "photos": [giftPhoto.uuidString]
         ])

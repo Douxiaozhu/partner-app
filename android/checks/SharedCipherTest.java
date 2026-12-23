@@ -14,6 +14,13 @@ public final class SharedCipherTest {
         String invite=SharedCipher.newKey(),b=SharedCipher.bundle(space,invite,k);
         String[] parts=SharedCipher.invite(b);
         if(!space.equals(parts[0])||!invite.equals(parts[1])||!k.equals(parts[2]))throw new AssertionError("bundle");
+        for(String shared:new String[]{"在伴侣内粘贴绑定码。\r\n  "+b+"  ","\u3000"+b+"\u3000\n30 minutes"})
+            if(!java.util.Arrays.equals(parts,SharedCipher.invite(shared)))throw new AssertionError("shared message");
+        for(String invalid:new String[]{b+"\n"+b,b+"\npartner3.",b+".",b.substring(0,b.length()-1),
+                "inline "+b,k,b.replace("."+invite,". "+invite),"测".repeat(1400)+"\n"+b}){
+            try{SharedCipher.invite(invalid);throw new AssertionError("ambiguous or malformed invite");}
+            catch(IllegalArgumentException expected){}
+        }
         if(!"some_name".equals(SharedCipher.username(" Some_Name ")))throw new AssertionError("normalization");
         // Deterministic node:crypto AES-256-GCM interoperability vector.
         String vector="QUJDREVGR0hJSktMP8OXJ83UUdGQdN_BxuKOCavGaZm7KwjzSxo1-A";

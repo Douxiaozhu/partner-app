@@ -294,26 +294,32 @@ public final class ReminderReceiver extends BroadcastReceiver {
     static String channelID(int kind) { return CHANNEL[kind]; }
     static String channelLabel(int kind) { return CHANNEL_LABEL[kind]; }
 
-    private static volatile boolean reminderCopyLoaded;
     private static String language(Context c){
         return c.getSharedPreferences("appearance",Context.MODE_PRIVATE).getString("language","zh-Hans");
     }
+    static void loadCopy(Context c){
+        try{
+            LocalCopy.loadIfNeeded(()->{
+                try(InputStream in=c.getResources().openRawResource(R.raw.partner_copy)){
+                    return DiaryStore.readBounded(in,2*1024*1024);
+                }
+            });
+        }catch(Exception ignored){} // Keep the fallback text and allow a later retry.
+    }
     private static String tr(Context c,String key){
-        if(!reminderCopyLoaded){
-            try(InputStream in=c.getResources().openRawResource(R.raw.partner_copy)){
-                LocalCopy.install(DiaryStore.readBounded(in,2*1024*1024));reminderCopyLoaded=true;
-            }catch(Exception ignored){}
-        }
+        loadCopy(c);
         return LocalCopy.text(language(c),key);
     }
     static void ensureChannels(Context context) {
         NotificationManager nm=context.getSystemService(NotificationManager.class);
         if(nm==null)return;
-        for(int kind=TODO;kind<=ANNIVERSARY;kind++)
-            if(nm.getNotificationChannel(CHANNEL[kind])==null ||
-                    !tr(context,CHANNEL_LABEL[kind]).contentEquals(nm.getNotificationChannel(CHANNEL[kind]).getName()))
-                nm.createNotificationChannel(new NotificationChannel(CHANNEL[kind],tr(context,CHANNEL_LABEL[kind]),
+        for(int kind=TODO;kind<=ANNIVERSARY;kind++){
+            NotificationChannel existing=nm.getNotificationChannel(CHANNEL[kind]);
+            String label=tr(context,CHANNEL_LABEL[kind]);
+            if(existing==null || existing.getName()==null || !label.contentEquals(existing.getName()))
+                nm.createNotificationChannel(new NotificationChannel(CHANNEL[kind],label,
                     kind==TODO?NotificationManager.IMPORTANCE_HIGH:NotificationManager.IMPORTANCE_DEFAULT));
+        }
         if(nm.getNotificationChannel(OLD_TODO_CHANNEL)!=null)
             nm.deleteNotificationChannel(OLD_TODO_CHANNEL);
     }

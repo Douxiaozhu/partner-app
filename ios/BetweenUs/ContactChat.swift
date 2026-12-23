@@ -40,7 +40,7 @@ enum ContactChat {
             switch self {
             case .empty, .tooLong, .badScope: return true
             case .rejected(_, let code):
-                return ["chat_full", "bad_message", "bad_request", "invalid_cipher", "id_conflict"].contains(code)
+                return ["chat_full", "bad_message", "bad_request", "invalid_cipher", "id_conflict", "message_id_conflict"].contains(code)
             default: return false
             }
         }
@@ -94,14 +94,116 @@ enum ContactChat {
         var viewport: ConversationViewport?
     }
 
-    /// One process-local composer, outside view/UI restoration and encrypted history. A revoked
-    /// lease cannot mutate a newer conversation even if the same tuple is later authorized again.
+    /// Only network errors can schedule automatic delivery. A server rejection or a
+    /// certificate failure leaves the pending message under the sender's control.
+    static func transient(_ error:Error) -> Bool {
+        // A relay can lose its upstream response after the Worker has committed.
+        // Only authenticated catch-up and reuse of the identical wire ID permit retry.
+        if case let .rejected(status,code)? = error as? Failure {
+            return [502,503,504].contains(status) && ["contact_unavailable","upstream_unavailable"].contains(code)
+        }
+        guard let code=(error as? URLError)?.code else {return false}
+        switch code {
+        case .cannotFindHost,.dnsLookupFailed,.notConnectedToInternet,.networkConnectionLost,.timedOut,.cannotConnectToHost: return true
+        default: return false
+        }
+    }
+
+    /// The first retry requires a completed, authenticated catch-up. Later attempts back off.
+    /// Only an explicit Send can create a plan. Never retry a policy rejection or TLS failure.
+    struct DeliveryRetry {
+        private var attempts=0
+        private var deadline:ContinuousClock.Instant?
+        private var expires:ContinuousClock.Instant?
+        mutating func failed(_ error:Error, now:ContinuousClock.Instant = .now) {
+            guard transient(error),attempts<3 else {deadline=nil;return}
+            if expires==nil {expires=now.advanced(by:.seconds(900))}
+            deadline=now.advanced(by:.seconds([2,10,30][attempts]))
+        }
+        func due(now:ContinuousClock.Instant = .now) -> Bool {
+            guard let deadline,let expires else {return false}
+            return now>=deadline && now<expires
+        }
+        mutating func take(now:ContinuousClock.Instant = .now) -> Bool {
+            guard due(now:now) else {return false}
+            self.deadline=nil
+            attempts+=1
+            return true
+        }
+        struct Timing: Codable {
+            let attempts: Int
+            let due: Date
+            let expires: Date
+        }
+        func timing(now: ContinuousClock.Instant = .now, wall: Date = Date()) -> Timing? {
+            guard let deadline, let expires, now < expires else { return nil }
+            func date(_ instant: ContinuousClock.Instant) -> Date {
+                let t = now.duration(to: instant).components
+                return wall.addingTimeInterval(Double(t.seconds) + Double(t.attoseconds) / 1e18)
+            }
+            return Timing(attempts: attempts, due: date(deadline), expires: date(expires))
+        }
+        mutating func restore(_ timing: Timing, now: ContinuousClock.Instant = .now, wall: Date = Date()) {
+            let remaining = timing.expires.timeIntervalSince(wall)
+            guard (0..<3).contains(timing.attempts), remaining > 0, remaining <= 900,
+                  timing.due <= timing.expires else { return }
+            attempts = timing.attempts
+            deadline = now.advanced(by:.seconds(max(0, timing.due.timeIntervalSince(wall))))
+            expires = now.advanced(by:.seconds(remaining))
+        }
+    }
+
+    /// One small, device-only Keychain item per account. The double envelope binds the
+    /// ciphertext and retry permission to the exact owner, pair, sender, peer and circle.
+    /// Unsent drafts, location messages, tokens and attachment bytes are never stored here.
+    struct DeliveryStore {
+        let sessionHash: String
+        let get: (String) throws -> String?
+        let put: (String, String?) throws -> Void
+        static func slot(_ owner: String) -> String { "chat-pending-v1:" + owner }
+        struct Record: Codable {
+            let pending: Pending
+            let sessionHash: String
+            let timing: DeliveryRetry.Timing?
+        }
+        private func context(_ owner: String, _ scope: Scope) -> Data {
+            Data(["partner-chat-pending-v1",owner,scope.space,scope.actor,scope.peer].joined(separator:"\n").utf8)
+        }
+        private func key(_ scope: Scope, _ aad: Data) -> SymmetricKey {
+            HKDF<SHA256>.deriveKey(inputKeyMaterial:scope.key,salt:aad,info:Data("pending-at-rest".utf8),outputByteCount:32)
+        }
+        func read(owner: String, scope: Scope) throws -> (Record, String)? {
+            guard let raw = try get(Self.slot(owner)) else { return nil }
+            let aad = context(owner, scope)
+            guard raw.utf8.count <= 16_384, let bytes = Data(base64Encoded: raw) else { throw Failure.invalidCipher }
+            let clear = try AES.GCM.open(AES.GCM.SealedBox(combined:bytes),using:key(scope,aad),authenticating:aad)
+            let saved = try JSONDecoder().decode(Record.self,from:clear)
+            let wire = saved.pending
+            guard wire.space == scope.space, wire.sender == scope.actor else { throw Failure.badScope }
+            return try (saved, ContactChat.open(scope,sender:wire.sender,id:wire.id,cipher:wire.cipher))
+        }
+        func write(_ pending: Pending?, timing: DeliveryRetry.Timing?, owner: String, scope: Scope) throws {
+            let slot = Self.slot(owner)
+            guard let pending else { try put(slot,nil); return }
+            let aad = context(owner, scope)
+            let record = Record(pending:pending,sessionHash:sessionHash,timing:timing)
+            let payload = try JSONEncoder().encode(record)
+            guard let bytes = try AES.GCM.seal(payload,using:key(scope,aad),authenticating:aad).combined else {
+                throw Failure.invalidCipher
+            }
+            try put(slot,bytes.base64EncodedString())
+        }
+    }
+
+    /// Drafts and search stay in memory. Only explicit Send actions can persist a sealed item.
+    /// A revoked lease cannot mutate a newer conversation with the same participants.
     @MainActor @Observable final class ComposerMemory {
         struct Lease: Equatable {
             fileprivate let owner: String
             fileprivate let space: String
             fileprivate let actor: String
             fileprivate let peer: String
+            fileprivate let key: SymmetricKey
             let identity = UUID()
         }
         struct Sending {
@@ -110,12 +212,19 @@ enum ContactChat {
             fileprivate let clearsDraft: Bool
             fileprivate let draft: String
             fileprivate let quoteID: String?
+
+            // A fixed location always requires an explicit tap, even when
+            // carried in a quoted reply or restored from an older outbox.
+            var manualOnly: Bool {
+                QuoteText.split(text).body.hasPrefix(LocationText.prefix)
+            }
         }
         struct Snapshot {
             fileprivate(set) var draft = ""
             fileprivate(set) var quote: Message?
             fileprivate(set) var pending: Sending?
             fileprivate(set) var busy = false
+            fileprivate(set) var storageFailed = false
         }
 
         private var owner: String?
@@ -124,7 +233,88 @@ enum ContactChat {
         private var knownSpace: String?
         private var lease: Lease?
         private var snapshot = Snapshot()
+        @ObservationIgnored private var retry = DeliveryRetry()
+        @ObservationIgnored private var currentAuthorization=UUID()
+        @ObservationIgnored private var sendAuthorization:UUID?
         @ObservationIgnored private var presentation = ConversationPresentation()
+        @ObservationIgnored private var delivery: (store: DeliveryStore, scope: Scope)?
+        @ObservationIgnored private var visibleView: UUID?
+        @ObservationIgnored private var limitedUntil: ContinuousClock.Instant?
+        @ObservationIgnored private var checkedUnopened = false
+
+        func opened(_ view: UUID, in access: Lease) {
+            if isCurrent(access) { visibleView = view }
+        }
+        func closed(_ view: UUID) {
+            if visibleView == view { visibleView = nil }
+        }
+        func limited(in access: Lease) {
+            if isCurrent(access) { limitedUntil = .now.advanced(by:.seconds(70)) }
+        }
+        var limited: Bool { limitedUntil.map { $0 > .now } ?? false }
+
+        /// At most one Keychain lookup per unopened account/space. Once chat has
+        /// opened, the live composer itself is authoritative until it is revoked.
+        func needsForegroundCheck(owner username:String, space:String) -> Bool {
+            guard signedIn, owner == username, bindingKnown, knownSpace == space,
+                  visibleView == nil, !limited else {return false}
+            if let lease { return lease.space == space && pendingForForeground(in:lease) != nil }
+            guard !checkedUnopened else {return false}
+            checkedUnopened=true
+            return true
+        }
+        func pendingForForeground(in access: Lease, now:ContinuousClock.Instant = .now) -> Sending? {
+            guard isCurrent(access), visibleView == nil, !limited, !snapshot.busy, retry.due(now:now),
+                  let item=snapshot.pending, !item.manualOnly else { return nil }
+            return item
+        }
+
+        /// Called only after the foreground coordinator revalidates membership and
+        /// contact scope. Never mark messages read while the chat screen is closed.
+        func catchUpAndDeliver(_ item:Sending, in access:Lease, client:Client, disk:HistoryDisk,
+                               now:() -> ContinuousClock.Instant = { .now },
+                               authorized:() -> Bool) async throws {
+            func current() -> Bool {
+                !Task.isCancelled && pendingForForeground(in:access,now:now())?.wire == item.wire &&
+                client.scope.actor == access.actor && client.scope.peer == access.peer &&
+                client.scope.space == access.space && client.scope.key == access.key &&
+                client.scope.cacheOwner == access.owner && authorized()
+            }
+            guard current() else {return}
+            var history=await disk.read(client.scope)
+            guard current(), !reconcile(history.messages,in:access) else {return}
+            // Continue a long backlog at the next diary tick rather than starving sync.
+            for _ in 0..<4 {
+                guard current() else {return}
+                let page=try await client.poll(after:history.cursor)
+                guard current() else {return}
+                if !page.messages.isEmpty {
+                    history=try await disk.append(page,after:history.cursor,in:client.scope)
+                    guard current(), !reconcile(history.messages,in:access) else {return}
+                }
+                if page.more {continue}
+                guard current(), begin(item,in:access,automatic:true,now:now()) else {return}
+                do {
+                    _ = try await client.send(item.wire)
+                    _ = accepted(item,in:access)
+                } catch {
+                    let terminal=(error as? Failure)?.terminalSend == true
+                    _ = failed(item,terminal:terminal,in:access,error:error,now:now())
+                    throw error
+                }
+                return
+            }
+        }
+
+        private func persist(in access: Lease, now: ContinuousClock.Instant = .now) {
+            guard let delivery, access == lease else { return }
+            let current = snapshot.pending
+            if current?.manualOnly == true { return }
+            do {
+                try delivery.store.write(current?.wire, timing:retry.timing(now:now),owner:access.owner,scope:delivery.scope)
+                snapshot.storageFailed = false
+            } catch { snapshot.storageFailed = true }
+        }
 
         func updateAccount(_ username: String?) {
             if let username, username != owner {
@@ -134,7 +324,14 @@ enum ContactChat {
                 owner = username
             }
             // A transient authentication expiry hides the composer without giving it to any other account.
+            if username==nil {stopAutomaticDelivery()}
             signedIn = username != nil
+        }
+
+        func stopAutomaticDelivery() {
+            retry=DeliveryRetry()
+            currentAuthorization=UUID()
+            if let lease, snapshot.pending != nil { persist(in:lease) }
         }
 
         func discardAccount(_ username: String) {
@@ -149,20 +346,42 @@ enum ContactChat {
         func observeBinding(owner username: String, space: String?, onlyIfSpace former: String? = nil) {
             guard signedIn, owner == username else { return }
             if let former, (knownSpace ?? lease?.space) != former { return }
+            let formerSpace = lease?.space ?? knownSpace
             bindingKnown = true
             knownSpace = space
-            if lease?.space != space { discardCurrent() }
+            if formerSpace != space { discardCurrent() }
         }
 
-        func resume(owner username: String, scope: Scope) -> Lease? {
+        func resume(owner username: String, scope: Scope, store: DeliveryStore? = nil) -> Lease? {
             guard signedIn, owner == username, !bindingKnown || knownSpace == scope.space else { return nil }
-            if let lease, lease.space == scope.space, lease.actor == scope.actor, lease.peer == scope.peer { return lease }
+            if let lease, lease.space == scope.space, lease.actor == scope.actor, lease.peer == scope.peer,
+               lease.key == scope.key {
+                if let store, delivery?.store.sessionHash != store.sessionHash {
+                    stopAutomaticDelivery()
+                    delivery = (store,scope)
+                }
+                return lease
+            }
             discardCurrent()
-            let new = Lease(owner: username, space: scope.space, actor: scope.actor, peer: scope.peer)
+            let new = Lease(owner: username, space: scope.space, actor: scope.actor, peer: scope.peer, key:scope.key)
             lease = new
+            if let store, AccountLocalFiles.isAccount(username) {
+                delivery = (store,scope)
+                if let (saved,text) = try? store.read(owner:username, scope:scope) {
+                    let restored = Sending(wire:saved.pending,text:text,clearsDraft:false,draft:"",quoteID:nil)
+                    guard !restored.manualOnly else { return new }
+                    snapshot.pending = restored
+                    if saved.sessionHash == store.sessionHash, let timing = saved.timing {
+                        retry.restore(timing)
+                    }
+                }
+            }
             return new
         }
 
+        func sessionHash(in access: Lease) -> String? {
+            isCurrent(access) ? delivery?.store.sessionHash : nil
+        }
         func isCurrent(_ access: Lease) -> Bool { signedIn && lease == access }
 
         func read(_ access: Lease) -> Snapshot { isCurrent(access) ? snapshot : Snapshot() }
@@ -198,13 +417,30 @@ enum ContactChat {
             let item = Sending(wire: wire, text: text, clearsDraft: clearsDraft,
                                draft: snapshot.draft, quoteID: snapshot.quote?.id)
             snapshot.pending = item
+            retry = DeliveryRetry()
             return item
         }
 
-        func begin(_ item: Sending, in access: Lease) -> Bool {
+        func begin(_ item: Sending, in access: Lease, automatic: Bool = false, now:ContinuousClock.Instant = .now) -> Bool {
             guard isCurrent(access), snapshot.pending?.wire == item.wire, !snapshot.busy else { return false }
+            if automatic {
+                guard snapshot.pending?.manualOnly == false, retry.take(now:now) else {return false}
+            } else { retry=DeliveryRetry() }
+            sendAuthorization=currentAuthorization
             snapshot.busy = true
+            // Save the original wire ID before sending. A crash during an ambiguous send
+            // restores a manual retry only. A later transient error can authorize catch-up.
+            persist(in:access,now:now)
             return true
+        }
+
+        /// A peer may choose the same public message id. A conflict for our sender id
+        /// must not acknowledge a different plaintext or trigger an automatic resend.
+        func reconcile(_ messages:[Message], in access:Lease) -> Bool {
+            guard isCurrent(access),let item=snapshot.pending,
+                  let row=messages.first(where:{usesPendingID($0,item.wire)}) else {return false}
+            guard row.text.utf8.elementsEqual(item.text.utf8) else {stopAutomaticDelivery();return false}
+            return accepted(item,in:access)
         }
 
         /// A verified acknowledgment can arrive after navigation or system auth expiry. It must
@@ -217,22 +453,43 @@ enum ContactChat {
             }
             snapshot.pending = nil
             snapshot.busy = false
+            retry=DeliveryRetry()
+            persist(in:access)
             return true
         }
 
-        func failed(_ item: Sending, terminal: Bool, in access: Lease) -> Bool {
+        func failed(_ item: Sending, terminal: Bool, in access: Lease, error:Error?=nil,
+                    now:ContinuousClock.Instant = .now) -> Bool {
             guard lease == access, snapshot.pending?.wire == item.wire else { return false }
             snapshot.busy = false
+            if let error,!terminal,signedIn,sendAuthorization==currentAuthorization,snapshot.pending?.manualOnly==false {
+                retry.failed(error,now:now)
+            } else {retry=DeliveryRetry()}
             if terminal { snapshot.pending = nil }
+            persist(in:access,now:now)
             return true
         }
 
         func abandonPending(in access: Lease) {
             guard isCurrent(access), !snapshot.busy else { return }
+            if let delivery {
+                do { try delivery.store.write(nil,timing:nil,owner:access.owner,scope:delivery.scope) }
+                catch { snapshot.storageFailed=true; return }
+            }
             snapshot.pending = nil
+            snapshot.storageFailed=false
+            retry=DeliveryRetry()
         }
 
         private func discardCurrent() {
+            if let delivery, let lease, snapshot.pending != nil {
+                try? delivery.store.write(nil,timing:nil,owner:lease.owner,scope:delivery.scope)
+            }
+            delivery=nil
+            checkedUnopened=false
+            visibleView=nil
+            limitedUntil=nil
+            retry=DeliveryRetry()
             lease = nil
             snapshot = Snapshot()
             presentation = ConversationPresentation()
@@ -246,7 +503,10 @@ enum ContactChat {
         // Optional fields keep existing encrypted v1 cache files readable.
         var peerRead: Set<Int64>?
         var localSeen: Set<Int64>?
-        var cursor: Int64 { messages.last?.seq ?? 0 }
+        // A repeated wire ID may occupy a later sequence. Remember that we consumed
+        // it without showing another bubble or asking for that sequence indefinitely.
+        var consumedThrough: Int64?
+        var cursor: Int64 { consumedThrough ?? messages.last?.seq ?? 0 }
     }
 
     struct LegacyAudience: Hashable, Sendable {
@@ -323,6 +583,7 @@ enum ContactChat {
                       ContactChat.validID(row.id), row.sender == scope.actor || row.sender == scope.peer else { return nil }
                 last = row.seq
             }
+            guard saved.cursor >= last, saved.cursor <= maximumCursor else { return nil }
             return saved
         }
 
@@ -332,15 +593,31 @@ enum ContactChat {
             var saved = read(scope)
             if saved.cursor >= page.cursor { return saved }
             guard saved.cursor >= cursor, page.messages.last?.seq == page.cursor else { throw Failure.badResponse }
+            let oldCursor = saved.cursor
             var previous=cursor
+            struct Identity: Hashable {
+                let sender: String
+                let id: String
+                init(_ message: Message) { sender=message.sender; id=message.id }
+            }
+            var known: [Identity:String] = [:]
+            for row in saved.messages { known[Identity(row)] = row.text }
             for message in page.messages {
                 guard message.seq > previous, ContactChat.positive(message.seq), ContactChat.positive(message.sent),
                       ContactChat.validID(message.id), message.sender==scope.actor || message.sender==scope.peer else {
                     throw Failure.badResponse
                 }
                 previous=message.seq
+                guard message.seq > oldCursor else { continue }
+                let identity = Identity(message)
+                if let existing = known[identity] {
+                    guard existing.utf8.elementsEqual(message.text.utf8) else { throw Failure.badResponse }
+                    continue
+                }
+                known[identity] = message.text
+                saved.messages.append(message)
             }
-            saved.messages.append(contentsOf: page.messages.filter { $0.seq > saved.cursor })
+            saved.consumedThrough = page.cursor == saved.messages.last?.seq ? nil : page.cursor
             if saved.messages.count > 10_000 { saved.messages.removeFirst(saved.messages.count - 10_000) }
             filterReceipts(&saved,in:scope)
             try write(saved,in:scope)
@@ -356,6 +633,7 @@ enum ContactChat {
 
         func saveReceipts(peerRead: Set<Int64>, localSeen: Set<Int64>, in scope: Scope) throws {
             guard usable(scope) else { throw Failure.badScope }
+            guard !peerRead.isEmpty || !localSeen.isEmpty else { return }
             var saved=read(scope)
             let updatedRead=(saved.peerRead ?? []).union(peerRead)
             let updatedSeen=(saved.localSeen ?? []).union(localSeen)
@@ -365,13 +643,22 @@ enum ContactChat {
             if saved.cursor>0 {try write(saved,in:scope)}
         }
 
-        private func write(_ saved: History, in scope: Scope) throws {
-            let url = try file(scope)
+        func mediaQueue(_ scope:Scope) throws -> URL {
+            guard usable(scope), scope.cacheOwner != nil else { throw Failure.badScope }
+            return try file(scope).appendingPathExtension("media")
+        }
+
+        func prepareFolder(_ url: URL) throws {
             var folder = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var excluded = URLResourceValues()
             excluded.isExcludedFromBackup = true
             try folder.setResourceValues(excluded)
+        }
+
+        private func write(_ saved: History, in scope: Scope) throws {
+            let url = try file(scope)
+            try prepareFolder(url)
             let payload = try JSONEncoder().encode(saved)
             guard let bytes = try AES.GCM.seal(payload, using: key(scope), authenticating: context(scope)).combined else {
                 throw Failure.invalidCipher
@@ -380,6 +667,9 @@ enum ContactChat {
         }
 
         func remove(_ scope: Scope) {
+            if let queue=try? mediaQueue(scope) {
+                try? FileManager.default.removeItem(at:queue)
+            }
             if let url=try? file(scope) { try? FileManager.default.removeItem(at:url) }
             if scope.cacheOwner != nil, let legacy=try? file(scope,legacy:true) { try? FileManager.default.removeItem(at:legacy) }
         }
@@ -668,6 +958,31 @@ enum ContactChat {
         let text: String
         let sent: Int64
     }
+
+    /// Look up the handful of visible rows by ordered sequence instead of walking
+    /// the entire history each time a bubble enters or leaves the viewport.
+    static func visible(_ sequences: Set<Int64>, in messages: [Message]) -> [Message] {
+        sequences.sorted(by: >).compactMap { target in
+            var lo = 0, hi = messages.count
+            while lo < hi {
+                let mid = lo + (hi-lo)/2
+                if messages[mid].seq < target { lo = mid + 1 } else { hi = mid }
+            }
+            guard lo < messages.count, messages[lo].seq == target else { return nil }
+            return messages[lo]
+        }
+    }
+    static func receiptWatch(in messages: [Message], actor: String, read: Set<Int64>,
+                             visible sequences: Set<Int64>) -> [Int64] {
+        var watch = visible(sequences, in:messages).filter { $0.sender == actor && !read.contains($0.seq) }
+            .prefix(32).map(\.seq)
+        guard watch.count < 32 else { return watch }
+        for item in messages.reversed() where item.sender == actor && !read.contains(item.seq) && !sequences.contains(item.seq) {
+            watch.append(item.seq)
+            if watch.count == 32 { break }
+        }
+        return watch
+    }
     struct Page: Sendable { let messages: [Message]; let cursor: Int64; let more: Bool }
     private struct Envelope: Decodable { let seq: Int64; let sender: String; let id: String; let cipher: String; let sent: Int64 }
     private struct WirePage: Decodable { let space: String; let rows: [Envelope]; let cursor: Int64; let more: Bool }
@@ -792,7 +1107,7 @@ enum ContactChat {
         else { throw Failure.invalidCipher }
         return opened
     }
-    private static func open(_ scope: Scope, sender: String, id: String, cipher: String) throws -> String {
+    static func open(_ scope: Scope, sender: String, id: String, cipher: String) throws -> String {
         let opened = try open(.chat, key: scope.key, aad: scope.aad(sender, id), cipher: cipher)
         guard let value = try? JSONSerialization.jsonObject(with: opened) as? [String: Any],
               value.count == 1, let text = value["text"] as? String,

@@ -15,9 +15,9 @@ final class AccountLocalCleanup {
     private AccountLocalCleanup(){}
     static boolean knownHash(String value){return value!=null&&value.matches("[A-Za-z0-9_-]{43}");}
     static boolean key(String key,String user){
-        for(String name:Arrays.asList("account","profile","chat-scope","journal-enabled"))
+        for(String name:Arrays.asList("account","profile","private-backup","chat-scope","journal-enabled"))
             if((name+":"+user).equals(key))return true;
-        for(String name:Arrays.asList("chat-cache","circle","edit","journal-agree","journal-seed"))
+        for(String name:Arrays.asList("chat-cache","chat-pending","circle","edit","journal-agree","journal-seed"))
             if(key.startsWith(name+":"+user+":"))return true;
         return false;
     }
@@ -42,7 +42,7 @@ final class AccountLocalCleanup {
         Path folder=safeDirectory(root.resolve("encrypted-chat-v1"));
         IOException first=null;
         for(String scope:scopes)if(knownHash(scope))
-            for(String suffix:Arrays.asList(".sealed",".appended"))try{Files.deleteIfExists(folder.resolve(scope+suffix));}
+            for(String suffix:Arrays.asList(".sealed",".appended",".upload",".upload.tmp"))try{Files.deleteIfExists(folder.resolve(scope+suffix));}
             catch(IOException failure){if(first==null)first=failure;}
         if(first!=null)throw first;
     }

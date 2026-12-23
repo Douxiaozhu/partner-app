@@ -1,6 +1,6 @@
 import Foundation
 
-/// Same pinned Partner HTTPS origin/bearer credentials as chat; no alternate hosting or fallback.
+/// Same fixed Partner service origins and bearer credentials as chat. Never use a media-supplied URL.
 struct ChatMediaTransport: Sendable {
     enum Route: Sendable {
         case capabilities
@@ -19,6 +19,9 @@ struct ChatMediaTransport: Sendable {
         let status: Int
         let code: String
         var invalidatesScope: Bool { code=="login_required" || code=="pair_required" || code=="space_changed" }
+        var gatewayLost: Bool {
+            [502,503,504].contains(status) && ["media_unavailable","upstream_unavailable"].contains(code)
+        }
     }
 
     let audience:ChatMediaCodec.Audience
@@ -50,8 +53,7 @@ struct ChatMediaTransport: Sendable {
                 request.setValue("application/octet-stream",forHTTPHeaderField:"Content-Type")
                 request.httpBody=body
             }
-            let (bytes,response)=try await SyncPilotWire.boundedData(for:request,limit:cap)
-            guard let http=response as? HTTPURLResponse,http.url==url else {throw ChatMediaCodec.Failure.unavailable}
+            let (bytes,http)=try await SyncPilotWire.serviceData(for:request,limit:cap)
             return Reply(status:http.statusCode,contentType:http.mimeType?.lowercased(),
                          digest:http.value(forHTTPHeaderField:"X-Partner-Cipher-SHA256"),body:bytes)
         })
@@ -82,6 +84,21 @@ struct ChatMediaTransport: Sendable {
         return answer.body
     }
 
+    /// An upload acknowledgment may have been lost. Only the exact original
+    /// packet confirms delivery, and only a structured "not_found" permits writing.
+    func alreadyUploaded(_ object:ChatMediaCodec.SealedObject) async throws -> Bool {
+        try Task.checkCancellation()
+        do {
+            let packet=try await ciphertext(object.pointer)
+            try Task.checkCancellation()
+            guard packet==object.packet else {throw ChatMediaCodec.Failure.format}
+            return true
+        } catch let problem as Problem where problem.status==404 && problem.code=="not_found" {
+            try Task.checkCancellation()
+            return false
+        }
+    }
+
     func read(_ pointer:ChatMediaCodec.Pointer,sender:String,cache:ChatMediaCodec.Cache) async throws -> Data {
         guard pointer.valid else {throw ChatMediaCodec.Failure.format}
         let cacheKey=[audience.pair,audience.actor,sender,pointer.id,pointer.sha256].joined(separator:":")
@@ -98,6 +115,7 @@ struct ChatMediaTransport: Sendable {
         guard (200..<300).contains(response.status) else {
             struct Body:Decodable {let error:String}
             let permitted:Set<String>=["login_required","pair_required","space_changed","not_found","slow_down",
+                "media_unavailable","upstream_unavailable",
                 "media_quota","media_expired","media_conflict","upload_pending","too_large","upload_expired"]
             let reason=(response.contentType=="application/json" && response.body.count<=16_384)
                 ? (try? JSONDecoder().decode(Body.self,from:response.body).error) : nil

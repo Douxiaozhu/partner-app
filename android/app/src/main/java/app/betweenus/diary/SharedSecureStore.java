@@ -46,9 +46,50 @@ final class SharedSecureStore {
             synchronized(VAULT_WRITE){store(name,value);}
         }
     }
-    void restoreStagedKey(String name,String staged,String previous)throws Exception{
-        if(!name.startsWith("circle:"))throw new IllegalArgumentException();
-        synchronized(VAULT_WRITE){if(staged.equals(get(name)))store(name,previous);}
+    void putBackup(String expectedSession,String owner,String value)throws Exception{
+        synchronized(VAULT_WRITE){
+            if(expectedSession==null||!expectedSession.equals(get("last_session"))||
+                !owner.equals(new org.json.JSONObject(expectedSession).getString("name")))
+                throw new java.io.InterruptedIOException();
+            store("private-backup:"+owner,value);
+        }
+    }
+    String cacheMissingProfile(String expectedSession,String owner,AccountDetails profile)throws Exception{
+        synchronized(VAULT_WRITE){
+            if(expectedSession==null||!expectedSession.equals(get("last_session"))||
+                !owner.equals(new org.json.JSONObject(expectedSession).getString("name"))||!profile.complete())
+                throw new java.io.InterruptedIOException();
+            String key="profile:"+owner;
+            String current=get(key);
+            if(current!=null)return current;
+            String encoded=profile.wire().toString();
+            store(key,encoded);
+            return encoded;
+        }
+    }
+    boolean hasSubmission(){
+        for(String key:prefs.getAll().keySet())if(key.startsWith("chat-pending:"))return true;
+        return false;
+    }
+    void saveSubmission(String key,String owner,String token,String circle,ContactChat.Pending packet,
+                        String value,boolean insert)throws Exception{
+        synchronized(VAULT_WRITE){
+            if(!key.startsWith("chat-pending:"+owner+":"))throw new IllegalArgumentException();
+            String prior=get(key);
+            if(prior==null&&!insert)return;
+            if(prior!=null&&!ContactResumePolicy.Submission.matches(prior,packet)){
+                if(insert)throw new java.io.IOException("pending submission changed");
+                return; // A delayed acknowledgment must never clear a later submission.
+            }
+            if(value!=null){
+                String raw=get("last_session");
+                if(raw==null)throw new java.io.InterruptedIOException();
+                org.json.JSONObject session=new org.json.JSONObject(raw);
+                if(!owner.equals(session.optString("name"))||!token.equals(session.optString("token"))
+                    ||!circle.equals(get("circle:"+owner+":"+packet.space)))throw new java.io.InterruptedIOException();
+            }
+            store(key,value);
+        }
     }
     private void store(String name,String value) throws Exception {
         if(value==null){if(!prefs.edit().remove(name).commit())throw new IllegalStateException();return;}
@@ -88,12 +129,14 @@ final class SharedSecureStore {
         try {
             synchronized(PartnerContactActivity.HISTORY_IO){AccountLocalCleanup.chat(app.getNoBackupFilesDir().toPath(),chatFiles);}
         }catch(Exception failure){failed=true;filesCleared=false;}
-        SharedPreferences.Editor edit=prefs.edit();
-        for(String k:existing)if(AccountLocalCleanup.key(k,user)){
-            // Retain only the known hashed cleanup registry on a failed filesystem pass.
-            if(!filesCleared&&(k.equals("chat-scope:"+user)||k.startsWith(cachePrefix)))continue;
-            edit.remove(k);
+        synchronized(VAULT_WRITE){
+            SharedPreferences.Editor edit=prefs.edit();
+            for(String k:prefs.getAll().keySet())if(AccountLocalCleanup.key(k,user)){
+                // Retain only the known hashed cleanup registry on a failed filesystem pass.
+                if(!filesCleared&&(k.equals("chat-scope:"+user)||k.startsWith(cachePrefix)))continue;
+                edit.remove(k);
+            }
+            if(!edit.commit()||failed)throw new java.io.IOException("device cleanup was not confirmed");
         }
-        if(!edit.commit()||failed)throw new java.io.IOException("device cleanup was not confirmed");
     }
 }

@@ -38,6 +38,20 @@ import Foundation
         try await reopened.saveReceipts(peerRead:[17,59,777],localSeen:[59,17,999],in:scope)
         let receiptHistory=await ContactChat.HistoryDisk(directory:folder).read(scope)
         precondition(receiptHistory.peerRead==[17] && receiptHistory.localSeen==[59])
+        let replayed = ContactChat.Message(id:next.id,seq:78,sender:alice,text:next.text,sent:1011)
+        let once = try await reopened.append(.init(messages:[replayed],cursor:78,more:false),after:77,in:scope)
+        precondition(once.messages==[demo,peer,next] && once.cursor==78)
+        let consumed = await ContactChat.HistoryDisk(directory:folder).read(scope)
+        precondition(consumed.cursor==78 && consumed.messages.count==3)
+        let conflict = ContactChat.Message(id:next.id,seq:79,sender:alice,text:"different",sent:1012)
+        do {
+            _=try await reopened.append(.init(messages:[conflict],cursor:79,more:false),after:78,in:scope)
+            preconditionFailure("same sender reused a wire ID for different content")
+        } catch ContactChat.Failure.badResponse {}
+        let collision = ContactChat.Message(id:next.id,seq:79,sender:bob,text:"peer",sent:1013)
+        let both = try await reopened.append(.init(messages:[collision],cursor:79,more:false),after:78,in:scope)
+        precondition(both.cursor==79 && both.messages==[demo,peer,next,collision])
+        print("PASS: same-sender ID replay suppressed across relaunch, conflicting body rejected, independent peer ID retained")
         let discarded=ContactChat.Message(id:UUID().uuidString.lowercased(),seq:78,sender:alice,text:"Before cap",sent:1020)
         let batch=(79...10_080).map { seq in ContactChat.Message(id:UUID().uuidString.lowercased(),seq:Int64(seq),sender:alice,text:"Cache capacity",sent:1020) }
         let capped=try await reopened.append(.init(messages:[discarded]+batch,cursor:10_080,more:false),after:77,in:scope)

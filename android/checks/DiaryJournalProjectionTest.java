@@ -29,6 +29,7 @@ public final class DiaryJournalProjectionTest {
         check(!result.rows.containsKey("expensesV2:"+giftID.toLowerCase(Locale.ROOT)));
         check(result.rows.containsKey("expensesV2:"+mealID.toLowerCase(Locale.ROOT)));
         check(!result.photos.containsKey(giftPhoto.toLowerCase(Locale.ROOT)));
+        check(DiaryJournalProjection.capsulePhotos(book).equals(Collections.singleton(capsulePhoto)));
         check(result.photos.size()==1&&photo.equals(result.photos.get(photo.toLowerCase(Locale.ROOT))));
         check(!result.rows.get("profile:main").value.has("theme")&&!result.rows.get("profile:main").value.has("locked"));
         check(result.rows.get("dates:"+date.toLowerCase(Locale.ROOT)).value.getString("place").equals(place.toLowerCase(Locale.ROOT)));

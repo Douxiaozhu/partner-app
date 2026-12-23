@@ -10,8 +10,8 @@ public final class SyncPilotTest {
     public static void main(String[] ignored) throws Exception {
         String host="https://sample.couple.workers.dev", a="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         check(SyncPilot.endpoint("  "+host+"/ ").equals(host));
-        check("找不到同步服务器的地址。".equals(SyncPilot.connectionMessage(new java.net.UnknownHostException("secret"))));
-        check("连接同步服务器超时。".equals(SyncPilot.connectionMessage(new java.net.SocketTimeoutException("secret"))));
+        check("系统 DNS 暂时无法解析同步地址。请稍后重试或切换网络。".equals(SyncPilot.connectionMessage(new java.net.UnknownHostException("secret"))));
+        check("连接同步服务器超时。请稍后重试或切换网络。".equals(SyncPilot.connectionMessage(new java.net.SocketTimeoutException("secret"))));
         check("当前网络无法连接同步服务器。".equals(SyncPilot.connectionMessage(new java.net.ConnectException("secret"))));
         check("无法验证同步服务器的安全连接。".equals(SyncPilot.connectionMessage(new javax.net.ssl.SSLHandshakeException("secret"))));
         check("同步服务暂不可用，请稍后再试。".equals(SyncPilot.connectionMessage(new SyncPilot.Problem(503,"setup_required"))));

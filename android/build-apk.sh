@@ -41,7 +41,7 @@ if [[ "$PACKAGE" == app.betweenus.diary.preview || "$PACKAGE" == app.betweenus.d
     fi
 fi
 "$BT/aapt2" compile --dir "$RES" -o "$TMP/resources.zip"
-"$BT/aapt2" link -o "$TMP/resources.apk" -I "$API" --manifest "$TMP/AndroidManifest.xml" \
+"$BT/aapt2" link -o "$TMP/resources.apk" -I "$API" --manifest "$TMP/AndroidManifest.xml" -A "$SRC/assets" \
     --min-sdk-version "$MIN_API" --target-sdk-version "$TARGET_API" --version-code "$CODE" --version-name "$NAME" \
     --rename-manifest-package "$PACKAGE" --java "$TMP/gen" "$TMP/resources.zip"
 find "$SRC/java" "$TMP/gen" -name '*.java' > "$TMP/sources"
@@ -55,6 +55,17 @@ fi
 cp "$TMP/resources.apk" "$TMP/unsigned.apk"
 (cd "$TMP/dex" && zip -q -0 "$TMP/unsigned.apk" classes*.dex)
 "$BT/zipalign" -f -p 4 "$TMP/unsigned.apk" "$TMP/aligned.apk"
+unzip -p "$TMP/aligned.apk" assets/partner-contact-production.txt | cmp - "$SRC/assets/partner-contact-production.txt"
+if [[ "${BETWEEN_UNSIGNED_PREVIEW:-0}" == 1 ]]; then
+    if [[ "$PACKAGE" != app.betweenus.diary.polishpreview || "$OUT" != *-unsigned.apk ]]; then
+        echo "Unsigned output requires the UI preview package and an -unsigned.apk filename." >&2
+        exit 2
+    fi
+    "$BT/zipalign" -c -p 4 "$TMP/aligned.apk"
+    cp "$TMP/aligned.apk" "$OUT"
+    echo "Unsigned APK for signing on the original build Mac: $OUT"
+    exit 0
+fi
 KS="${BETWEEN_KEYSTORE:-$HOME/.android/betweenus-test.jks}"
 ALIAS="${BETWEEN_KEY_ALIAS:-betweenus-sideload}"
 if [ -n "${BETWEEN_KEYSTORE_PASSWORD_FILE:-}" ]; then

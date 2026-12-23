@@ -30,9 +30,20 @@ final class SharedCipher {
         return "partner3."+space+"."+key(invite)+"."+key(spaceKey);
     }
     static String[] invite(String text) {
-        String[] parts=text.trim().split("\\.",-1);
-        if(parts.length!=4||!parts[0].equals("partner3")||!isID(parts[1]))throw new IllegalArgumentException("请复制完整的绑定码。");
-        return new String[]{parts[1],key(parts[2]),key(parts[3])};
+        if(text==null||text.length()>4096||text.getBytes(StandardCharsets.UTF_8).length>4096)
+            throw new IllegalArgumentException("请复制完整的绑定码。");
+        // Accept the shared message, but never guess between two invitations.
+        String code=null;
+        for(String line:text.split("[\\r\\n\\u000B\\f\\u0085\\u2028\\u2029]")){
+            String candidate=line.replaceAll("^[\\t\\p{Zs}]+|[\\t\\p{Zs}]+$","");
+            if(!candidate.startsWith("partner3."))continue;
+            if(code!=null)throw new IllegalArgumentException("请复制完整的绑定码。");
+            code=candidate;
+        }
+        String[] parts=code==null?new String[0]:code.split("\\.",-1);
+        if(parts.length!=4||!isID(parts[1])||!parts[2].matches(HEX)||!parts[3].matches(HEX))
+            throw new IllegalArgumentException("请复制完整的绑定码。");
+        return new String[]{parts[1],parts[2],parts[3]};
     }
     static byte[] bytes(String raw) {
         String s=key(raw);byte[] b=new byte[32];for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(s.substring(i*2,i*2+2),16);

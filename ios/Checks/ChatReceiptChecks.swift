@@ -14,6 +14,17 @@ import Foundation
         precondition(reads==[6])
         do { _=try await client.readReceipts(seen:[5,5],watch:[6]);preconditionFailure("duplicate accepted") }
         catch ContactChat.Failure.badResponse {}
+        let messages: [ContactChat.Message] = (1...10_000).map { i in
+            ContactChat.Message(id:String(i),seq:Int64(i * 2),sender:i.isMultiple(of:2) ? scope.actor : scope.peer,
+                                text:"fixture",sent:Int64(i))
+        }
+        let visible: Set<Int64> = [0,1,2,4,8,16,20_000,20_001]
+        precondition(ContactChat.visible(visible,in:messages).map(\.seq)==[20_000,16,8,4,2])
+        let watch=ContactChat.receiptWatch(in:messages,actor:scope.actor,read:[8,20_000],visible:visible)
+        precondition(watch.count==32 && Set(watch).count==32 && Array(watch.prefix(3))==[16,4,19_996])
+        precondition(!watch.contains(2) && !watch.contains(8) && !watch.contains(20_000))
+        precondition(ContactChat.visible([1],in:[]).isEmpty)
+        print("PASS: ordered visible/read receipt selection over 10,000 messages")
         let wrong=ContactChat.Client(scope:scope) {_,_ in
             (200,Data("{\"space\":\"\(scope.space)\",\"read\":[7]}".utf8))
         }

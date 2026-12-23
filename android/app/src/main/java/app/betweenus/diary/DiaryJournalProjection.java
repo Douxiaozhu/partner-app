@@ -51,6 +51,15 @@ final class DiaryJournalProjection {
     static boolean privateGift(String collection,JSONObject row) {
         return "expensesV2".equals(collection)&&"送礼".equals(row.optString("kind"));
     }
+    static Set<String> capsulePhotos(DiaryModel local)throws JSONException{
+        Set<String> names=new HashSet<>();
+        for(JSONObject item:local.list("journals")){
+            if(DiaryModel.time(item,"unlock")==0)continue;
+            JSONArray photos=item.optJSONArray("photos");
+            if(photos!=null)for(int i=0;i<photos.length();i++)names.add(photos.getString(i));
+        }
+        return names;
+    }
     static Projection collect(DiaryModel source) throws JSONException {
         Projection out=new Projection();
         JSONObject p=new JSONObject();

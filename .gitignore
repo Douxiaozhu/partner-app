@@ -26,3 +26,17 @@ local.properties
 *.sqlite*
 *.db
 *.log
+*.p8
+*.pfx
+*.cer
+*.provisionprofile
+*.xcarchive/
+*.dSYM/
+*.xcuserstate
+.local-signing/
+__pycache__/
+*.pyc
+
+# Private handoffs, signing kits and local acceptance data
+/work/
+/测试包/

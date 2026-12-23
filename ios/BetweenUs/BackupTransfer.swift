@@ -1,5 +1,125 @@
 import Foundation
 import CoreFoundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+/// Private, account-bound iPhone archives have their own key and authenticated
+/// domain. Nothing from this envelope is accepted as a shared diary or vice versa.
+enum PrivateArchive {
+    enum Failure:Error {case tooLarge,invalid,conflict}
+    static let maximum=64*1024*1024
+    #if canImport(CryptoKit)
+    struct Packet:Sendable {
+        let bytes:Data
+        let fingerprint:String
+        let sealedHash:String
+    }
+    struct Pending:Sendable,Codable,Equatable {
+        let fingerprint:String
+        let sealedHash:String
+        func received(_ data:Data) -> Bool {digest(data)==sealedHash}
+    }
+    struct Credential:Sendable {
+        private let key:SymmetricKey
+        private let context:Data
+        let digest:String
+
+        static func generate() -> String {
+            SymmetricKey(size:.bits256).withUnsafeBytes {hex($0)}
+        }
+        init(number:String,secret:String) throws {
+            guard number.range(of:#"\A[1-9][0-9]{5,11}\z"#,options:.regularExpression) != nil,
+                  secret.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil else {throw Failure.invalid}
+            var raw=Data()
+            var text=secret[...]
+            while !text.isEmpty {
+                guard let byte=UInt8(text.prefix(2),radix:16) else {throw Failure.invalid}
+                raw.append(byte)
+                text=text.dropFirst(2)
+            }
+            digest=hex(SHA256.hash(data:raw))
+            key=SymmetricKey(data:raw)
+            context=Data(("partner/private/ios/v1/"+number).utf8)
+        }
+        func seal(_ bytes:Data) throws -> Data {
+            guard bytes.count<=maximum-28 else {throw Failure.tooLarge}
+            guard let packet=try AES.GCM.seal(bytes,using:key,authenticating:context).combined,packet.count>=32 else {
+                throw Failure.invalid
+            }
+            return packet
+        }
+        func open(_ packet:Data) throws -> Data {
+            guard (32...maximum).contains(packet.count) else {throw Failure.invalid}
+            guard let clear=try? AES.GCM.open(AES.GCM.SealedBox(combined:packet),using:key,authenticating:context)
+            else {throw Failure.invalid}
+            return clear
+        }
+    }
+    private static func hex<S:Sequence>(_ bytes:S) -> String where S.Element==UInt8 {
+        bytes.map{String(format:"%02x",$0)}.joined()
+    }
+    static func digest(_ data:Data) -> String {hex(SHA256.hash(data:data))}
+
+    /// Store commits enforce immutable photo IDs. Canonicalize only the top-level
+    /// rows (SwiftData fetch order is unspecified), preserving photo and track order.
+    static func fingerprint(_ snapshot:Snapshot,tracks:Data) throws -> String {
+        var value=snapshot
+        value.profile.locked=false
+        for i in value.plans.indices {value.plans[i].calendarLink=nil}
+        value.places.sort{$0.id.uuidString<$1.id.uuidString}
+        value.dates.sort{$0.id.uuidString<$1.id.uuidString}
+        value.plans.sort{$0.id.uuidString<$1.id.uuidString}
+        value.wishes.sort{$0.id.uuidString<$1.id.uuidString}
+        value.goals.sort{$0.id.uuidString<$1.id.uuidString}
+        value.special.sort{$0.id.uuidString<$1.id.uuidString}
+        value.journals.sort{$0.id.uuidString<$1.id.uuidString}
+        value.expenses.sort{$0.id.uuidString<$1.id.uuidString}
+        value.todos.sort{$0.id.uuidString<$1.id.uuidString}
+        let encoder=JSONEncoder()
+        encoder.outputFormatting=[.sortedKeys,.withoutEscapingSlashes]
+        return digest(Data((digest(try encoder.encode(value))+digest(tracks)).utf8))
+    }
+
+    static func pack(_ snapshot:Snapshot,media:URL,tracks:Data,credential:Credential,previous:String?,
+                     checkImage:(Data)->Bool) throws -> Packet? {
+        try Task.checkCancellation()
+        let identity=try fingerprint(snapshot,tracks:tracks)
+        guard identity != previous else {return nil}
+        let exported=try BackupTransfer.write(snapshot:snapshot,flavor:.ios,mediaFolder:media,
+            parent:FileManager.default.temporaryDirectory,filename:"private",checkImage:checkImage,privateCloud:true)
+        defer {try? FileManager.default.removeItem(at:exported.file)}
+        try Task.checkCancellation()
+        let bytes=try Data(contentsOf:exported.file,options:.mappedIfSafe)
+        guard tracks.count <= maximum-32-bytes.count else {throw Failure.tooLarge}
+        // A big-endian track length, saved observations and the complete iOS file
+        // are authenticated together. Local and Android export formats stay intact.
+        var size=UInt32(tracks.count).bigEndian
+        var payload=withUnsafeBytes(of:&size){Data($0)}
+        payload.reserveCapacity(bytes.count+tracks.count+4)
+        payload.append(tracks)
+        payload.append(bytes)
+        let sealed=try credential.seal(payload)
+        try Task.checkCancellation()
+        return Packet(bytes:sealed,fingerprint:identity,sealedHash:digest(sealed))
+    }
+    static func unpack(_ packet:Data,credential:Credential,checkImage:(Data)->Bool) throws -> (diary:PreparedBackup,tracks:Data) {
+        try Task.checkCancellation()
+        let clear=try credential.open(packet)
+        let size=clear.prefix(4).reduce(0){($0<<8)+Int($1)}
+        guard size<clear.count-4 else {throw Failure.invalid}
+        let tracks=Data(clear.dropFirst(4).prefix(size))
+        let diary=clear.dropFirst(size+4)
+        try Task.checkCancellation()
+        let folder=try BackupTemporaryFolder(parent:FileManager.default.temporaryDirectory,privateCloud:true)
+        let file=folder.url.appendingPathComponent("private.json")
+        defer {withExtendedLifetime(folder) {try? FileManager.default.removeItem(at:file)}}
+        try diary.write(to:file,options:folder.writingOptions)
+        return try (BackupTransfer.read(file:file,parent:FileManager.default.temporaryDirectory,
+                                        checkImage:checkImage,privateCloud:true),tracks)
+    }
+    #endif
+}
 
 enum BackupFlavor: String, Sendable {
     case ios = "between-us-local-backup"
@@ -243,11 +363,24 @@ enum BackupInterop {
 
 final class BackupTemporaryFolder: Sendable {
     let url: URL
+    let privateCloud: Bool
 
-    init(parent: URL) throws {
+    var writingOptions: Data.WritingOptions {
+        #if canImport(UIKit)
+        return privateCloud ? [.atomic, .completeFileProtection]
+                            : [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        return [.atomic]
+        #endif
+    }
+
+    init(parent: URL, privateCloud: Bool = false) throws {
+        self.privateCloud = privateCloud
         url = parent.appendingPathComponent("PartnerBackup-" + UUID().uuidString, isDirectory: true)
         #if canImport(UIKit)
-        let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        let protection: [FileAttributeKey: Any] = [
+            .protectionKey: privateCloud ? FileProtectionType.complete : FileProtectionType.completeUntilFirstUserAuthentication
+        ]
         #else
         let protection: [FileAttributeKey: Any] = [:]
         #endif
@@ -283,16 +416,17 @@ enum BackupTransfer {
     }
 
     static func write(snapshot: Snapshot, flavor: BackupFlavor, mediaFolder: URL, parent: URL,
-                      filename: String, checkImage: (Data) -> Bool, progress: (Int, Int) -> Void = { _, _ in }) throws -> BackupExport {
-        let temporary = try BackupTemporaryFolder(parent: parent)
+                      filename: String, checkImage: (Data) -> Bool, privateCloud:Bool=false,
+                      progress: (Int, Int) -> Void = { _, _ in }) throws -> BackupExport {
+        let temporary = try BackupTemporaryFolder(parent: parent, privateCloud: privateCloud)
         let file = temporary.url.appendingPathComponent(filename).appendingPathExtension("json")
-        let options: Data.WritingOptions = protectedWriting
-        try Data().write(to: file, options: options)
+        try Data().write(to: file, options: temporary.writingOptions)
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
         let limit = flavor == .android ? androidLegacyLimit : maximumBackup
         var written = 0
         func write(_ data: Data) throws {
+            if privateCloud,data.count>PrivateArchive.maximum-28-written {throw PrivateArchive.Failure.tooLarge}
             guard data.count <= limit - written else {
                 throw DiaryError.invalid(flavor == .android ? "安卓兼容备份超过 72 MiB 上限。请改用完整备份。" : "备份超过 256 MB。")
             }
@@ -324,13 +458,13 @@ enum BackupTransfer {
         return BackupExport(folder: temporary, file: file)
     }
 
-    static func read(file: URL, parent: URL, checkImage: (Data) -> Bool,
+    static func read(file: URL, parent: URL, checkImage: (Data) -> Bool, privateCloud: Bool = false,
                      progress: (Int, Int) -> Void = { _, _ in }) throws -> PreparedBackup {
         let resource = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard resource.isRegularFile == true, let size = resource.fileSize, size <= maximumBackup else {
             throw DiaryError.invalid("无法读取备份大小，或文件超过 256 MB。")
         }
-        let temporary = try BackupTemporaryFolder(parent: parent)
+        let temporary = try BackupTemporaryFolder(parent: parent, privateCloud: privateCloud)
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let stream = BackupJSONInput(handle)
@@ -368,7 +502,7 @@ enum BackupTransfer {
                               let bytes = Data(base64Encoded: singleLine), checkImage(bytes) else {
                             throw DiaryError.invalid("备份有损坏的照片。原有数据未更改。")
                         }
-                        try bytes.write(to: photoURL(in: temporary.url, id: id), options: protectedWriting)
+                        try bytes.write(to: photoURL(in: temporary.url, id: id), options: temporary.writingOptions)
                     }
                     progress(min(stream.position, size), max(1, size))
                 }
@@ -404,6 +538,14 @@ enum BackupTransfer {
                     try manager.copyItem(at: src, to: pending)
                     try manager.moveItem(at: pending, to: dst)
                     installed.append(dst)
+                    #if canImport(UIKit)
+                    // A copied file can inherit the strict temporary protection.
+                    // Match existing diary photos only on newly installed files.
+                    if backup.folder.privateCloud {
+                        try manager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                                  ofItemAtPath: dst.path)
+                    }
+                    #endif
                 }
             }
             return installed
@@ -415,14 +557,6 @@ enum BackupTransfer {
 
     static func remove(_ urls: [URL]) {
         for url in urls { try? FileManager.default.removeItem(at: url) }
-    }
-
-    private static var protectedWriting: Data.WritingOptions {
-        #if canImport(UIKit)
-        return [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        #else
-        return [.atomic]
-        #endif
     }
 
     private static func withPhotoPool<T>(_ task: () throws -> T) rethrows -> T {

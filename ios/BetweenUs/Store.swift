@@ -44,6 +44,7 @@ struct DiaryMirrorScope: Hashable {
 final class DiaryStore {
     let mirrorScope: DiaryMirrorScope?
     private(set) var nativeRevision = UUID()
+    @ObservationIgnored private(set) var lastCommitWasLocal = false
     private(set) var syncCheckpoint: Data?
     private(set) var retired = false
     private let syncCheckpointKey = "journal-checkpoint-v1"
@@ -271,6 +272,7 @@ final class DiaryStore {
             for (key, row) in inserted { persistedRows[key] = row }
             for key in removedKeys { persistedRows.removeValue(forKey: key) }
             if let checkpoint { syncCheckpoint=checkpoint }
+            lastCommitWasLocal = checkpoint == nil
             snapshot = draft; nativeRevision=UUID()
         } catch {
             context.rollback()
@@ -413,7 +415,20 @@ final class DiaryStore {
         return try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
     }
 
-    func restore(_ backup: PreparedBackup) async throws {
+    func privatePacket(user:String,credential:PrivateArchive.Credential,previous:String?) async throws -> PrivateArchive.Packet? {
+        guard mirrorScope==nil,!retired,AccountLocalFiles.isAccount(user) else {throw CancellationError()}
+        // Capture an immutable snapshot instead of locking edits during export or network I/O.
+        let current=snapshot,media=folder
+        let work=Task.detached(priority:.utility) {
+            let tracks=try PrivateTracks.capture(local:PrivateDateFootprints.directory(account:nil),
+                owner:PrivateDateFootprints.directory(account:user),dates:Set(current.dates.map(\.id)))
+            return try PrivateArchive.pack(current,media:media,tracks:tracks,credential:credential,
+                previous:previous,checkImage:Self.validImage)
+        }
+        return try await withTaskCancellationHandler(operation:{try await work.value},onCancel:{work.cancel()})
+    }
+
+    func restore(_ backup: PreparedBackup, stillAuthorized:()throws->Void = {}) async throws {
         guard mirrorScope == nil else { throw DiaryError.invalid("请在私人手帐中恢复备份。") }
         guard snapshot.archivedAt == nil else { throw DiaryError.invalid("手帐已封存，不能替换历史记录。") }
         guard !backupBusy else { throw DiaryError.invalid("正在处理备份，请稍后再修改手帐。") }
@@ -427,6 +442,7 @@ final class DiaryStore {
         let installed = try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
         do {
             try Task.checkCancellation()
+            try stillAuthorized()
             try commit(replacement, media: [:])
         } catch {
             await Task.detached(priority: .utility) { BackupTransfer.remove(installed) }.value
@@ -604,6 +620,7 @@ enum DateExpenseAlerts {
         let store: DiaryStore
     }
     let original: DiaryStore
+    let privateCloud=PrivateCloudBackup()
     let device:DeviceSettings
     private(set) var active: DiaryStore
     @ObservationIgnored private var verified: Lease?
@@ -654,5 +671,264 @@ enum DateExpenseAlerts {
         for scope in owned { mirrors.removeValue(forKey:scope)?.retireDeletedAccount() }
         if active.mirrorScope?.account==account { select(original) }
         if verified?.scope.account==account { verified=nil }
+    }
+}
+
+/// Only the original private journal is eligible. Consent also binds the current
+/// installation and login, since this device's original book is not account-scoped.
+@MainActor @Observable final class PrivateCloudBackup {
+    typealias Session=PartnerAccount.Session
+    typealias Wire=SyncPilotWire
+    enum State {case off,waiting,working,saved,retry,conflict,tooLarge,failed}
+    private(set) var state=State.off
+    private(set) var enabled=false
+    private(set) var lastSaved:Date?
+    private(set) var revision=UUID()
+    @ObservationIgnored private var generation:UUID?
+    @ObservationIgnored private var wakeAt:Date?
+    @ObservationIgnored private var limitedUntil=Date.distantPast
+    @ObservationIgnored private var delay:Task<Void,Error>?
+    @ObservationIgnored private var tracks=UUID()
+    private let installation:String
+
+    private struct Record:Codable,Equatable {
+        let number:String
+        let key:String
+        var consent:String?
+        var tag:String?
+        var fingerprint:String?
+        var pending:PrivateArchive.Pending?
+        var saved:Date?
+        var device:String
+    }
+    struct Preview {
+        fileprivate let session:Session
+        fileprivate let recordKey:String
+        fileprivate let number:String
+        fileprivate let tag:String
+        fileprivate let fingerprint:String
+        fileprivate let revision:UUID
+        fileprivate let trackRevision:UUID
+        let diary:PreparedBackup
+        let points:PrivateTracks
+    }
+
+    init() {
+        let defaults=UserDefaults.standard
+        let name="partner.private-backup.installation.v1"
+        if let id=defaults.string(forKey:name) {installation=id}
+        else {installation=UUID().uuidString;defaults.set(installation,forKey:name)}
+    }
+    private func consent(_ session:Session) -> String {
+        PrivateArchive.digest(Data((installation+":"+session.username+":"+session.token).utf8))
+    }
+    private func slot(_ session:Session) -> String {"private-vault-ios-v1:"+session.username}
+    private func record(_ session:Session) throws -> Record? {
+        guard AccountLocalFiles.isAccount(session.username) else {throw PrivateArchive.Failure.invalid}
+        guard let raw=try SharedKeychain.get(slot(session)) else {return nil}
+        let value=try JSONDecoder().decode(Record.self,from:Data(raw.utf8))
+        guard try Wire.accountNumber(value.number)==value.number else {throw PrivateArchive.Failure.invalid}
+        return value
+    }
+    private func store(_ record:Record,for session:Session) throws {
+        try SharedKeychain.put(slot(session),String(decoding:JSONEncoder().encode(record),as:UTF8.self))
+    }
+    private func check(_ session:Session,_ account:PartnerAccount,_ workspace:DiaryWorkspace) throws {
+        try Task.checkCancellation()
+        guard Wire.contactPreferredOrigin != nil,UIApplication.shared.applicationState == .active,
+              !workspace.device.locked || workspace.device.unlocked,
+              account.session==session,AccountLocalFiles.isAccount(session.username),
+              let bytes=try SharedKeychain.get("session"),
+              try JSONDecoder().decode(Session.self,from:Data(bytes.utf8))==session else {throw CancellationError()}
+    }
+
+    func proposedKey(_ session:Session,number:String) throws -> String {
+        if let saved=try record(session) {
+            guard saved.number==number else {throw PrivateArchive.Failure.invalid}
+            _=try PrivateArchive.Credential(number:number,secret:saved.key)
+            return saved.key
+        }
+        return PrivateArchive.Credential.generate()
+    }
+    func enable(_ key:String,number:String,session:Session,account:PartnerAccount,workspace:DiaryWorkspace) throws {
+        try check(session,account,workspace)
+        guard account.profile?.accountNumber==number else {throw CancellationError()}
+        _=try PrivateArchive.Credential(number:number,secret:key)
+        var value=try record(session) ?? Record(number:number,key:key,device:installation)
+        guard value.number==number,value.key==key else {throw PrivateArchive.Failure.conflict}
+        if value.device != installation {
+            // A surviving Keychain entry cannot authorize a blank reinstallation
+            // to overwrite a remote book. A manual restore obtains its current tag.
+            value=Record(number:number,key:key,device:installation)
+        }
+        value.consent=consent(session)
+        try store(value,for:session)
+        enabled=true;state = .waiting;revision=UUID()
+    }
+    func pause(session:Session,account:PartnerAccount) throws {
+        guard account.session==session,var value=try record(session) else {throw CancellationError()}
+        value.consent=nil
+        try store(value,for:session)
+        enabled=false;state = .off;generation=nil;revision=UUID()
+        delay?.cancel()
+    }
+    func changed(tracksChanged:Bool=false) {
+        if tracksChanged {tracks=UUID()}
+        guard enabled,state != .conflict else {return}
+        schedule(after:12)
+    }
+    func request() {
+        guard enabled else {return}
+        schedule(after:0)
+    }
+    private func schedule(after seconds:TimeInterval) {
+        wakeAt=Date().addingTimeInterval(seconds)
+        if state != .working {state = .waiting}
+        delay?.cancel()
+    }
+
+    func foreground(_ session:Session,account:PartnerAccount,workspace:DiaryWorkspace) async {
+        guard !Task.isCancelled else {return}
+        let run=UUID()
+        generation=run
+        enabled=false;lastSaved=nil;state = .off
+        defer {if generation==run {generation=nil;delay=nil}}
+        guard Wire.contactPreferredOrigin != nil else {return}
+        do {
+            try check(session,account,workspace)
+            guard let value=try record(session),value.device==installation,value.consent==consent(session) else {return}
+            lastSaved=value.saved
+            enabled=true
+        } catch {state = .failed;return}
+        schedule(after:2)
+        var failures=0
+        while !Task.isCancelled,generation==run,account.session==session,enabled {
+            let next=max(wakeAt ?? .distantFuture,limitedUntil)
+            if next>Date() {
+                let wait=Task {try await Task.sleep(for:.seconds(min(86_400,max(0,next.timeIntervalSinceNow))))}
+                delay=wait
+                _=await withTaskCancellationHandler(operation:{await wait.result},onCancel:{wait.cancel()})
+                continue
+            }
+            state = .working;wakeAt=nil
+            do {
+                try await upload(session,account:account,workspace:workspace,run:run)
+                guard !Task.isCancelled,generation==run else {return}
+                failures=0;state = wakeAt==nil ? .saved:.waiting
+            } catch {
+                guard !Task.isCancelled,generation==run else {return}
+                let status=(error as? Wire.Problem)?.status
+                if status==412 || (error as? PrivateArchive.Failure) == .conflict {
+                    state = .conflict;wakeAt=nil
+                } else if status==413 || (error as? PrivateArchive.Failure) == .tooLarge ||
+                            (error as? PrivateTracks.Failure) == .tooLarge {
+                    state = .tooLarge
+                } else if ContactChat.transient(error) || status==429 || (500...599).contains(status ?? 0) {
+                    if status==429 {limitedUntil=Date().addingTimeInterval(90)}
+                    failures=min(5,failures+1)
+                    wakeAt=Date().addingTimeInterval(Double(10 << failures))
+                    state = .retry
+                } else {state = .failed}
+            }
+        }
+    }
+
+    private func upload(_ session:Session,account:PartnerAccount,workspace:DiaryWorkspace,run:UUID) async throws {
+        try check(session,account,workspace)
+        guard var initial=try record(session),initial.consent==consent(session),initial.device==installation,
+              account.profile?.accountNumber.map({$0==initial.number}) != false else {throw CancellationError()}
+        func authorized() throws {
+            try check(session,account,workspace)
+            guard generation==run,enabled,try record(session)==initial else {throw CancellationError()}
+        }
+        let book=workspace.original,version=book.nativeRevision,points=tracks
+        let key=try PrivateArchive.Credential(number:initial.number,secret:initial.key)
+        // A previous PUT may have reached the server just before suspension.
+        // Verify its exact packet before allowing another conditional write.
+        if let pending=initial.pending {
+            var reconciled=initial
+            do {
+                let remote=try await Wire.vault(account:initial.number,token:session.token,digest:key.digest)
+                if await Task.detached(priority:.utility,operation:{pending.received(remote.packet)}).value {
+                    reconciled.tag=remote.etag
+                    reconciled.fingerprint=pending.fingerprint
+                    reconciled.saved=Date()
+                } else if remote.etag != initial.tag {throw PrivateArchive.Failure.conflict}
+            } catch let issue as Wire.Problem where issue.status==404 {
+                guard initial.tag==nil else {throw PrivateArchive.Failure.conflict}
+            }
+            try authorized()
+            reconciled.pending=nil
+            try store(reconciled,for:session)
+            initial=reconciled
+            lastSaved=initial.saved
+        }
+        let snapshot=try await book.privatePacket(user:session.username,credential:key,previous:initial.fingerprint)
+        try authorized()
+        guard version==book.nativeRevision,points==tracks else {schedule(after:12);return}
+        guard let snapshot else {return}
+        initial.pending = .init(fingerprint:snapshot.fingerprint,sealedHash:snapshot.sealedHash)
+        try store(initial,for:session)
+        let answer=try await Wire.vault(account:initial.number,token:session.token,digest:key.digest,
+                                        packet:snapshot.bytes,etag:initial.tag)
+        try authorized()
+        var saved=initial
+        saved.pending=nil
+        saved.tag=answer.etag
+        saved.fingerprint=snapshot.fingerprint
+        saved.saved=Date()
+        try store(saved,for:session)
+        lastSaved=saved.saved
+    }
+
+    nonisolated private static func decode(_ packet:Data,credential:PrivateArchive.Credential) async throws
+        -> (PreparedBackup,PrivateTracks,String) {
+        let work=Task.detached(priority:.utility) {
+            let data=try PrivateArchive.unpack(packet,credential:credential,checkImage:DiaryStore.validImage)
+            let snapshot=data.diary.snapshot
+            let points=try PrivateTracks.decode(data.tracks,dates:Set(snapshot.dates.map(\.id)))
+            return try (data.diary,points,PrivateArchive.fingerprint(snapshot,tracks:data.tracks))
+        }
+        return try await withTaskCancellationHandler(operation:{try await work.value},onCancel:{work.cancel()})
+    }
+    func preview(_ secret:String,number:String,session:Session,account:PartnerAccount,workspace:DiaryWorkspace) async throws -> Preview {
+        try check(session,account,workspace)
+        guard !enabled,account.profile?.accountNumber==number else {throw CancellationError()}
+        let key=try PrivateArchive.Credential(number:number,secret:secret)
+        let remote=try await Wire.vault(account:number,token:session.token,digest:key.digest)
+        let (diary,points,identity)=try await Self.decode(remote.packet,credential:key)
+        try check(session,account,workspace)
+        guard !enabled,account.profile?.accountNumber==number else {throw CancellationError()}
+        return Preview(session:session,recordKey:secret,number:number,tag:remote.etag,fingerprint:identity,
+                       revision:workspace.original.nativeRevision,trackRevision:tracks,diary:diary,points:points)
+    }
+    func restore(_ preview:Preview,account:PartnerAccount,workspace:DiaryWorkspace) async throws {
+        let session=preview.session
+        func authorized() throws {
+            try check(session,account,workspace)
+            guard !enabled,account.profile?.accountNumber==preview.number,
+                  workspace.original.nativeRevision==preview.revision,tracks==preview.trackRevision else {throw CancellationError()}
+        }
+        try authorized()
+        let task=Task.detached(priority:.userInitiated) {
+            try preview.points.install(local:PrivateDateFootprints.directory(account:nil),
+                owner:PrivateDateFootprints.directory(account:session.username))
+        }
+        let files=try await withTaskCancellationHandler(operation:{try await task.value},onCancel:{task.cancel()})
+        do {
+            try authorized()
+            try await workspace.original.restore(preview.diary) {
+                try authorized()
+                try SharedKeychain.put("private-restore-version",UUID().uuidString)
+            }
+        } catch {
+            await Task.detached(priority:.utility) {BackupTransfer.remove(files)}.value
+            throw error
+        }
+        let saved=Record(number:preview.number,key:preview.recordKey,tag:preview.tag,
+                         fingerprint:preview.fingerprint,device:installation)
+        try check(session,account,workspace)
+        try store(saved,for:session)
+        lastSaved=nil
     }
 }

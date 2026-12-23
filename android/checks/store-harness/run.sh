@@ -10,7 +10,7 @@ python3 - "$scratch/src" <<'PY'
 from pathlib import Path
 import sys
 stubs={
-'android/content/Context': 'public class Context { private final java.io.File root; public Context(java.io.File root){this.root=root;} public Context getApplicationContext(){return this;} public java.io.File getNoBackupFilesDir(){return root;} public java.io.File getFilesDir(){java.io.File f=new java.io.File(root.getParentFile(),"files");f.mkdirs();return f;} public ContentResolver getContentResolver(){throw new UnsupportedOperationException();} }',
+'android/content/Context': 'public class Context { private final java.io.File root; public Context(java.io.File root){this.root=root;} public Context getApplicationContext(){return this;} public java.io.File getNoBackupFilesDir(){return root;} public java.io.File getCacheDir(){return getFilesDir();} public java.io.File getFilesDir(){java.io.File f=new java.io.File(root.getParentFile(),"files");f.mkdirs();return f;} public ContentResolver getContentResolver(){throw new UnsupportedOperationException();} }',
 'android/content/ContentResolver': 'public class ContentResolver { public java.io.InputStream openInputStream(android.net.Uri uri){throw new UnsupportedOperationException();} }',
 'android/net/Uri':'public class Uri {}',
 'android/util/AtomicFile':'public class AtomicFile { private final java.io.File file; public AtomicFile(java.io.File f){file=f;} public java.io.FileInputStream openRead() throws java.io.IOException {return new java.io.FileInputStream(file);} }',
@@ -22,7 +22,7 @@ stubs={
 'android/graphics/Color':'public class Color { public static final int WHITE=-1; }',
 'android/graphics/Matrix':'public class Matrix { public void setScale(float a,float b){} public void setRotate(float deg){} public void postScale(float a,float b){} public boolean isIdentity(){return true;} }',
 'android/media/ExifInterface':'public class ExifInterface { public static final String TAG_ORIENTATION="Orientation"; public ExifInterface(java.io.InputStream ignored){} public int getAttributeInt(String ignored,int d){return d;} }',
-'app/betweenus/diary/ReminderReceiver':'final class ReminderReceiver { interface Snapshot { DiaryModel get() throws Exception; } static void refresh(android.content.Context c,DiaryStore disk,DiaryModel model){} static void activate(android.content.Context c,DiaryStore disk,Snapshot snapshot,String token,String circle){} static void forgetDelivery(android.content.Context c,String user,String space){} }',
+'app/betweenus/diary/ReminderReceiver':'final class ReminderReceiver { interface Snapshot { DiaryModel get() throws Exception; } static void refresh(android.content.Context c,DiaryStore disk,DiaryModel model){} static void activate(android.content.Context c,DiaryStore disk,Snapshot snapshot,String token,String circle){} static void forgetDelivery(android.content.Context c,String user,String space){} static void confirmPair(android.content.Context c,String user,String space){} static void detach(android.content.Context c,String user,boolean clear){} }',
 }
 for name,contents in stubs.items():
     out=Path(sys.argv[1])/(name+'.java')
@@ -33,9 +33,22 @@ src=app/src/main/java/app/betweenus/diary
 stubs=()
 while IFS= read -r f; do stubs+=("$f"); done < <(find "$scratch/src" -name '*.java')
 sources=("${stubs[@]}" "$src/DiaryModel.java" "$src/DiaryBackup.java" "$src/BackupCipher.java" "$src/DiaryStore.java" "$src/PhotoSizing.java" "$src/LocalCopy.java" "$src/SharedCipher.java" "$src/ReminderAuthority.java" "$src/AccountLocalCleanup.java" "$src/ContactChat.java" "$src/ChatLocation.java" checks/StoreFilesystemTest.java)
+sources+=("$src/ContactLocationWire.java" "$src/DateFootprintSampler.java" "$src/AccountDetails.java"
+          "$src/PrivateBackup.java" "$src/PrivateCloud.java" checks/store-harness/PrivateCloudHarness.java)
 if [[ -n "${ECJ_JAR:-}" ]]; then
   java -jar "$ECJ_JAR" -17 -proc:none -nowarn -cp "$ORG_JSON_JAR" -d "$scratch/classes" "${sources[@]}"
 else
   javac -encoding UTF-8 --release 17 -cp "$ORG_JSON_JAR" -d "$scratch/classes" "${sources[@]}"
 fi
 java -Xmx96m -cp "$scratch/classes:$ORG_JSON_JAR" app.betweenus.diary.StoreFilesystemTest "$scratch/data"
+java -Xmx96m -cp "$scratch/classes:$ORG_JSON_JAR" app.betweenus.diary.PrivateCloudHarness "$scratch/backup-data"
+
+# Separate transport and vault doubles for the real foreground journal worker.
+mkdir -p "$scratch/journal"
+journal=("$src"/DiaryJournal*.java "$src/JournalBinding.java" checks/store-harness/journal/JournalForegroundHarness.java)
+if [[ -n "${ECJ_JAR:-}" ]]; then
+  java -jar "$ECJ_JAR" -17 -proc:none -nowarn -cp "$scratch/classes:$ORG_JSON_JAR" -d "$scratch/journal" "${journal[@]}"
+else
+  javac -encoding UTF-8 --release 17 -cp "$scratch/classes:$ORG_JSON_JAR" -d "$scratch/journal" "${journal[@]}"
+fi
+java -Xmx96m -cp "$scratch/journal:$scratch/classes:$ORG_JSON_JAR" app.betweenus.diary.JournalForegroundHarness "$scratch/journal-data"
