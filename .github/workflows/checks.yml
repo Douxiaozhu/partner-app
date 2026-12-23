@@ -2,40 +2,85 @@ name: Client checks
 "on": [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: client-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   ios:
+    name: iPhone domain and privacy
     runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Swift domain and privacy checks
+      - name: Swift, localization, privacy and slow network recovery
+        env:
+          PARTNER_TEST_SLOW_ROUTE: '1'
         run: bash ios/Checks/run-domain.sh
-      - name: iPhone static and account checks
+      - name: Account flow and interface checks
         run: |
           python3 ios/Checks/check-account-flow.py
           python3 ios/Checks/check-v15.py
-          python3 ios/Checks/check-localization.py
-          bash ios/Checks/check-privacy.sh
-  android:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
+  iphone-build:
+    name: Unsigned iPhone build
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Prepare pinned JVM test dependency
-        shell: bash
-        run: |
-          jar="$RUNNER_TEMP/json-20240303.jar"
-          curl --fail --show-error --silent --location --proto '=https' --retry 3 --max-time 45 \
-            https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$jar"
-          printf '%s  %s\n' 3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed "$jar" | sha256sum -c -
-          printf 'ORG_JSON_JAR=%s\n' "$jar" >> "$GITHUB_ENV"
-          printf '%s/bin\n' "$JAVA_HOME_17_X64" >> "$GITHUB_PATH"
-      - name: Android JVM and design checks
+      - name: Build and verify the original app identity without signing or uploading
+        run: bash ios/Checks/build-sync-test.sh --upgrade "$RUNNER_TEMP/iphone"
+  android:
+    name: Android tests and unsigned preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check release metadata and documentation
+        run: python3 .github/scripts/check-repository.py
+      - name: Prepare JDK 17 and verified JSON-java
+        run: bash .github/scripts/test-dependency.sh
+      - name: JVM tests, slow network recovery, localization and design
+        env:
+          PARTNER_TEST_SLOW_ROUTE: '1'
         run: |
           bash android/checks/run.sh
           python3 android/checks/check-onboarding.py
           python3 android/checks/check-design.py
+      - name: Build the preview without a signing key
+        env:
+          BETWEEN_APK_PACKAGE: app.betweenus.diary.polishpreview
+          BETWEEN_UNSIGNED_PREVIEW: '1'
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          fi
+          apk="$RUNNER_TEMP/Partner-unsigned.apk"
+          bash android/build-apk.sh "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/manifest.txt"
+          grep -F "package: name='$BETWEEN_APK_PACKAGE'" "$RUNNER_TEMP/manifest.txt"
+          grep -F "application-label:'伴侣·体验'" "$RUNNER_TEMP/manifest.txt"
+  interoperability:
+    name: Offline iPhone ↔ Android
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare JDK 17 and verified JSON-java
+        run: bash .github/scripts/test-dependency.sh
+      - name: Pairing, offline diary edits and conflicting revisions
+        run: bash docs/testing/interop/run.sh
+      - name: Messages, photos, voice, read receipts and lost acknowledgements
+        run: bash docs/testing/contact-interop/run.sh
