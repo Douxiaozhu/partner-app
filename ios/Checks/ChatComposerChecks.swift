@@ -1,7 +1,7 @@
 import Foundation
 
 @main struct ChatComposerChecks {
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         let space = "11111111-1111-4111-8111-111111111111"
         let nextSpace = "55555555-5555-4555-8555-555555555555"
         let alice = "22222222-2222-4222-8222-222222222222"
@@ -124,9 +124,223 @@ import Foundation
         memory.edit(text,in:other)
         memory.discardAccount("account-b")
         memory.updateAccount("account-b")
-        guard let signedBackIn=memory.resume(owner:"account-b",scope:changedSpace) else { preconditionFailure("after sign-out") }
-        precondition(signedBackIn != other && memory.read(signedBackIn).draft.isEmpty)
+        guard let renewed=memory.resume(owner:"account-b",scope:changedSpace) else { preconditionFailure("after sign-out") }
+        precondition(renewed != other && memory.read(renewed).draft.isEmpty)
+        guard let signedBackIn=memory.resume(owner:"account-b",scope:checked) else {preconditionFailure("new space")}
+        let now=ContinuousClock.now
+        let trial=memory.enqueue(wire,text:payload,clearsDraft:true,in:signedBackIn)!
+        precondition(memory.begin(trial,in:signedBackIn))
+        precondition(memory.failed(trial,terminal:false,in:signedBackIn,error:URLError(.networkConnectionLost),now:now))
+        precondition(!memory.begin(trial,in:signedBackIn,automatic:true,now:now))
+        let peerCollision=ContactChat.Message(id:wire.id,seq:1,sender:bob,text:payload,sent:1)
+        precondition(!memory.reconcile([peerCollision],in:signedBackIn))
+        precondition(memory.begin(trial,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(3))))
+        precondition(memory.read(signedBackIn).pending?.wire==wire)
+        precondition(!memory.begin(trial,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(4))))
+        precondition(memory.failed(trial,terminal:false,in:signedBackIn,error:URLError(.timedOut),now:now))
+        let conflict=ContactChat.Message(id:wire.id,seq:2,sender:alice,text:"different message",sent:2)
+        precondition(!memory.reconcile([conflict],in:signedBackIn))
+        precondition(!memory.begin(trial,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(600))))
+        memory.edit("unsent, newer draft",in:signedBackIn)
+        let verified=ContactChat.Message(id:wire.id,seq:2,sender:alice,text:payload,sent:2)
+        precondition(memory.reconcile([verified],in:signedBackIn))
+        precondition(memory.read(signedBackIn).pending==nil && memory.read(signedBackIn).draft=="unsent, newer draft")
+        for error:Error in [URLError(.secureConnectionFailed),URLError(.serverCertificateUntrusted),
+                            CancellationError(),ContactChat.Failure.rejected(429,"slow_down"),ContactChat.Failure.badResponse] {
+            var retry=ContactChat.DeliveryRetry()
+            retry.failed(error,now:now)
+            precondition(!retry.take(now:now.advanced(by:.seconds(600))))
+        }
+        var retry=ContactChat.DeliveryRetry()
+        for i in 0...4 {
+            retry.failed(URLError(.cannotFindHost),now:now)
+            precondition(retry.take(now:now.advanced(by:.seconds(60))) == (i<3))
+        }
+        var expired=ContactChat.DeliveryRetry()
+        expired.failed(URLError(.timedOut),now:now)
+        precondition(!expired.take(now:now.advanced(by:.seconds(901))))
+        let oldLogin=memory.enqueue(wire,text:payload,clearsDraft:false,in:signedBackIn)!
+        precondition(memory.begin(oldLogin,in:signedBackIn))
+        memory.updateAccount(nil)
+        memory.updateAccount("account-b")
+        precondition(memory.failed(oldLogin,terminal:false,in:signedBackIn,error:URLError(.timedOut),now:now))
+        precondition(!memory.begin(oldLogin,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(5))))
+        let rotated=try ContactChat.Scope(space:space,actor:alice,peer:bob,circle:String(repeating:"b",count:64))
+        precondition(memory.resume(owner:"account-b",scope:rotated) != signedBackIn)
+        precondition(!memory.isCurrent(signedBackIn))
+        try checkRelaunch(scope:checked, changed:[rotated,changedPeer,changedActor,changedSpace], client:client)
+        let foregroundScope = try ContactChat.Scope(space:space,actor:alice,peer:bob,circle:circle,cacheOwner:"alice")
+        try await checkForeground(scope:foregroundScope)
+        print("PASS: reconnect backoff, same-wire catch-up, sender/content conflict, key rotation and no TLS or policy replay")
         print("PASS: scoped chat drafts, quotes, search and chronological position survive remount and temporary auth expiry without crossing accounts")
         print("PASS: verified chat send/retry preserves newer edits and rejects stale binding/account callbacks")
+    }
+
+    private actor Relay {
+        let original: ContactChat.Pending
+        let loseAck: Bool
+        var calls: [String] = []
+        init(_ original: ContactChat.Pending, loseAck: Bool) { self.original=original;self.loseAck=loseAck }
+        func request(_ path:String, _ body:Data) throws -> (Int,Data) {
+            calls.append(path)
+            let payload = try JSONSerialization.jsonObject(with:body) as! [String:Any]
+            precondition(payload["space"] as? String == original.space)
+            if path == "/v6/contact/chat/poll" {
+                precondition(payload["after"] as? Int == 0)
+                let delivered = calls.contains("/v6/contact/chat/send")
+                let row: [String:Any] = ["seq":9,"sender":original.sender,"id":original.id,"cipher":original.cipher,"sent":1]
+                return try (200,JSONSerialization.data(withJSONObject:[
+                    "space":original.space,"cursor":delivered ? 9 : 0,"rows":delivered ? [row] : [],"more":false]))
+            }
+            precondition(path == "/v6/contact/chat/send")
+            precondition(payload["cipher"] as? String == original.cipher && payload["id"] as? String == original.id)
+            if loseAck { throw ContactChat.Failure.rejected(502,"contact_unavailable") }
+            return try (200,JSONSerialization.data(withJSONObject:[
+                "space":original.space,"id":original.id,"seq":9,"sent":1]))
+        }
+    }
+
+    @MainActor private static func checkForeground(scope:ContactChat.Scope) async throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        for lost in [false,true] {
+            let disk = ContactChat.HistoryDisk(directory:temp.appendingPathComponent(UUID().uuidString))
+            let memory=ContactChat.ComposerMemory()
+            memory.updateAccount("alice")
+            memory.observeBinding(owner:"alice",space:scope.space)
+            let lease=memory.resume(owner:"alice",scope:scope)!
+            let body="Synthetic foreground chat"
+            let original=try ContactChat.Client(scope:scope,request:{_,_ in throw CancellationError()}).prepare(body)
+            let message=memory.enqueue(original,text:body,clearsDraft:true,in:lease)!
+            let relay=Relay(original,loseAck:lost)
+            let client=ContactChat.Client(scope:scope,request:{try await relay.request($0,$1)})
+            let initial=ContinuousClock.now
+            precondition(memory.begin(message,in:lease))
+            precondition(memory.failed(message,terminal:false,in:lease,error:URLError(.timedOut),now:initial))
+            precondition(memory.pendingForForeground(in:lease,now:initial)==nil)
+            let due=initial.advanced(by:.seconds(5))
+            let view=UUID()
+            memory.opened(view,in:lease)
+            try await memory.catchUpAndDeliver(message,in:lease,client:client,disk:disk,now:{due},authorized:{true})
+            memory.closed(view)
+            try await memory.catchUpAndDeliver(message,in:lease,client:client,disk:disk,now:{due},authorized:{false})
+            let before=await relay.calls
+            precondition(before.isEmpty)
+            do {
+                try await memory.catchUpAndDeliver(message,in:lease,client:client,disk:disk,now:{due},authorized:{true})
+                precondition(!lost)
+            } catch ContactChat.Failure.rejected(502,_) {
+                precondition(lost)
+                let later=initial.advanced(by:.seconds(20))
+                precondition(memory.pendingForForeground(in:lease,now:later)?.wire == original)
+                try await memory.catchUpAndDeliver(message,in:lease,client:client,disk:disk,now:{later},authorized:{true})
+            }
+            let requests=await relay.calls
+            precondition(requests == ["/v6/contact/chat/poll","/v6/contact/chat/send"] + (lost ? ["/v6/contact/chat/poll"] : []))
+            precondition(memory.read(lease).pending==nil && !memory.read(lease).busy)
+        }
+        print("PASS: verified foreground catch-up, no hidden receipts, lost gateway response, visible UI and revoked authorization")
+    }
+
+    @MainActor private static func checkRelaunch(scope:ContactChat.Scope, changed:[ContactChat.Scope],
+                                                 client:ContactChat.Client) throws {
+        typealias Composer = ContactChat.ComposerMemory
+        let owner = "alice", slot = ContactChat.DeliveryStore.slot(owner)
+        var keys: [String:String] = [:], failWrites = false
+        func reopened(_ identity:String = owner, _ audience:ContactChat.Scope = scope,
+                      session:String = "session-test") -> (Composer, Composer.Lease) {
+            let mock = ContactChat.DeliveryStore(sessionHash:session, get:{ keys[$0] }, put:{ name,value in
+                if failWrites { throw CancellationError() }
+                keys[name] = value
+            })
+            let fresh = Composer()
+            fresh.updateAccount(identity)
+            return (fresh, fresh.resume(owner:identity, scope:audience, store:mock)!)
+        }
+        let (first, initial) = reopened()
+        first.edit("unfinished draft",in:initial)
+        precondition(keys.isEmpty)
+        let text = "synthetic queued payload", wire = try client.prepare(text)
+        let queued = first.enqueue(wire,text:text,clearsDraft:true,in:initial)!
+        precondition(first.begin(queued,in:initial))
+        let (interrupted, early) = reopened()
+        precondition(interrupted.read(early).pending?.wire == wire)
+        precondition(!interrupted.begin(interrupted.read(early).pending!,in:early,automatic:true,now:.now.advanced(by:.seconds(60))))
+        precondition(first.failed(queued,terminal:false,in:initial,error:URLError(.notConnectedToInternet)))
+        let sealed = keys[slot]!
+        for value in [text, wire.cipher, wire.id, "session-test", "unfinished draft"] {
+            precondition(!sealed.contains(value) && Data(base64Encoded:sealed)!.range(of:Data(value.utf8)) == nil)
+        }
+        for subject in changed {
+            let (other, lease) = reopened(owner,subject)
+            precondition(other.read(lease).pending == nil)
+        }
+        keys[ContactChat.DeliveryStore.slot("bobby")] = sealed
+        let (other, lease) = reopened("bobby")
+        precondition(other.read(lease).pending == nil)
+        keys[slot] = "broken"
+        let (broken, none) = reopened()
+        precondition(broken.read(none).pending == nil)
+        keys[slot] = sealed
+        let (newLogin, newLease) = reopened(session:"other-session")
+        precondition(!newLogin.begin(newLogin.read(newLease).pending!,in:newLease,automatic:true,now:.now.advanced(by:.seconds(30))))
+        let (reloaded, current) = reopened()
+        let restored = reloaded.read(current).pending!
+        precondition(restored.wire == wire && restored.text == text && reloaded.read(current).draft.isEmpty)
+        precondition(!reloaded.begin(restored,in:current,automatic:true))
+        precondition(reloaded.begin(restored,in:current,automatic:true,now:.now.advanced(by:.seconds(3))))
+        precondition(reloaded.failed(restored,terminal:false,in:current,error:URLError(.serverCertificateUntrusted)))
+        let (untrusted, untrustedLease) = reopened()
+        precondition(!untrusted.begin(untrusted.read(untrustedLease).pending!,in:untrustedLease,automatic:true,now:.now.advanced(by:.seconds(120))))
+        failWrites=true
+        untrusted.abandonPending(in:untrustedLease)
+        precondition(untrusted.read(untrustedLease).storageFailed && untrusted.read(untrustedLease).pending != nil)
+        failWrites=false
+        untrusted.abandonPending(in:untrustedLease)
+        precondition(keys[slot] == nil && untrusted.read(untrustedLease).pending == nil)
+        keys[slot] = sealed
+        let (catchUp, valid) = reopened()
+        let received = ContactChat.Message(id:wire.id,seq:42,sender:scope.actor,text:text,sent:100)
+        precondition(catchUp.reconcile([received], in:valid) && keys[slot] == nil)
+        let location = ContactChat.LocationText.compose(latitude:1,longitude:2,name:"fixture")!
+        for body in [location,ContactChat.QuoteText.compose(location,quoting:"fixture")] {
+            let local = catchUp.enqueue(try client.prepare(body),text:body,clearsDraft:false,in:valid)!
+            let view=UUID(), start=ContinuousClock.now
+            let due=start.advanced(by:.seconds(15))
+            catchUp.opened(view,in:valid)
+            precondition(local.manualOnly && catchUp.begin(local,in:valid))
+            precondition(catchUp.failed(local,terminal:false,in:valid,error:URLError(.timedOut),now:start))
+            precondition(keys[slot] == nil && !catchUp.begin(local,in:valid,automatic:true,now:due))
+            catchUp.closed(view)
+            precondition(catchUp.pendingForForeground(in:valid,now:due)==nil)
+            catchUp.opened(view,in:valid)
+            precondition(!catchUp.begin(local,in:valid,automatic:true,now:due))
+            let (restarted,lease)=reopened()
+            precondition(restarted.read(lease).pending==nil)
+            precondition(catchUp.begin(local,in:valid,automatic:false,now:due))
+            precondition(catchUp.accepted(local,in:valid) && keys[slot]==nil)
+            catchUp.closed(view)
+
+            // Even a previously sealed queue with a valid retry deadline
+            // must not restore a fixed location on launch.
+            let store=ContactChat.DeliveryStore(sessionHash:"session-test",get:{keys[$0]},put:{keys[$0]=$1})
+            var oldPlan=ContactChat.DeliveryRetry()
+            oldPlan.failed(URLError(.networkConnectionLost),now:start)
+            try store.write(local.wire,timing:oldPlan.timing(now:start),owner:owner,scope:scope)
+            let (legacy,oldLease)=reopened()
+            precondition(legacy.read(oldLease).pending==nil)
+            keys[slot]=nil
+        }
+        print("PASS: fixed locations require an explicit tap for send/retry, never automatic after reconnect, navigation or restart")
+        let wall = Date(), instant = ContinuousClock.now
+        var retry = ContactChat.DeliveryRetry()
+        retry.failed(URLError(.timedOut),now:instant)
+        let saved = retry.timing(now:instant,wall:wall)!
+        for elapsed in [-60,901] {
+            var old = ContactChat.DeliveryRetry()
+            old.restore(saved,now:instant,wall:wall.addingTimeInterval(Double(elapsed)))
+            precondition(!old.take(now:instant.advanced(by:.seconds(120))))
+        }
+        print("PASS: encrypted pending relaunch, wire reuse, catch-up, session/owner/pair isolation, clock and storage failure")
     }
 }

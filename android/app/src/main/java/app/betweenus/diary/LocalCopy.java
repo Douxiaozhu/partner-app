@@ -9,9 +9,18 @@ final class LocalCopy {
     static final String[] IDS={"zh-Hans","zh-Hant","en","ja","ko"};
     static final String[] LABELS={"简体中文","繁體中文","English","日本語","한국어"};
     private static volatile JSONObject catalog=new JSONObject();
+    private static volatile boolean loaded;
     private LocalCopy(){}
-    static void install(byte[] bytes) throws Exception {
-        catalog=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+    interface CatalogSource { byte[] read() throws Exception; }
+    // All locales are in the same immutable APK resource. Publish a complete table
+    // once per process, including when a reminder started before the first activity.
+    static void loadIfNeeded(CatalogSource source) throws Exception {
+        if(loaded)return;
+        synchronized(LocalCopy.class){
+            if(loaded)return;
+            catalog=new JSONObject(new String(source.read(),StandardCharsets.UTF_8));
+            loaded=true;
+        }
     }
     static boolean supported(String language){
         for(String id:IDS)if(id.equals(language))return true;

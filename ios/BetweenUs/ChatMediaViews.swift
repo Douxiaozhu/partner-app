@@ -19,6 +19,7 @@ struct ChatMediaPhotoStack: View {
     let sender:String
     let transport:ChatMediaTransport
     let cache:ChatMediaCodec.Cache
+    let generation:UUID?
     let authorized:@MainActor () -> Bool
     let selected:(String)->Void
 
@@ -31,7 +32,7 @@ struct ChatMediaPhotoStack: View {
                         Group {
                             if pointer.id==active {
                                 ChatMediaFrame(pointer:pointer,sender:sender,transport:transport,cache:cache,
-                                               display:true,authorized:authorized,thumbnail:true)
+                                               display:true,authorized:authorized,thumbnail:true,generation:generation)
                             } else {
                                 Color.secondary.opacity(0.25)
                                     .overlay {Image(systemName:"photo").foregroundStyle(.secondary)}
@@ -111,11 +112,15 @@ private struct ChatMediaFrame: View {
     let display:Bool
     let authorized:@MainActor ()->Bool
     let thumbnail:Bool
+    var generation:UUID?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var scale
     @State private var image:UIImage?
     @State private var failed=false
     @State private var loading=false
     @State private var retry=UUID()
+    @State private var requestID:UUID?
 
     var body:some View {
         Group {
@@ -133,22 +138,53 @@ private struct ChatMediaFrame: View {
                     .overlay {if loading {ProgressView().tint(thumbnail ? .secondary : .white)} else {Image(systemName:"photo").foregroundStyle(.secondary)}}
             }
         }
+        .onChange(of:generation) { _,value in
+            if value != nil,image==nil {retry=UUID()}
+        }
         .task(id:display && phase == .active ? retry : nil) {
+            guard !Task.isCancelled else {return}
+            let id=UUID()
+            requestID=id
             image=nil;failed=false;loading=false
             guard display,phase == .active,authorized() else {return}
-            loading=true
-            defer {loading=false}
+            defer {if requestID==id {loading=false}}
             do {
-                let data=try await transport.read(pointer,sender:sender,cache:cache)
-                guard !Task.isCancelled,authorized() else {return}
-                let pixels=try await Task.detached(priority:.userInitiated) {
-                    try ChatMediaPhoto.image(data,pixels:thumbnail ? 480 : 2_400)
-                }.value
-                guard !Task.isCancelled,authorized() else {return}
-                image=UIImage(cgImage:pixels)
-            } catch {if !Task.isCancelled,authorized(){failed=true}}
+                // A fast flick through history should not fetch every passing thumbnail.
+                // Full-screen taps bypass the short visibility check.
+                if thumbnail {try await Task.sleep(for:.milliseconds(85))}
+                guard !Task.isCancelled,requestID==id,authorized() else {return}
+                loading=true
+                let data=try await fetchPhoto()
+                guard !Task.isCancelled,requestID==id,authorized() else {return}
+                let size=thumbnail ? min(480,max(155,Int((155*scale).rounded(.up)))) : 2_400
+                let decode=Task.detached(priority:.userInitiated) {
+                    try Task.checkCancellation()
+                    return try ChatMediaPhoto.image(data,pixels:size)
+                }
+                let pixels=try await withTaskCancellationHandler {
+                    try await decode.value
+                } onCancel: {decode.cancel()}
+                guard !Task.isCancelled,requestID==id,authorized() else {return}
+                let frame=UIImage(cgImage:pixels)
+                withAnimation(reduceMotion ? nil : .easeOut(duration:0.14)) {image=frame}
+            } catch {if !Task.isCancelled,requestID==id,authorized(){failed=true}}
         }
-        .onDisappear {image=nil}
+        .onDisappear {requestID=nil;image=nil;loading=false}
         .accessibilityHidden(phase != .active || !authorized())
+    }
+
+    private func fetchPhoto() async throws -> Data {
+        for delay in [2,10,30] {
+            try Task.checkCancellation()
+            guard authorized() else {throw CancellationError()}
+            do {return try await transport.read(pointer,sender:sender,cache:cache)}
+            catch {
+                guard ContactChat.transient(error) else {throw error}
+                try await Task.sleep(for:.seconds(delay))
+            }
+        }
+        try Task.checkCancellation()
+        guard authorized() else {throw CancellationError()}
+        return try await transport.read(pointer,sender:sender,cache:cache)
     }
 }

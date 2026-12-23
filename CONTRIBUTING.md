@@ -19,4 +19,23 @@ Open a [GitHub issue](https://github.com/Douxiaozhu/partner-app/issues) for non-
 
 PRs should describe what changed, which test commands actually ran and their results, and which platform checks remain. Keep unrelated changes out. Do not commit private files, generated signing material, or production credentials. See [licensing scope](LICENSING.md) before adding code or artwork from other sources.
 
-The [client checks workflow](.github/workflows/checks.yml) runs these checks on GitHub-hosted runners with read-only repository permissions. It does not publish, sign builds, connect to production, or use real accounts.
+## 复现双端检查 / Run both clients locally
+
+在仓库根目录执行。先安装 JDK 17、Node.js 24、Python 3 和带 CryptoKit 的 Swift 工具链。下列互测需要 macOS。将 JSON-java 20240303 的本地路径写入环境变量。互测脚本会核对依赖摘要。完整 iPhone 与 Android 构建分别见 [iPhone](ios/README.md) 和 [Android](android/README.md)。
+
+```bash
+export ORG_JSON_JAR="/absolute/path/to/json-20240303.jar"
+export PARTNER_TEST_SLOW_ROUTE=1
+export TZ=Asia/Shanghai
+python3 .github/scripts/check-repository.py
+bash android/checks/run.sh
+bash ios/Checks/run-domain.sh
+bash docs/testing/interop/run.sh
+bash docs/testing/contact-interop/run.sh
+```
+
+- [手帐测试](docs/testing/interop/README.md)使用临时数据模拟注册、加入、断网、恢复和冲突。
+- [聊天测试](docs/testing/contact-interop/README.md)双向检查文字、JPEG 和 AAC/M4A，并模拟丢失回执。
+- `PARTNER_TEST_SLOW_ROUTE=1` 让 Swift 与 Java 分别运行一次 12.7 秒延迟模拟。完整覆盖安装和联网验证另见[真机验收](docs/testing/paired-acceptance.md)。
+
+The [client checks workflow](.github/workflows/checks.yml) uses read-only repository permissions. The Java and Swift round trips use isolated fixtures. CI does not use real accounts, sign builds, publish artifacts or deploy services.

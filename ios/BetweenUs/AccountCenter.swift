@@ -498,6 +498,14 @@ struct AccountWelcomeView: View {
         }
         .privacySensitive().interactiveDismissDisabled(busy)
         .onAppear { entered = true }
+        .task(id:scene == .active) {
+            guard scene == .active else {return}
+            for await link in SyncPilotWire.pathChanges() {
+                guard !Task.isCancelled,scene == .active else {return}
+                // A network change only clears route state. Never resubmit credentials.
+                SyncPilotWire.observed(link)
+            }
+        }
         .onChange(of:scene) { _,phase in
             if phase == .background {leftAt=ContinuousClock.now;focus=nil}
             if phase == .active {
@@ -657,6 +665,8 @@ struct AccountWelcomeView: View {
                 if stage == .identity, let privacy = URL(string: SharedCipher.host + "/privacy") {
                     Link(L("隐私政策"), destination: privacy).font(.footnote).foregroundStyle(.secondary).frame(minHeight: 44)
                 }
+                SyncConnectionButton { focus = nil }
+                    .font(.subheadline).frame(minHeight: 44)
             }
         }.disabled(busy)
     }
@@ -743,6 +753,183 @@ struct AccountWelcomeView: View {
         .environmentObject(PartnerAccount()).tint(themeColor("玫瑰粉"))
 }
 
+private struct SyncConnectionButton: View {
+    var prepare: () -> Void = {}
+    @State private var presented = false
+
+    var body: some View {
+        Button {
+            prepare()
+            presented = true
+        } label: {
+            Label(L("检查同步连接"), systemImage: "network")
+        }
+        .accessibilityIdentifier("partner.account.checkConnection")
+        .sheet(isPresented: $presented) {
+            SyncConnectionPanel().presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private struct SyncConnectionPanel: View {
+    typealias Service = SyncPilotWire.SyncService
+    typealias Protected = SyncPilotWire.ProtectedService
+    typealias Status = SyncPilotWire.ProbeState
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var states: [Service: Status] = [:]
+    @State private var elapsed: [Service: Int] = [:]
+    @State private var contactStatus: Status?
+    @State private var contactElapsed: Int?
+    @State private var protectedStates: [Protected: Status] = [:]
+    @State private var protectedElapsed: [Protected: Int] = [:]
+    @State private var diaryHost: String?
+    @State private var contactHost: String?
+    @State private var operation: Task<Void, Never>?
+
+    private var limited: Bool {
+        states.values.contains(.limited) || contactStatus == .limited || protectedStates.values.contains(.limited)
+    }
+    private var summary: String {
+        if operation != nil || states.isEmpty { return L("正在检查连接…") }
+        if limited { return L("操作太频繁，请稍后再试。") }
+        if contactStatus == .ready && Service.allCases.allSatisfy({ states[$0] == .ready }) &&
+            Protected.allCases.allSatisfy({ !$0.configured || protectedStates[$0] == .ready }) {
+            return L("服务可达。此次检查未登录账号，也未收发手帐记录。")
+        }
+        return L("本次检查未使用账号或手帐数据。可切换无线局域网和移动数据后再试。")
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Service.allCases, id: \.self) { service in
+                        row(service.title, states[service], elapsed[service])
+                    }
+                    row(L("聊天"), contactStatus, contactElapsed)
+                    ForEach(Protected.allCases.filter(\.configured), id: \.self) { service in
+                        row(service.title, protectedStates[service], protectedElapsed[service], protected: true)
+                    }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if let diaryHost { Text(LF("账号与手帐优先线路 · {0}", diaryHost)) }
+                        if let contactHost { Text(LF("聊天优先线路 · {0}", contactHost)) }
+                        Text(summary)
+                        Text(L("仅检查服务入口，不会上传或下载附件与备份。"))
+                    }
+                }
+                if operation == nil && !states.isEmpty && !limited {
+                    Button(L("重试"), systemImage: "arrow.clockwise", action: check)
+                }
+            }
+            .navigationTitle(L("检查同步连接"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(operation == nil ? L("关闭") : L("取消")) { stop(); dismiss() }
+                }
+            }
+        }
+        .onAppear { if states.isEmpty { check() } }
+        .onDisappear { stop() }
+    }
+
+    private func row(_ title: String, _ status: Status?, _ milliseconds: Int?, protected: Bool = false) -> some View {
+        HStack(spacing: 14) {
+            Group {
+                switch status {
+                case .checking: ProgressView()
+                case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                case .failed, .limited: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .skipped, nil: Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                }
+            }.frame(width: 24).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.medium))
+                Group {
+                    switch status {
+                    case .checking: Text(L("正在检查连接…"))
+                    case .ready: Text(protected ? L("已到达登录验证入口") : L("连接正常"))
+                    case .failed(let message): Text(message)
+                    case .limited: Text(L("操作太频繁，请稍后再试。"))
+                    case .skipped: Text(L("未检查"))
+                    case nil: Text("…")
+                    }
+                }.font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let ms = milliseconds {
+                Spacer(minLength: 0)
+                Text(verbatim: "\(ms) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .animation(reduced ? nil : .smooth(duration: 0.2), value: status)
+    }
+
+    private func check() {
+        guard operation == nil else { return }
+        states = [:]
+        elapsed = [:]
+        contactStatus = nil
+        contactElapsed = nil
+        protectedStates = [:]
+        protectedElapsed = [:]
+        diaryHost = nil
+        contactHost = nil
+        operation = Task { @MainActor in
+            let began = ContinuousClock.now
+            var start = began
+            await SyncPilotWire.checkServices(update: { service, result in
+                let now = ContinuousClock.now
+                switch result {
+                case .checking: start = now
+                case .skipped: break
+                default:
+                    let delta = start.duration(to: now).components
+                    elapsed[service] = max(1, Int(delta.seconds * 1000 + delta.attoseconds / 1_000_000_000_000_000))
+                }
+                states[service] = result
+            })
+            guard !Task.isCancelled else { return }
+            if states.values.contains(.limited) || began.duration(to: .now) > .seconds(25) {
+                contactStatus = .skipped
+            } else {
+                contactStatus = .checking
+                let contactStart = ContinuousClock.now
+                let status = await SyncPilotWire.checkContactService()
+                guard !Task.isCancelled else { return }
+                let delta = contactStart.duration(to: .now).components
+                contactElapsed = max(1, Int(delta.seconds * 1000 + delta.attoseconds / 1_000_000_000_000_000))
+                contactStatus = status
+            }
+            for service in Protected.allCases where service.configured {
+                guard !Task.isCancelled else { return }
+                if limited || began.duration(to: .now) > .seconds(25) {
+                    protectedStates[service] = .skipped
+                    continue
+                }
+                protectedStates[service] = .checking
+                let start = ContinuousClock.now
+                let result = await SyncPilotWire.checkProtectedService(service)
+                guard !Task.isCancelled else { return }
+                let delta = start.duration(to: .now).components
+                protectedElapsed[service] = max(1, Int(delta.seconds * 1000 + delta.attoseconds / 1_000_000_000_000_000))
+                protectedStates[service] = result
+            }
+            guard !Task.isCancelled else { return }
+            diaryHost = SyncPilotWire.diaryHost
+            contactHost = SyncPilotWire.contactHost
+            operation = nil
+        }
+    }
+
+    private func stop() {
+        operation?.cancel()
+        operation = nil
+    }
+}
+
 struct AccountCenterView: View {
     @EnvironmentObject private var account: PartnerAccount
     @Environment(\.scenePhase) private var scene
@@ -778,6 +965,7 @@ struct AccountCenterView: View {
                 }
                 Section {
                     NavigationLink { PartnerBindingView() } label: { Label(L("绑定另一半"), systemImage: "person.2") }
+                    SyncConnectionButton()
                     if account.profile?.accountNumber != nil {
                         Button { showPasswordSheet = true } label: {
                             Label(L(account.passwordConfigured == true ? "修改密码" : "设置密码"), systemImage: "lock.rotation")

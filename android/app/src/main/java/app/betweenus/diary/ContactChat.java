@@ -340,9 +340,12 @@ final class ContactChat {
             String wire = seal(Kind.CHAT, scope.key, aad(Kind.CHAT, scope.space, scope.actor, id, 0), clear);
             return new Pending(scope.space, scope.actor, id, wire);
         }
-        Receipt send(Pending pending) throws Exception {
+        String preview(Pending pending) throws Exception {
             if (!scope.space.equals(pending.space) || !scope.actor.equals(pending.sender)) throw local("bad_scope");
-            decodeText(pending.sender, pending.id, pending.cipher);
+            return decodeText(pending.sender, pending.id, pending.cipher);
+        }
+        Receipt send(Pending pending) throws Exception {
+            preview(pending);
             JSONObject result = perform("/v6/contact/chat/send",
                 new JSONObject().put("space", pending.space).put("id", pending.id).put("cipher", pending.cipher));
             if (!scope.space.equals(string(result, "space")) || !pending.id.equals(string(result, "id"))) throw local("bad_response");
@@ -412,6 +415,7 @@ final class ContactChat {
                 if (value.length() != 1 || blank(text)) throw local("invalid_cipher");
                 return text;
             } catch (Exception ignored) { throw local("invalid_cipher"); }
+            finally { java.util.Arrays.fill(clear,(byte)0); }
         }
     }
 

@@ -100,14 +100,26 @@ public final class MainActivity extends Activity {
     private String mirrorStamp;
     private boolean ignorePriorMirrorResult;
     private DiaryModel model;
-    // Never display gift rows from the paired mirror. The original local book owns them.
+    // New gifts and capsules always belong to the original private book. Older
+    // local-only capsules in a paired mirror remain readable in their old scope.
     private DiaryModel personalExpenses;
+    private DiaryModel personalBook(){return disk.isMirror()?personalExpenses:model;}
+    private boolean personalCapsule(JSONObject item){
+        if(item==null)return true;
+        if(time(item,"unlock")==0)return false;
+        DiaryModel personal=personalBook();
+        return personal!=null&&time(personal.get("journals",str(item,"id")),"unlock")!=0;
+    }
+    private static boolean privateGroup(String section){
+        return "expensesV2".equals(section)||"capsules".equals(section);
+    }
+    private static String photoSection(String group){return "capsules".equals(group)?"journals":group;}
     private DiaryModel expensesFor(String kind){
         if(!"送礼".equals(kind)||!disk.isMirror())return model;
         return personalExpenses==null?new DiaryModel():personalExpenses;
     }
     private DiaryStore photoStore(String section) {
-        return "expensesV2".equals(section)&&disk.isMirror()?new DiaryStore(getApplicationContext()):disk;
+        return privateGroup(section)&&disk.isMirror()?new DiaryStore(getApplicationContext()):disk;
     }
     private LinearLayout content;
     private int tab=0, planMode=0, memoriesMode=0;
@@ -155,7 +167,6 @@ public final class MainActivity extends Activity {
         enableChromeWindow();
         navigationHost=new FrameLayout(this);
         setContentView(navigationHost);
-        ReminderReceiver.ensureChannels(this);
         if (state!=null) {
             tab=state.getInt("tab"); planMode=state.getInt("plan"); memoriesMode=state.getInt("memories");
             ignorePriorMirrorResult=state.getBoolean("scopeWasMirror",false);
@@ -320,9 +331,7 @@ public final class MainActivity extends Activity {
     private final java.util.concurrent.atomic.AtomicBoolean journalVisible=new java.util.concurrent.atomic.AtomicBoolean();
     private DiaryJournalForeground journalWorker;
     private boolean journalRunning;
-    private long nextJournalPoll;
-    private int journalNetworkFailures;
-    private long journalRateLimitUntil;
+    private final JournalSchedule journalSchedule=new JournalSchedule();
     private android.net.ConnectivityManager.NetworkCallback journalConnection;
 
     private void startJournalConnectionWatcher(){
@@ -330,21 +339,21 @@ public final class MainActivity extends Activity {
         android.net.ConnectivityManager service=getSystemService(android.net.ConnectivityManager.class);
         if(service==null)return;
         android.net.ConnectivityManager.NetworkCallback listener=new android.net.ConnectivityManager.NetworkCallback(){
-            private android.net.Network validated;
-            @Override public void onCapabilitiesChanged(android.net.Network net,android.net.NetworkCapabilities flags){
-                boolean ready=flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    &&flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-                if(!ready){if(net.equals(validated))validated=null;return;}
-                if(net.equals(validated))return;
-                validated=net;
+            private void changed(android.net.Network net,boolean internet,boolean validated){
                 journalHandler.post(()->{
                     if(journalConnection!=this||!alive()||!started)return;
-                    long now=SystemClock.elapsedRealtime();
-                    if(now<journalRateLimitUntil)return;
-                    nextJournalPoll=0;queueJournal(0);
+                    if(journalSchedule.networkChanged(net,internet,validated)){
+                        privateSchedule.connected();
+                        queueJournal(0);schedulePrivateBackup(1200);queueChatRecovery(900,true);
+                    }
                 });
             }
-            @Override public void onLost(android.net.Network net){if(net.equals(validated))validated=null;}
+            @Override public void onCapabilitiesChanged(android.net.Network net,android.net.NetworkCapabilities flags){
+                changed(net,flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    &&!flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                    flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+            }
+            @Override public void onLost(android.net.Network net){changed(net,false,false);}
         };
         try{service.registerDefaultNetworkCallback(listener);journalConnection=listener;}
         catch(RuntimeException ignored){/* Timed retry remains available. */}
@@ -359,13 +368,20 @@ public final class MainActivity extends Activity {
     private static boolean journalNetworkFailure(Exception error){
         if(error instanceof SyncPilot.Problem)return ((SyncPilot.Problem)error).status>=500;
         return error instanceof java.net.SocketException||error instanceof java.net.SocketTimeoutException||
-               error instanceof java.net.UnknownHostException || error instanceof javax.net.ssl.SSLException;
+               error instanceof java.net.UnknownHostException || error instanceof javax.net.ssl.SSLException ||
+               error instanceof java.io.EOFException;
     }
     private String journalState="";
     private String receiveScope,receiveAccount;
     private boolean receivingMirror;
-    private String deferredMirrorStatus;
     private final Runnable journalTick=this::pumpJournal;
+    private Runnable journalTapFeedback;
+
+    private void endJournalTap(){
+        Runnable reset=journalTapFeedback;
+        journalTapFeedback=null;
+        if(reset!=null)reset.run();
+    }
 
     private void queueJournal(long delay){
         journalHandler.removeCallbacks(journalTick);
@@ -374,13 +390,15 @@ public final class MainActivity extends Activity {
     private void pumpJournal(){
         if(!alive()||!started)return;
         if(!journalVisible.get()||checkingAccount||onboardingRequired||isLocked()||busy||journalRunning||model==null||
-           editorOwner!=null||launchingExternal!=-1||!sheets.isEmpty()||!privateDialogs.isEmpty()||pages.top()!=null){
+           editorOwner!=null||launchingExternal!=-1||!sheets.isEmpty()||hasPrivateDialogs()||pages.top()!=null){
             queueJournal(4000);return;
         }
-        long remaining=Math.max(nextJournalPoll,journalRateLimitUntil)-SystemClock.elapsedRealtime();
+        long remaining=journalSchedule.remaining(SystemClock.elapsedRealtime());
         if(remaining>0){queueJournal(remaining);return;}
         journalRunning=true;
-        if(journalWorker==null)journalWorker=new DiaryJournalForeground(getApplicationContext(),journalVisible::get);
+        journalSchedule.begin();
+        if(journalWorker==null)journalWorker=new DiaryJournalForeground(getApplicationContext(),
+            ()->journalVisible.get()&&journalSchedule.active());
         final String requested=receiveScope,requestedAccount=receiveAccount;
         try{
             journalNetwork.execute(()->{
@@ -389,41 +407,45 @@ public final class MainActivity extends Activity {
                 DiaryJournalForeground.Result current=result;Exception problem=failure;
                 runOnUiThread(()->{
                     journalRunning=false;
-                    boolean slow=problem instanceof SyncPilot.Problem&&((SyncPilot.Problem)problem).status==429;
-                    if(!alive()||!started||!journalVisible.get()||isLocked())return;
+                    boolean slow=problem instanceof SyncPilot.Problem && ((SyncPilot.Problem)problem).cooldownSeconds()>0;
                     boolean transientError=journalNetworkFailure(problem);
-                    journalNetworkFailures=transientError?Math.min(2,journalNetworkFailures+1):0;
-                    final long pollDelay=slow?70000L:(current!=null&&current.more?225L:(16000L<<journalNetworkFailures));
-                    nextJournalPoll=SystemClock.elapsedRealtime()+pollDelay;
-                    if(slow)journalRateLimitUntil=nextJournalPoll;
+                    long pollDelay=journalSchedule.finish(SystemClock.elapsedRealtime(),slow,transientError,current!=null&&current.more);
+                    if(!alive()||!started||!journalVisible.get())return;
+                    if(isLocked()||!journalSchedule.canDisplay()||waitingForWrite){endJournalTap();queueJournal(pollDelay);return;}
                     String previousState=journalState;
                     if(requested!=null&&requested.equals(receiveScope)&&
                        ((current!=null&&(current.mirror!=null||current.detached))||(problem!=null&&!slow&&!transientError)))receiveScope=null;
                     if(requested!=null&&current!=null&&current.detached){
                         journalState="当前账号或绑定不可用，未重新接收。";
+                        endJournalTap();
                         if(tab==0)redraw();
-                        queueJournal(16000);return;
+                        queueJournal(pollDelay);return;
                     }
                     if(current!=null){
-                        journalState=current.status;
-                        if(current.detached){if(disk.isMirror())selectPairedDiary(null,null);}
-                        else if(current.mirror!=null){
-                            if(requested!=null)deferredMirrorStatus=current.status;
-                            if(requested!=null||!disk.isMirror())journalState="正在打开本机同步记录。";
-                            receivingMirror=selectPairedDiary(current.mirror,journalVisible::get,()->{
-                                String next=deferredMirrorStatus==null?current.status:deferredMirrorStatus;
-                                deferredMirrorStatus=null;
-                                if(!next.equals(journalState)){journalState=next;if(tab==0)redraw();}
-                            });
+                        if(current.mirror==null){
+                            journalState=current.status;
+                            if(current.detached&&disk.isMirror())selectPairedDiary(null,null);
+                        }else{
+                            // The worker finished, but the displayed model may still be older.
+                            journalState="正在打开本机同步记录。";
+                            Runnable tapped=journalTapFeedback;
+                            receivingMirror=selectPairedDiary(current.mirror,
+                                ()->journalVisible.get()&&journalSchedule.canDisplay(),requested!=null,reloaded->{
+                                    journalState=current.status;
+                                    if(!reloaded&&tapped!=null)tapped.run();
+                                    if(!reloaded&&tab==0&&!previousState.equals(journalState))redraw();
+                                });
                             if(!receivingMirror)journalState="本机记录尚未打开，稍后重试。";
                         }
                     }else if(problem!=null){
                         if(transientError||slow){
-                            String connection=slow?null:SyncPilot.connectionMessage(problem);
+                            String connection=slow?"操作太频繁，请稍等片刻。":SyncPilot.connectionMessage(problem);
                             journalState=connection!=null?connection:(requested==null?"网络暂不可用，稍后自动重试。本机改动已保留。":"连接暂不稳定，稍后自动继续接收。");
+                            if(!disk.isMirror()&&requested==null)
+                                journalState=t(journalState)+"\n"+t("当前显示的是本机原手帐。要编辑共同手帐，请等它打开后再操作。");
                         }else if(problem instanceof SyncPilot.Problem){
                             SyncPilot.Problem api=(SyncPilot.Problem)problem;
-                            if(api.status==401||"pair_required".equals(api.code)||"space_changed".equals(api.code)){
+                            if(api.endsJournalSession()){
                                 FILES.execute(()->ReminderReceiver.detach(getApplicationContext(),null,false));
                                 if(disk.isMirror())selectPairedDiary(null,null);
                             }
@@ -432,7 +454,8 @@ public final class MainActivity extends Activity {
                             journalState=LocalCopy.presentError(appLanguage,problem,"同步暂未完成，原记录和本机编辑已保留。");
                         }
                     }
-                    if(!busy&&!receivingMirror&&!waitingForWrite&&pages.top()==null&&sheets.isEmpty()&&privateDialogs.isEmpty()&&!previousState.equals(journalState)&&tab==0)redraw();
+                    endJournalTap();
+                    if(!busy&&!receivingMirror&&!waitingForWrite&&pages.top()==null&&sheets.isEmpty()&&!hasPrivateDialogs()&&!previousState.equals(journalState)&&tab==0)redraw();
                     queueJournal(pollDelay);
                 });
             });
@@ -441,9 +464,9 @@ public final class MainActivity extends Activity {
 
     /** Only the authenticated foreground coordinator may call this. No external intent carries a lease. */
     boolean selectPairedDiary(DiaryStore target, java.util.function.BooleanSupplier lease) {
-        return selectPairedDiary(target,lease,()->{});
+        return selectPairedDiary(target,lease,false,ignored->{});
     }
-    private boolean selectPairedDiary(DiaryStore target, java.util.function.BooleanSupplier lease,Runnable shown) {
+    private boolean selectPairedDiary(DiaryStore target, java.util.function.BooleanSupplier lease,boolean forceReload,java.util.function.Consumer<Boolean> shown) {
         if(!alive()||!started||isLocked()||busy||model==null||launchingExternal!=-1||pendingImport!=null||
            cameraUri!=null||!imageGroup.isEmpty()||editorOwner!=null)return false;
         if(target!=null&&(!target.isMirror()||lease==null||!lease.getAsBoolean()))return false;
@@ -461,16 +484,21 @@ public final class MainActivity extends Activity {
                        (target!=null&&!lease.getAsBoolean()))return;
                     boolean sameScope=java.util.Objects.equals(before.scope(),chosen.scope());
                     // An explicit reacquire also refreshes the UI model even if the on-disk bytes match.
-                    if(deferredMirrorStatus==null&&sameScope&&r!=null&&r.stamp.equals(mirrorStamp)){personalExpenses=own;shown.run();return;}
-                    if(sameScope&&(pages.top()!=null||!sheets.isEmpty()||!privateDialogs.isEmpty()))return;
+                    if(!forceReload&&sameScope&&r!=null&&r.stamp.equals(mirrorStamp)){personalExpenses=own;shown.accept(false);return;}
+                    if(sameScope&&(pages.top()!=null||!sheets.isEmpty()||hasPrivateDialogs()))return;
                     clearRoutes();
                     for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
                     for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
                     scrollPositions.clear();photoCache.evictAll();afterUnlock=null;writeSuccess=null;
                     disk=chosen;model=loaded;personalExpenses=own;mirrorStamp=r==null?null:r.stamp;bootError=null;if(!sameScope){if(tab!=ConversationLayout.CHAT_HUB)tab=0;planMode=0;memoriesMode=0;}
-                    redraw();shown.run();openFromNotification(getIntent());
+                    shown.accept(true);redraw();openFromNotification(getIntent());
                 });
-            }catch(Exception e){runOnUiThread(()->{busy=false;receivingMirror=false;deferredMirrorStatus=null;if(alive()&&disk==before)showWhenUnlocked(()->error(message(e)));});}
+            }catch(Exception e){runOnUiThread(()->{
+                busy=false;receivingMirror=false;
+                if(!alive()||disk!=before||(target!=null&&!lease.getAsBoolean()))return;
+                if(target!=null)journalState="本机记录尚未打开，稍后重试。";
+                showWhenUnlocked(()->{if(tab==0)redraw();error(message(e));});
+            });}
         });
         return true;
     }
@@ -479,12 +507,15 @@ public final class MainActivity extends Activity {
         bootError=null;model=null;redraw();
         FILES.execute(()->{
             try {
-                try(InputStream in=getResources().openRawResource(R.raw.partner_copy)){LocalCopy.install(DiaryStore.readBounded(in,2*1024*1024));}
-                catch(Exception ignored){} // Chinese remains usable if packaged translations are invalid.
+                ReminderReceiver.loadCopy(getApplicationContext());
+                // Avoid blocking the first frame on the resource parser and notification IPC.
+                try{ReminderReceiver.ensureChannels(getApplicationContext());}
+                catch(RuntimeException unavailable){ /* The receiver checks again before posting. */ }
                 boolean required=AccountActivity.requiresSignIn(this);
                 DiaryModel loaded=disk.load();rememberBackupBaseline(loaded);runOnUiThread(()->{
                 if(!alive())return;
                 onboardingRequired=required;checkingAccount=false;model=loaded;redraw();
+                queueChatRecovery(1500,false);
                 maybeShowWelcome();
                 Runnable pending=afterLoad;afterLoad=null;
                 if(pending!=null)pending.run();
@@ -833,7 +864,7 @@ public final class MainActivity extends Activity {
         }else{
             beginTabChrome(root,scroll);
             placeTabHeading(content,tab);
-            if(tab==0&&!journalState.isEmpty())hint(content,t(journalState));
+            if(tab==0&&!journalState.isEmpty())homeJournalStatus();
             if(tab==1)hint(content,t("留一点期待给未来"));
             if(tab==0)home();
             else if(tab==1)plans();
@@ -942,7 +973,41 @@ public final class MainActivity extends Activity {
     private int[] dockPalette(){
         return new int[]{DiaryColor.mix(bg,paper,night?0.70:0.86),stroke,accent,muted,soft};
     }
-    private final ExecutorService musicNetwork=Executors.newSingleThreadExecutor();
+    // Music lookup and occasional delivery share one foreground worker. It can
+    // retire while idle and never blocks journal, storage, or main-thread work.
+    private final ExecutorService musicNetwork=new java.util.concurrent.ThreadPoolExecutor(0,1,30,
+        java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.LinkedBlockingQueue<>());
+    private volatile boolean chatResumed;
+    private volatile long chatEpoch;
+    private boolean chatRecovering,chatReconnected;
+    private final Runnable chatRecoveryTick=this::recoverChat;
+    private void queueChatRecovery(long delay,boolean connected){
+        if(!chatResumed||!alive()||!started||isLocked()||contactInFlight)return;
+        chatReconnected|=connected;
+        journalHandler.removeCallbacks(chatRecoveryTick);
+        journalHandler.postDelayed(chatRecoveryTick,delay);
+    }
+    private void recoverChat(){
+        if(chatRecovering||!chatResumed||!privateReady()||checkingAccount||onboardingRequired||contactInFlight||
+                model.archived()||!DeviceAuthentication.interactive(this))return;
+        long epoch=chatEpoch,generation=AppLockTrips.PROCESS.generation();
+        boolean connected=chatReconnected;
+        chatReconnected=false;chatRecovering=true;
+        musicNetwork.execute(()->{
+            long wait=-1L;
+            try{
+                wait=PartnerContactActivity.deliverPending(this,()->chatResumed&&journalVisible.get()&&epoch==chatEpoch&&
+                    generation==AppLockTrips.PROCESS.generation(),connected);
+            }catch(InterruptedException paused){Thread.currentThread().interrupt();}
+            catch(Exception invalid){/* Retain the sealed submission for reconciliation in the conversation. */}
+            final long delay=wait;
+            runOnUiThread(()->{
+                chatRecovering=false;
+                if(epoch!=chatEpoch||chatReconnected)queueChatRecovery(1000,false);
+                else if(delay>=0)queueChatRecovery(Math.max(500L,delay),false);
+            });
+        });
+    }
 
     private void chatMusicHub(){
         entry(content,t("两人聊天"),"",R.drawable.tab_chat,()->openContact(true));
@@ -1112,6 +1177,56 @@ public final class MainActivity extends Activity {
     }
     private java.util.EnumSet<HomeSummary.Card> visibleSummary() {
         return HomeSummary.decode(getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE).getString("home_summary_cards",null));
+    }
+    private void homeJournalStatus(){
+        // Only show a sync action after the authenticated worker has opened the shared diary.
+        // During setup, recovery or a cold offline start keep the original explanatory hint.
+        if(!disk.isMirror()||mirrorStamp==null||receiveScope!=null){
+            hint(content,t(journalState));return;
+        }
+        DiaryStore owner=disk;
+        Configuration config=getResources().getConfiguration();
+        boolean stack=config.fontScale>=1.3f||config.screenWidthDp<350;
+        LinearLayout tile=stack?column():row();
+        tile.setBackground(round(paper,18));tile.setPadding(dp(14),dp(11),dp(12),dp(11));
+        content.addView(tile,-1,-2);
+        LinearLayout words=column();
+        tile.addView(words,stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+        words.addView(iconText(R.drawable.ic_people,t("手帐同步"),16,ink));
+        TextView status=label(t(journalState),13,muted,false);
+        status.setPadding(0,dp(4),0,0);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        words.addView(status);
+        Button sync=new Button(this);
+        sync.setText(t("立即同步"));sync.setAllCaps(false);sync.setTextColor(accent);sync.setTextSize(15);
+        sync.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        sync.setMinHeight(dp(48));sync.setMinimumHeight(dp(48));sync.setStateListAnimator(null);
+        sync.setPadding(dp(14),dp(8),dp(14),dp(8));touch(sync,soft,16);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(stack?-1:-2,-2);
+        if(stack)lp.topMargin=dp(10);else lp.setMarginStart(dp(10));
+        tile.addView(sync,lp);
+        sync.setOnClickListener(v->{
+            if(!alive()||!started||!journalVisible.get()||isLocked()||tab!=0||tile.getParent()!=content||
+               disk!=owner||receiveScope!=null||pages.top()!=null||!sheets.isEmpty()||hasPrivateDialogs())return;
+            if(busy||waitingForWrite||receivingMirror||(journalRunning&&!journalSchedule.active())){
+                toast(t("正在处理…"));return;
+            }
+            long now=SystemClock.elapsedRealtime();
+            if(!journalSchedule.requestNow(now,journalRunning)){
+                if(journalSchedule.throttled(now))toast(t("操作太频繁，请稍等片刻。"));
+                return;
+            }
+            // Use the normal foreground path, including its session, consent and outbox checks.
+            if(!journalRunning){journalHandler.removeCallbacks(journalTick);pumpJournal();}
+            if(!journalRunning)return;
+            haptic(sync,false);sync.setEnabled(false);sync.setAlpha(0.55f);
+            status.setText(t("正在同步…"));
+            journalTapFeedback=()->{
+                if(tile.getParent()!=content)return;
+                sync.setEnabled(true);sync.setAlpha(1f);
+                status.setText(t(journalState));
+            };
+        });
     }
     private void home() {
         long now=System.currentTimeMillis();
@@ -1425,17 +1540,21 @@ public final class MainActivity extends Activity {
                 Runnable success=writeSuccess;writeSuccess=null;
                 if(!alive()||disk!=target)return;
                 if(problem!=null){showWhenUnlocked(()->error(message(problem)));return;}
-                model=next;mirrorStamp=verifiedStamp;redraw();if(success!=null)showWhenUnlocked(success);
-                if(target.isMirror()){nextJournalPoll=0;queueJournal(225);}
+                model=next;mirrorStamp=verifiedStamp;
+                if(target.isMirror()){
+                    journalState="已保存在本机，等待同步。";
+                    journalSchedule.saved();queueJournal(225);
+                }
+                redraw();if(success!=null)showWhenUnlocked(success);
             });
         });
     }
-    private void commitExpense(String kind,Change change,Runnable onDiskFailure)throws Exception {
-        if(!"送礼".equals(kind)||!disk.isMirror()){
+    private void commitScoped(boolean personal,Change change,Runnable onDiskFailure)throws Exception {
+        if(!personal||!disk.isMirror()){
             commit(change,onDiskFailure);return;
         }
         if(model==null||model.archived()||personalExpenses==null)
-            throw new IllegalArgumentException("无法打开本机礼物记录。");
+            throw new IllegalArgumentException("本机记录尚未打开，稍后重试。");
         if(busy)throw new IllegalArgumentException("有一个文件任务正在处理，请稍后。");
         final DiaryStore selected=disk;
         final DiaryStore local=new DiaryStore(getApplicationContext());
@@ -1461,7 +1580,7 @@ public final class MainActivity extends Activity {
             });
         });
     }
-    private void commitExpense(String kind,Change change)throws Exception{commitExpense(kind,change,()->{});}
+    private void commitExpense(String kind,Change change)throws Exception{commitScoped("送礼".equals(kind),change,()->{});}
     private void afterDurable(Runnable action){
         if(!waitingForWrite){showWhenUnlocked(action);return;}
         Runnable prior=writeSuccess;writeSuccess=prior==null?action:()->{prior.run();action.run();};
@@ -2854,7 +2973,20 @@ public final class MainActivity extends Activity {
         }
         section(ui,capsules?t("写给未来的信"):t("记下普通但想念的一天"));
         boolean any=false;
-        for(JSONObject item:model.order("journals","when",false)){
+        List<JSONObject> entries=model.order("journals","when",false);
+        if(capsules&&disk.isMirror()&&personalBook()!=null){
+            DiaryModel personal=personalBook();
+            java.util.Set<String> privateIDs=new java.util.HashSet<>();
+            List<JSONObject> privateRows=new ArrayList<>();
+            for(JSONObject row:personal.list("journals"))if(time(row,"unlock")!=0){
+                privateIDs.add(str(row,"id"));privateRows.add(row);
+            }
+            entries.removeIf(row->time(row,"unlock")!=0&&(privateIDs.contains(str(row,"id"))||
+                DiaryStore.retiredCapsule(personal,disk.reminderOwner(),str(row,"id"))));
+            entries.addAll(privateRows);
+            entries.sort(java.util.Comparator.comparingLong((JSONObject row)->time(row,"when")).reversed());
+        }
+        for(JSONObject item:entries){
             if(MusicLink.isEntry(item)||(time(item,"unlock")!=0)!=capsules)continue;
             any=true;
             reportJournalRow(ui,item,now);
@@ -2868,7 +3000,7 @@ public final class MainActivity extends Activity {
         String title=MemoryReports.sealed(item,now)?t("尚未开启的时光胶囊"):str(item,"title");
         String subtitle=when!=0?reportFormat("开启日期 · {0}",stamp(when)):date(time(item,"when"));
         entry(ui,title,subtitle,R.drawable.ic_journal,()->{
-            JSONObject latest=model.get("journals",str(item,"id"));
+            JSONObject latest=(personalCapsule(item)?personalBook():model).get("journals",str(item,"id"));
             if(latest!=null)journalDetail(latest);
         });
     }
@@ -2884,6 +3016,7 @@ public final class MainActivity extends Activity {
         long now=System.currentTimeMillis();
         When when=new When(ui,t("记录日期"),current==null?now:time(current,"when"),false);
         When unlock=capsule&&current==null?new When(ui,t("开启日期与时间"),now+30L*86400000,true):null;
+        boolean privateBook=capsule&&personalCapsule(current);
         if(capsule){
             if(current!=null)hint(ui,reportFormat("开启日期 · {0}",stamp(time(current,"unlock"))));
             hint(ui,t("开启时间只限制 App 内的阅读，不是加密封存。导出的备份包含原文。"));
@@ -2897,16 +3030,18 @@ public final class MainActivity extends Activity {
             put(item,"when",when.value);
             if(unlock!=null)put(item,"unlock",unlock.value);
             saved[0]=str(item,"id");
-            commit(d->d.save("journals",item));
+            commitScoped(privateBook,d->d.save("journals",item),()->{});
         },()->{
             refreshJournalPanels();
-            JSONObject updated=model.get("journals",saved[0]);
+            JSONObject updated=(privateBook?personalBook():model).get("journals",saved[0]);
+            if(capsule&&!privateBook)schedulePrivateBackup(6000);
             if(updated!=null)journalDetail(updated);
         });
     }
 
     private void journalDetail(JSONObject item) {
         String id=str(item,"id");
+        boolean privateBook=personalCapsule(item);
         long unlock=time(item,"unlock"),now=System.currentTimeMillis();
         boolean sealed=MemoryReports.sealed(item,now);
         detail(sealed?t("时光胶囊"):str(item,"title"),(ui,route)->{
@@ -2915,7 +3050,7 @@ public final class MainActivity extends Activity {
                 Runnable reopen=()->{
                     refreshJournalPanels();
                     route.dismiss();
-                    JSONObject latest=model.get("journals",id);if(latest!=null)journalDetail(latest);
+                    JSONObject latest=(privateBook?personalBook():model).get("journals",id);if(latest!=null)journalDetail(latest);
                 };
                 action(ui,t("刷新开启状态"),reopen,false);
                 ui.postDelayed(new Runnable(){
@@ -2930,11 +3065,14 @@ public final class MainActivity extends Activity {
                 LinearLayout writing=card(ui,paper);
                 hint(writing,date(time(item,"when")));
                 TextView body=label(str(item,"body"),16,ink,false);body.setTextIsSelectable(true);writing.addView(body);
-                photoTools(ui,route,"journals",id,array(item,"photos"));
+                photoTools(ui,route,privateBook?"capsules":"journals",id,array(item,"photos"));
                 action(ui,t("编辑日记"),()->editFrom(route,()->journalEditor(item)),false);
             }
             action(ui,t("删除日记"),()->confirm(t("删除这条日记？"),t("此操作不能撤销。"),()->{
-                try{commit(d->d.remove("journals",id));afterDurable(()->{refreshJournalPanels();route.dismiss();});}
+                try{commitScoped(privateBook,d->d.remove("journals",id),()->{});afterDurable(()->{
+                    if(unlock!=0&&!privateBook)schedulePrivateBackup(6000);
+                    refreshJournalPanels();route.dismiss();
+                });}
                 catch(Exception failure){error(message(failure));}
             }),false);
         });
@@ -3142,6 +3280,7 @@ public final class MainActivity extends Activity {
                 usage.setText(tf("照片占用 %1$s",android.text.format.Formatter.formatShortFileSize(this,bytes)));});
         });
         backupPrompt(content,System.currentTimeMillis());
+        entry(content,t("个人加密云备份"),cloudConfigured()?t("私人手帐与轨迹 · 仅本人可恢复"):t("此版本尚未接入个人云备份。"),this::openPrivateBackup);
         entry(content,t("导出本地备份"),tf("%1$d 张照片 · 保存到你选择的文件位置",model.usedMedia().size()),this::exportPicker);
         entry(content,t("从备份恢复"),t("支持 Android v1–v3 与 iPhone v1–v5"),this::importPicker);
         hint(content,t("可选择导出普通备份或口令加密备份。只想留在本机时，请选择设备文件夹。"));
@@ -3710,7 +3849,7 @@ public final class MainActivity extends Activity {
     @Override public void onConfigurationChanged(Configuration newConfig){
         super.onConfigurationChanged(newConfig);
         // Geometry/insets update in place. Keep an unsaved form/route alive through rotation and appearance changes.
-        if(pages.top()==null&&sheets.isEmpty()&&privateDialogs.isEmpty()&&editorOwner==null)redraw();
+        if(pages.top()==null&&sheets.isEmpty()&&!hasPrivateDialogs()&&editorOwner==null)redraw();
         else { night=(newConfig.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
             WindowChrome.appearance(getWindow(),night); }
     }
@@ -3732,8 +3871,14 @@ public final class MainActivity extends Activity {
         }else privacyCover=false;
         stoppedAt=-1L;
     }
+    @Override protected void onPause(){
+        chatResumed=false;chatEpoch++;journalHandler.removeCallbacks(chatRecoveryTick);
+        super.onPause();
+    }
     @Override protected void onStop(){
-        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);stopJournalConnectionWatcher();
+        journalVisible.set(false);journalSchedule.stopped();endJournalTap();journalHandler.removeCallbacks(journalTick);stopJournalConnectionWatcher();
+        privateEpoch++;journalHandler.removeCallbacks(privateBackupTick);
+        if(backupSheet!=null){backupSheet.dismiss();backupSheet=null;}
         started=false;stoppedAt=SystemClock.elapsedRealtime();
         if(lockEnabled()){
             privacyCover=true;
@@ -3766,7 +3911,9 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPostResume(){
         super.onPostResume();
-        journalVisible.set(true);startJournalConnectionWatcher();queueJournal(1000);
+        chatResumed=true;
+        if(!journalVisible.getAndSet(true))journalSchedule.wake();
+        startJournalConnectionWatcher();queueJournal(1000);
         reloadAccountHeader();
         if(privacyCover){
             boolean verifiedReturn=DeviceAuthentication.interactive(this)&&lockGeneration==AppLockTrips.PROCESS.generation()&&
@@ -3785,6 +3932,8 @@ public final class MainActivity extends Activity {
     }
     private void runAfterUnlock(){
         if(!started||isLocked()||!alive())return;
+        queueChatRecovery(1500,false);
+        schedulePrivateBackup(1200);
         restoreExternalWindows();
         Runnable pending=afterUnlock;afterUnlock=null;
         if(pending!=null)pending.run();
@@ -3820,9 +3969,12 @@ public final class MainActivity extends Activity {
         if(completion!=null)showWhenUnlocked(completion);
         runAfterUnlock();
     }
+    private boolean hasPrivateDialogs(){
+        return JournalSchedule.hasOpenDialogs(privateDialogs,suspendedWindows,Dialog::isShowing);
+    }
     private <D extends android.app.Dialog> D protect(D dialog){
         // List only live windows; hook all our Builder-created dialogs including nested actions.
-        privateDialogs.removeIf(d->!d.isShowing()&&!suspendedWindows.contains(d));
+        hasPrivateDialogs();
         if(lockEnabled()&&dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         privateDialogs.add(dialog);
         return dialog;
@@ -3834,7 +3986,7 @@ public final class MainActivity extends Activity {
     }
     private static final int CAPTURE_GRANTS=Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION;
     private void photoTools(LinearLayout ui,RouteHandle dialog,String group,String record,JSONArray photos){
-        gallery(ui,photos);
+        gallery(ui,photos,photoStore(group));
         if(photos.length()<32){
             action(ui,t("拍照"),()->{dialog.dismiss();takePhoto(group,record);},false);
             action(ui,t("从相册添加"),()->{dialog.dismiss();pickImages(group,record);},false);
@@ -3844,22 +3996,27 @@ public final class MainActivity extends Activity {
             for(int i=0;i<labels.length;i++)labels[i]=tf("第 %1$d 张照片",i+1);
             action(ui,t("删除单张照片…"),()->chooseSheet(t("选择要删除的照片"),labels,-1,n->
                 confirm(t("删除这张照片？"),t("只移除所选照片，原记录会保留。"),()->{
-                    try{commit(x->x.removePhoto(group,record,photos.optString(n)));
-                        afterDurable(()->{dialog.dismiss();openPhotoRecord(group,record);});}
+                    try{commitScoped(privateGroup(group),x->x.removePhoto(photoSection(group),record,photos.optString(n)),()->{});
+                        afterDurable(()->{capsulePhotoChanged(group,record);dialog.dismiss();openPhotoRecord(group,record);});}
                     catch(Exception e){error(message(e));}
                 })),false);
         }
+    }
+    private void capsulePhotoChanged(String group,String id){
+        if("journals".equals(group)&&disk.isMirror()&&time(model.get("journals",id),"unlock")!=0)
+            schedulePrivateBackup(6000);
     }
     private void openPhotoRecord(String group,String id){
         showWhenUnlocked(()->{
             if(model==null)return;
             if("profile".equals(group)){if(!model.archived())profile();return;}
-            JSONObject item="expensesV2".equals(group)?expensesFor("送礼").get(group,id):model.get(group,id);
+            DiaryModel source=privateGroup(group)?personalBook():model;
+            JSONObject item=source==null?null:source.get(photoSection(group),id);
             if(item==null)return;
             if(model.archived()&&!"dates".equals(group))return;
             switch(group){
                 case "dates":dateDetail(item);break;
-                case "journals":journalDetail(item);break;
+                case "capsules":case "journals":journalDetail(item);break;
                 case "wishes":wishDetail(item);break;
                 case "goals":goalDetail(item);break;
                 case "expensesV2":openGift(id);break;
@@ -3908,15 +4065,16 @@ public final class MainActivity extends Activity {
         if(!alive()){discardPhotos(source,keys);return;}
         if(keys.isEmpty()){openPhotoRecord(group,record);showWhenUnlocked(()->error(t("无法读取照片。原记录已保留。")));return;}
         try{
-            commitExpense("expensesV2".equals(group)?"送礼":"",d->{
+            commitScoped(privateGroup(group),d->{
                 if("profile".equals(group)){
                     if(keys.size()!=1||!("firstPhoto".equals(record)||"secondPhoto".equals(record)))throw new IllegalArgumentException("照片编号无效。");
                     put(d.media,keys.get(0),keys.get(0));put(d.profile(),record,keys.get(0));
-                }else d.addPhotos(group,record,keys);
+                }else d.addPhotos(photoSection(group),record,keys);
             },()->{
                 for(String id:keys)try{source.discardPhoto(id);}catch(RuntimeException ignored){}
             });
             afterDurable(()->{
+                capsulePhotoChanged(group,record);
                 openPhotoRecord(group,record);
                 toast(failed>0?tf("已保存可读取的照片，有 %1$d 张未导入。",failed):t("照片已保存。"));
             });
@@ -4093,10 +4251,250 @@ public final class MainActivity extends Activity {
             imageGroup="";imageRecord="";openPhotoRecord(section,record);error(t("这个设备没有可用的文件选择器。"));
         }
     }
+    // Runs independently of paired-journal delivery and chat. Neither the
+    // encryption pass nor a network timeout occupies the local editor queue.
+    private static final java.util.concurrent.ExecutorService PRIVATE_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile long privateEpoch;
+    private final PrivateBackup.Schedule privateSchedule=new PrivateBackup.Schedule();
+    private boolean privateRunning,privateDirty;
+    private Dialog backupSheet;
+    private static boolean cloudConfigured(){
+        String origin=SyncPilot.CONTACT_PREFERRED_ORIGIN;
+        return origin!=null&&origin.matches("https://partner-contact-direct(?:-[a-z0-9]+)?[.]pages[.]dev");
+    }
+    private void showBackupSheet(SheetDialog sheet,Runnable clear){
+        sheet.setOnDismissListener(d->{
+            if(backupSheet==sheet)backupSheet=null;
+            if(clear!=null)clear.run();
+        });
+        backupSheet=sheet;sheet.show();
+    }
+    private boolean privateReady(){return alive()&&started&&journalVisible.get()&&!isLocked()&&model!=null;}
+    private void schedulePrivateBackup(long delay){
+        if(!cloudConfigured()||!privateReady())return;
+        if(privateRunning){privateDirty=true;return;}
+        long wait=privateSchedule.delay(SystemClock.elapsedRealtime(),delay);
+        journalHandler.removeCallbacks(privateBackupTick);
+        journalHandler.postDelayed(privateBackupTick,wait);
+    }
+    private final Runnable privateBackupTick=()->sendPrivateBackup(false);
+    private PrivateCloud cloudSession(long epoch)throws Exception{
+        return new PrivateCloud(getApplicationContext(),()->epoch==privateEpoch&&journalVisible.get());
+    }
+    private void sendPrivateBackup(boolean manual){
+        if(!cloudConfigured()||!privateReady()||privateRunning)return;
+        if(privateSchedule.throttled(SystemClock.elapsedRealtime())){
+            if(manual)toast(privateError(429));
+            schedulePrivateBackup(1500);return;
+        }
+        if(busy||waitingForWrite||receivingMirror||backupSheet!=null&&backupSheet.isShowing()){
+            schedulePrivateBackup(4000);return;
+        }
+        long epoch=privateEpoch;
+        privateRunning=true;privateDirty=false;privateSchedule.begin();
+        if(manual)toast(t("正在准备备份…"));
+        PRIVATE_IO.execute(()->{
+            int status=0;
+            try{
+                PrivateCloud session=cloudSession(epoch);
+                if(session.active())session.upload();
+            }catch(Exception failure){status=PrivateCloud.issue(failure);}
+            catch(OutOfMemoryError large){status=413;}
+            final int result=status;
+            runOnUiThread(()->{
+                privateRunning=false;
+                long now=SystemClock.elapsedRealtime();
+                boolean reconnected=privateSchedule.finish(now,result);
+                if(!privateReady())return;
+                if(reconnected)schedulePrivateBackup(1200);
+                else if(privateDirty||result==409)schedulePrivateBackup(5000);
+                else if(result<0||result==429||result>=500)schedulePrivateBackup(90_000);
+                if(manual&&epoch==privateEpoch){
+                    if(result==0)openPrivateBackup();else error(privateError(result));
+                }
+            });
+        });
+    }
+    private String privateError(int issue){
+        switch(issue){
+            case 401:case 403:return t("请先登录本人账号并完善资料。");
+            case 404:return t("未找到匹配的备份，请核对账号和恢复密钥。");
+            case 409:return t("本机数据或账号已改变，请重新操作。");
+            case 412:return t("云端备份已变化，已停止上传。请先导出本机备份，再用原密钥恢复。");
+            case 413:return t("个人备份过大，请先导出本地备份。云端上限为 64 MiB。");
+            case 429:return t("操作过于频繁，请稍后再试。");
+            default:return t("个人备份未完成，请检查网络、恢复密钥和本机空间。");
+        }
+    }
+    private void openPrivateBackup(){
+        if(!cloudConfigured()){toast(t("此版本尚未接入个人云备份。"));return;}
+        if(!privateReady())return;
+        if(privateRunning){toast(t("正在处理文件。"));return;}
+        long epoch=privateEpoch;
+        boolean limited=privateSchedule.throttled(SystemClock.elapsedRealtime());
+        privateRunning=true;
+        PRIVATE_IO.execute(()->{
+            try{
+                PrivateCloud session=new PrivateCloud(getApplicationContext(),()->epoch==privateEpoch&&journalVisible.get(),limited?null:token->{
+                    runOnUiThread(()->{if(epoch==privateEpoch&&privateReady())toast(t("正在读取账户…"));});
+                    return SyncPilot.accountProfile(token);
+                });
+                runOnUiThread(()->{
+                    endPrivateWork();
+                    if(epoch!=privateEpoch||!privateReady())return;
+                    if(accountHeader==null||accountHeader.number==null)reloadAccountHeader();
+                    showPrivateBackup(session);
+                });
+            }catch(PrivateCloud.SignedOut e){
+                if(!limited)privateFailure(epoch,e);
+                else runOnUiThread(()->{
+                    endPrivateWork();
+                    if(epoch==privateEpoch&&privateReady())toast(privateError(429));
+                });
+            }catch(Exception e){privateFailure(epoch,e);}
+        });
+    }
+    private void endPrivateWork(){
+        privateRunning=false;
+        if(privateDirty){privateDirty=false;schedulePrivateBackup(2500);}
+    }
+    private void privateFailure(long epoch,Exception failure){
+        int status=PrivateCloud.issue(failure);
+        runOnUiThread(()->{
+            if(status==429)privateSchedule.rateLimited(SystemClock.elapsedRealtime());
+            endPrivateWork();
+            if(epoch==privateEpoch&&privateReady())error(privateError(status));
+        });
+    }
+    private String privateScope(){
+        return t("开启后，回到应用或网络恢复时会自动加密备份本机私人手帐、礼物、胶囊、照片和此账号的历史轨迹。不会发送给伴侣。");
+    }
+    private void showPrivateBackup(PrivateCloud session){
+        PrivateBackup.State state=session.state;
+        LinearLayout area=dialogBody();
+        SheetDialog sheet=new SheetDialog(t("个人加密云备份"),area,null,null,true);
+        section(area,tf("伴侣 ID · %1$s",session.number));
+        hint(area,privateScope());
+        hint(area,t("恢复需要本人登录和独立恢复密钥。密钥丢失后无法找回。"));
+        hint(area,t("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"));
+        section(area,t(session.active()&&state!=null&&!state.conflict?"自动云备份已开启":"自动云备份已暂停"));
+        if(state!=null&&state.saved>0)
+            hint(area,tf("最近的备份版本 · %1$s",java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(state.saved))));
+        if(state!=null&&state.issue!=0)hint(area,privateError(state.issue));
+        if(session.active()){
+            if(!state.conflict)action(area,t("立即云备份"),()->{sheet.dismiss();sendPrivateBackup(true);},true);
+            action(area,t("暂停自动云备份"),()->{sheet.dismiss();setPrivateConsent(session,false,null);},false);
+        }else if(state==null||!state.conflict){
+            action(area,t("开启个人云备份"),()->{sheet.dismiss();confirmPrivateConsent(session);},true);
+        }
+        action(area,t("用恢复密钥下载"),()->{sheet.dismiss();askPrivateKey(session);},false);
+        showBackupSheet(sheet,null);
+    }
+    private void confirmPrivateConsent(PrivateCloud session){
+        String generated=session.state==null?PrivateBackup.generate():null;
+        LinearLayout area=dialogBody();
+        section(area,tf("伴侣 ID · %1$s",session.number));hint(area,privateScope());
+        if(generated!=null){
+            hint(area,t("请单独抄存以下 64 位密钥，不要发给任何人。丢失后无法找回。"));
+            TextView key=label(generated.replaceAll("(.{16})(?!$)","$1\n"),17,ink,true);
+            key.setTypeface(Typeface.MONOSPACE);key.setSaveEnabled(false);
+            key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            area.addView(key,-1,-2);
+        }
+        android.widget.CheckBox saved=new android.widget.CheckBox(this);
+        saved.setText(t("我已保存恢复密钥，并同意备份上述内容"));
+        saved.setTextColor(ink);saved.setSaveEnabled(false);area.addView(saved,-1,-2);
+        SheetDialog sheet=new SheetDialog(t("个人加密云备份"),area,t("开启"),(dialog,v)->{
+            if(!saved.isChecked()){saved.setError(t("请先确认已保存密钥。"));return;}
+            dialog.dismiss();setPrivateConsent(session,true,generated);
+        },true);
+        showBackupSheet(sheet,area::removeAllViews);
+    }
+    private void setPrivateConsent(PrivateCloud session,boolean enabled,String generated){
+        if(!privateReady()||privateRunning)return;
+        long epoch=privateEpoch;
+        privateRunning=true;
+        PRIVATE_IO.execute(()->{
+            try{
+                session.consent(enabled,generated);
+                runOnUiThread(()->{
+                    endPrivateWork();
+                    if(epoch!=privateEpoch||!privateReady())return;
+                    if(enabled)sendPrivateBackup(true);else toast(t("自动云备份已暂停"));
+                });
+            }catch(Exception e){privateFailure(epoch,e);}
+        });
+    }
+    private void askPrivateKey(PrivateCloud session){
+        if(privateSchedule.throttled(SystemClock.elapsedRealtime())){toast(privateError(429));return;}
+        LinearLayout area=dialogBody();
+        section(area,tf("伴侣 ID · %1$s",session.number));
+        hint(area,t("下载并核对后，还需确认才会替换本机私人手帐。"));
+        EditText input=field(area,t("64 位恢复密钥"),"",false);
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setSaveEnabled(false);input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        SheetDialog sheet=new SheetDialog(t("用恢复密钥下载"),area,t("读取"),(dialog,v)->{
+            String recovery=input.getText().toString().trim().replaceAll("\\s+","");
+            if(!PrivateBackup.validKey(recovery)){input.setError(t("请输入 64 位小写十六进制密钥。"));return;}
+            if(!privateReady()||privateRunning)return;
+            dialog.dismiss();privateRunning=true;
+            long epoch=privateEpoch;
+            toast(t("正在核对个人备份…"));
+            PRIVATE_IO.execute(()->{
+                try{
+                    PrivateCloud.Prepared ready=session.download(recovery);
+                    runOnUiThread(()->{
+                        endPrivateWork();
+                        if(epoch!=privateEpoch||!privateReady()){PRIVATE_IO.execute(ready::close);return;}
+                        confirmPrivateRestore(ready);
+                    });
+                }catch(Exception e){privateFailure(epoch,e);}
+                catch(OutOfMemoryError large){privateFailure(epoch,new PrivateBackup.TooLarge());}
+            });
+        },true);
+        showBackupSheet(sheet,()->input.getText().clear());
+    }
+    private void confirmPrivateRestore(PrivateCloud.Prepared ready){
+        long epoch=privateEpoch;
+        boolean[] accepted={false};
+        AlertDialog dialog=new PrivateBuilder().setTitle(t("确认替换本机私人手帐？"))
+            .setMessage(tf("备份中有 %1$d 次约会、%2$d 张照片和 %3$d 条轨迹。将替换私人手帐及同一约会的轨迹。共同手帐不变，自动云备份将暂停。",
+                ready.staged.model.list("dates").size(),ready.staged.model.usedMedia().size(),ready.tracks.size()))
+            .setNegativeButton(t("取消"),null).setPositiveButton(t("确认替换"),(d,w)->{
+                DiaryModel local=disk.isMirror()?personalExpenses:model;
+                if(!privateReady()||epoch!=privateEpoch||busy||privateRunning||waitingForWrite||receivingMirror||
+                    local==null||local.archived()||editorOwner!=null||pages.top()!=null){
+                    error(t("现在无法替换手帐。"));return;
+                }
+                accepted[0]=true;privateRunning=true;busy=true;showBackupProgress(t("正在恢复备份…"));
+                PRIVATE_IO.execute(()->{
+                    boolean done=false;
+                    try{ready.apply();done=true;rememberBackupBaseline(ready.staged.model);}
+                    catch(Exception | OutOfMemoryError failure){/* Show only a generic, localized error. */}
+                    finally{ready.close();}
+                    final boolean restored=done;
+                    runOnUiThread(()->{
+                        if(!alive())return;
+                        busy=false;endPrivateWork();closeBackupProgress();
+                        if(restored){
+                            if(disk.isMirror())personalExpenses=ready.staged.model;
+                            else{disk=ready.disk;model=ready.staged.model;}
+                            photoCache.evictAll();redraw();showWhenUnlocked(()->toast(t("备份已恢复。")));
+                        }else showWhenUnlocked(()->error(t("现在无法替换手帐。")));
+                    });
+                });
+            }).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d->{if(backupSheet==dialog)backupSheet=null;if(!accepted[0])PRIVATE_IO.execute(ready::close);});
+        backupSheet=dialog;showDangerConfirmation(dialog);
+    }
+
     private SharedPreferences backupPrefs(){return getSharedPreferences("backupNudge",MODE_PRIVATE);}
     private int backupInterval(){return BackupNudge.interval(backupPrefs().getInt("days",BackupNudge.DEFAULT_DAYS));}
     /** Set only on the serial worker after a successful load or durable change. */
     private void rememberBackupBaseline(DiaryModel source){
+        journalHandler.post(()->schedulePrivateBackup(6000));
         SharedPreferences p=backupPrefs();
         long first=p.getLong("firstContentAt",0);
         if(BackupNudge.hasContent(source)){
@@ -4193,13 +4591,13 @@ public final class MainActivity extends Activity {
             welcomeOpened=false;
             if(result!=RESULT_OK){finish();return;}
             onboardingRequired=false;redraw();
-            reloadAccountHeader();nextJournalPoll=0;queueJournal(1000);return;
+            reloadAccountHeader();journalSchedule.wake();queueJournal(1000);return;
         }
-        if(request==ACCOUNT_RESULT){reloadAccountHeader();nextJournalPoll=0;queueJournal(1000);return;}
+        if(request==ACCOUNT_RESULT){reloadAccountHeader();journalSchedule.wake();queueJournal(1000);return;}
         if(request==JOURNAL_SETTINGS_RESULT){
             if(result==RESULT_OK&&data!=null&&data.getBooleanExtra("privateDiaryRequired",false)&&disk.isMirror()){
                 disk=new DiaryStore(getApplicationContext());
-                mirrorStamp=null;personalExpenses=null;receiveScope=null;receiveAccount=null;deferredMirrorStatus=null;
+                mirrorStamp=null;personalExpenses=null;receiveScope=null;receiveAccount=null;journalState="";
                 afterUnlock=null;writeSuccess=null;photoCache.evictAll();scrollPositions.clear();clearRoutes();
                 for(SheetDialog sheet:new ArrayList<>(sheets))sheet.dismissImmediately();
                 for(Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
@@ -4209,11 +4607,11 @@ public final class MainActivity extends Activity {
             }
             String requested=data==null?null:data.getStringExtra("receiveScope");
             if(result==RESULT_OK&&SharedCipher.isID(requested)){
-                receiveScope=requested;receiveAccount=data.getStringExtra("receiveAccount");deferredMirrorStatus=null;tab=0;
+                receiveScope=requested;receiveAccount=data.getStringExtra("receiveAccount");tab=0;
                 journalState="正在准备从头接收云端记录。";
                 if(started&&!isLocked())redraw();
             }
-            reloadAccountHeader();nextJournalPoll=0;queueJournal(1000);return;
+            reloadAccountHeader();journalSchedule.wake();queueJournal(1000);return;
         }
         if(request==CONTACT_RESULT){
             contactInFlight=false;
@@ -4251,8 +4649,8 @@ public final class MainActivity extends Activity {
             String group=imageGroup,record=imageRecord;imageGroup="";imageRecord="";
             if(group.isEmpty()||record.isEmpty())return;
             if(result!=RESULT_OK||data==null){openPhotoRecord(group,record);return;}
-            DiaryModel ownerBook="expensesV2".equals(group)?expensesFor("送礼"):model;
-            JSONObject owner=ownerBook==null?null:"profile".equals(group)?ownerBook.profile():ownerBook.get(group,record);
+            DiaryModel ownerBook=privateGroup(group)?personalBook():model;
+            JSONObject owner=ownerBook==null?null:"profile".equals(group)?ownerBook.profile():ownerBook.get(photoSection(group),record);
             if(owner==null||model.archived()){
                 showWhenUnlocked(()->error(t("原记录已不存在或手帐已封存。")));return;
             }

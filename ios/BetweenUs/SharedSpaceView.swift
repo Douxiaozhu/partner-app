@@ -43,9 +43,11 @@ enum SharedKeychain {
                 if n=="session" {
                     if let raw=try get(n),
                        try JSONDecoder().decode(PartnerAccount.Session.self,from:Data(raw.utf8)).username==user { try put(n,nil) }
-                } else if n==ContactChatResume.slot(user) || n=="account:"+user || n.hasPrefix("circle:"+user+":")
+                } else if n==ContactChatResume.slot(user) || n==ContactChat.DeliveryStore.slot(user)
+                            || n=="account:"+user || n.hasPrefix("circle:"+user+":")
                             || n.hasPrefix("edit:"+user+":") || n.hasPrefix("journal-consent:"+user+":")
-                            || n.hasPrefix("journal-seeded:"+user+":") {
+                            || n.hasPrefix("journal-seeded:"+user+":") || n.hasPrefix("journal-source:"+user+":")
+                            || n=="private-vault-ios-v1:"+user {
                     try put(n,nil)
                 }
             } catch { clean=false }
@@ -59,7 +61,7 @@ enum SharedKeychain {
 struct PartnerBindingView: View {
     typealias Wire=SyncPilotWire
     @Environment(DiaryWorkspace.self) private var workspace
-    @EnvironmentObject private var journal: WholeDiaryCoordinator
+    @Environment(WholeDiaryCoordinator.self) private var journal
     @EnvironmentObject private var onlineAccount: PartnerAccount
     @State private var consentOpen=false
     @State private var receiveOpen=false
@@ -110,10 +112,21 @@ struct PartnerBindingView: View {
                         if journal.mayConfirm {
                             Button(L("启用自动同步")){consentOpen=true}
                         } else {
+                            Button {
+                                journal.requestSync()
+                            } label: {
+                                HStack {
+                                    Label(L("立即同步"), systemImage:"arrow.triangle.2.circlepath")
+                                    Spacer()
+                                    if journal.refreshing { ProgressView().controlSize(.small) }
+                                }
+                            }
+                            .disabled(journal.refreshing || journal.receivingFromStart || journal.phase == .limited)
+                            .accessibilityIdentifier("partner.journal.syncNow")
                             if journal.receivingFromStart { ProgressView() }
                             if !journal.receiveMessage.isEmpty { Text(L(journal.receiveMessage)).foregroundStyle(.secondary) }
                             Button(L("从头接收云端记录")) { receiveOpen=true }
-                                .disabled(journal.receivingFromStart || busy)
+                                .disabled(journal.receivingFromStart || journal.refreshing || busy)
                                 .accessibilityIdentifier("partner.journal.receiveFromStart")
                         }
                     }
@@ -159,15 +172,15 @@ struct PartnerBindingView: View {
             Button(L("确认"),role:.destructive){
                 switch confirmation {
                 case "解除绑定后，双方都不能再在线查看旧空间。": leave()
-                case "永久删除账号和相关线上数据？": deleteAccount()
+                case "永久删除账号和线上手帐？": deleteAccount()
                 default:break
                 }
                 confirmation=nil
             }
             Button(L("取消"),role:.cancel){confirmation=nil}
         } message: {
-            if confirmation == "永久删除账号和相关线上数据？" {
-                Text(L("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。"))
+            if confirmation == "永久删除账号和线上手帐？" {
+                Text(L("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
             }
         }
         .alert(L("输入密码以删除账号"), isPresented: $deletePasswordOpen) {
@@ -179,7 +192,7 @@ struct PartnerBindingView: View {
                 deleteAccount(password: password)
             }.disabled(deletePasswordInput.isEmpty)
         } message: {
-            Text(L("此操作不可撤销。私人手帐和对方的账号不会被删。"))
+            Text(L("此操作不可撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
         }
         .confirmationDialog(L(bindingAction == true ? "生成绑定码并同意同步？" : "绑定并同意同步？"),
                             isPresented: $bindingDialog, titleVisibility: .visible) {
@@ -291,7 +304,7 @@ struct PartnerBindingView: View {
             }
             Link(L("隐私政策"), destination: URL(string: SharedCipher.host + "/privacy")!)
             Link(L("支持"), destination: URL(string: SharedCipher.host + "/support")!)
-            Button(L("永久删除账号"),role:.destructive){askConfirm("永久删除账号和相关线上数据？")}
+            Button(L("永久删除账号"),role:.destructive){askConfirm("永久删除账号和线上手帐？")}
             Button(L("退出登录"),role:.destructive){logout()}
         }
     }
@@ -396,6 +409,9 @@ struct PartnerBindingView: View {
                    try SharedKeychain.get(agreement)==writtenAgreement {
                     try SharedKeychain.put(id,former)
                     try SharedKeychain.put(agreement,formerAgreement)
+                    if state.ownsPendingInvite && problem.status == 409 {
+                        throw Wire.Problem(status:409,code:"own_invite_pending")
+                    }
                 }
                 throw problem
             }
@@ -474,7 +490,7 @@ struct PartnerBindingView: View {
             let historyClean=await chatClean
             clearBindingFields()
             status=keychainClean && filesClean && historyClean
-                ? "账号和相关线上数据已删除，私人手帐不受影响。"
+                ? "账号和线上手帐已删除。私人手帐和云端加密备份仍保留。"
                 : "线上账号已删除；部分本机账号资料未确认清除。"
         }
     }

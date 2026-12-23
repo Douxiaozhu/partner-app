@@ -1,6 +1,24 @@
 import SwiftUI
 import CryptoKit
 import UIKit
+import Network
+
+extension SyncPilotWire {
+    /// Watch only while a foreground task owns the stream. A first satisfied path
+    /// is the initial state, not a second request on every screen appearance.
+    static func pathChanges() -> AsyncStream<JournalRetry.Link> {
+        AsyncStream { output in
+            let monitor=NWPathMonitor()
+            monitor.pathUpdateHandler={ path in
+                let link:JournalRetry.Link=path.status != .satisfied ? .offline :
+                    path.usesInterfaceType(.wifi) ? .wifi : path.usesInterfaceType(.cellular) ? .cellular : .other
+                output.yield(link)
+            }
+            output.onTermination={ _ in monitor.cancel() }
+            monitor.start(queue:DispatchQueue(label:"partner.connection"))
+        }
+    }
+}
 
 struct ContactChatResume: Codable {
     let sessionHash: String
@@ -8,6 +26,54 @@ struct ContactChatResume: Codable {
     static func slot(_ username: String) -> String { "chat-scope-v1:" + username }
     var legacyAudience: ContactChat.LegacyAudience {
         .init(space:scope.space,actor:scope.actor,peer:scope.peer)
+    }
+
+    static func pendingStore(_ token:String) -> ContactChat.DeliveryStore {
+        let digest = SHA256.hash(data: Data(token.utf8)).map { String(format:"%02x",$0) }.joined()
+        return .init(sessionHash:digest,get:SharedKeychain.get,put:SharedKeychain.put)
+    }
+
+    static func client(_ scope:ContactChat.Scope, token:String) -> ContactChat.Client {
+        .init(scope:scope,request:{ path,data in
+            do {return (200,try await SyncPilotWire.contact(path,body:data,token:token))}
+            catch let problem as SyncPilotWire.Problem {throw ContactChat.Failure.rejected(problem.status,problem.code)}
+        })
+    }
+
+    /// The diary coordinator has just checked the signed-in account's current binding.
+    /// Only an already submitted, retryable message may trigger a contact request here.
+    @MainActor static func continueDelivery(owner:String, token:String, space:String, circle:String,
+                                           composer:ContactChat.ComposerMemory, authorized:() -> Bool) async {
+        guard !Task.isCancelled, authorized(), composer.needsForegroundCheck(owner:owner, space:space),
+              let raw = try? SharedKeychain.get(slot(owner)),
+              let previous = try? JSONDecoder().decode(Self.self,from:Data(raw.utf8)),
+              previous.scope.space == space else {return}
+        let store = pendingStore(token)
+        guard previous.sessionHash == store.sessionHash,
+              let audience = try? ContactChat.Scope(space:space,actor:previous.scope.actor,peer:previous.scope.peer,
+                                                    circle:circle,cacheOwner:owner),
+              let lease = composer.resume(owner:owner,scope:audience,store:store),
+              let item = composer.pendingForForeground(in:lease) else {return}
+        do {
+            let status = try await SyncPilotWire.contact("/v6/contact/status",
+                body:JSONEncoder().encode(["space":space]),token:token)
+            guard !Task.isCancelled, authorized(), composer.isCurrent(lease) else {return}
+            guard try JSONDecoder().decode(ContactLocationWire.Scope.self,from:status) == previous.scope else {
+                composer.stopAutomaticDelivery()
+                return
+            }
+            try await composer.catchUpAndDeliver(item,in:lease,client:client(audience,token:token),
+                                                  disk:.shared,authorized:authorized)
+        } catch {
+            guard !Task.isCancelled, authorized(), composer.isCurrent(lease) else {return}
+            let status:Int?
+            if case let .rejected(code,_)? = error as? ContactChat.Failure {status=code}
+            else {status=(error as? SyncPilotWire.Problem)?.status}
+            if status == 429 { composer.limited(in:lease) }
+            else if !ContactChat.transient(error), !(500...599).contains(status ?? 0) {
+                composer.stopAutomaticDelivery()
+            }
+        }
     }
 }
 
@@ -35,6 +101,8 @@ struct ContactFeatureView: View {
     @State private var loading = false
     @State private var retry = UUID()
     @State private var runID: UUID?
+    @State private var verified: UUID?
+    @State private var reconnectAfter: Int?
     private struct LoadKey: Equatable { let token: String?; let retry: UUID }
     private var loadKey: LoadKey { .init(token: phase == .active ? account.session?.token : nil, retry: retry) }
 
@@ -65,8 +133,27 @@ struct ContactFeatureView: View {
         .task(id: loadKey) {
             guard loadKey.token != nil, ready?.token != loadKey.token || mode == .chat else { return }
             await load()
+            var attempts=0
+            while mode == .chat,let seconds=reconnectAfter,!Task.isCancelled {
+                do {try await Task.sleep(for:.seconds(min(70,seconds << attempts)))} catch {return}
+                guard !Task.isCancelled,phase == .active,account.session?.token == loadKey.token else {return}
+                attempts=min(3,attempts+1)
+                await load()
+            }
         }
-        .onChange(of: phase) { _, value in if value == .background && mode == .meetup { clear() } }
+        .task(id: loadKey.token) {
+            guard mode == .chat,let token=loadKey.token else {return}
+            var signal=SyncPilotWire.JournalRetry()
+            for await link in SyncPilotWire.pathChanges() {
+                guard !Task.isCancelled,phase == .active,account.session?.token==token else {return}
+                SyncPilotWire.observed(link)
+                if signal.changed(to:link),reconnectAfter != 70 {reconnect()}
+            }
+        }
+        .onChange(of: phase) { _, value in
+            if value != .active {verified=nil}
+            if value == .background && mode == .meetup { clear() }
+        }
         .onDisappear {
             if mode == .meetup {clear()}
             else {runID=nil;loading=false} // A chat-owned camera/gallery cover is not a scope revocation.
@@ -78,14 +165,18 @@ struct ContactFeatureView: View {
             if let owner=account.session?.username, let lease=context.composerLease,
                let scope = try? ContactChat.Scope(space: context.scope.space, actor: context.scope.actor,
                                                   peer: context.scope.peer, circle: context.circle, cacheOwner: owner) {
-                ContactChatPanel(client: .init(scope: scope, request: { path, data in
-                    do { return (200, try await SyncPilotWire.contact(path, body: data, token: context.token)) }
-                    catch let problem as SyncPilotWire.Problem { throw ContactChat.Failure.rejected(problem.status, problem.code) }
-                }), selfID: context.scope.actor, draftMemory: account.chatComposer,
+                ContactChatPanel(client:ContactChatResume.client(scope,token:context.token),
+                    selfID:context.scope.actor,draftMemory:account.chatComposer,
                     composerLease: lease, media:(try? ChatMediaCodec.Audience(circle:context.circle,pair:scope.space,
                         actor:scope.actor,peer:scope.peer)).map { ChatMediaTransport.live(audience:$0,token:context.token) },
-                    authorizeMedia:{
-                        account.session?.token==context.token && account.chatComposer.isCurrent(lease)
+                    generation:verified,authorizeMedia:{
+                        account.session?.token==context.token && ready?.composerLease==lease &&
+                            account.chatComposer.isCurrent(lease)
+                    }, authorized:{
+                        verified != nil && account.session?.token==context.token &&
+                            ready?.composerLease==lease && account.chatComposer.isCurrent(lease)
+                    }, reconnect:{
+                        if verified != nil,ready?.composerLease==lease,account.session?.token==context.token {reconnect()}
                     }, invalidated: { status, code in
                     guard let saved=account.session, saved.token==context.token,
                           account.chatComposer.isCurrent(lease) else {return}
@@ -102,14 +193,22 @@ struct ContactFeatureView: View {
     // Release view/network state when navigating, not the account-scoped composer.
     private func clear() { runID = nil; loading = false; ready = nil; issue = "" }
 
+    private func reconnect() {
+        verified=nil
+        retry=UUID()
+    }
+
     private func chatReady(_ saved: PartnerAccount.Session, scope: ContactLocationWire.Scope, circle: String) -> Ready? {
+        let pending = ContactChatResume.pendingStore(saved.token)
         guard let checked = try? ContactChat.Scope(space: scope.space, actor: scope.actor, peer: scope.peer, circle: circle),
-              let lease = account.chatComposer.resume(owner: saved.username, scope: checked) else { return nil }
+              let lease = account.chatComposer.resume(owner:saved.username,scope:checked,store:pending) else { return nil }
         return Ready(token: saved.token, scope: scope, circle: circle, composerLease: lease)
     }
 
     private func load() async {
         guard !Task.isCancelled, phase == .active, let saved = account.session else { return }
+        reconnectAfter=nil
+        verified=nil
         if mode == .chat,
            let raw = try? SharedKeychain.get(ContactChatResume.slot(saved.username)),
            let cached = try? JSONDecoder().decode(ContactChatResume.self, from: Data(raw.utf8)),
@@ -145,17 +244,22 @@ struct ContactFeatureView: View {
             _ = try ContactChat.Scope(space: scope.space, actor: scope.actor, peer: scope.peer, circle: circle)
             guard !Task.isCancelled, runID == run, account.session?.token == saved.token, phase == .active else { return }
             if mode == .chat {
-                guard let refreshed = chatReady(saved, scope: scope, circle: circle) else { return }
+                guard try SharedKeychain.get("circle:" + saved.username + ":" + space)==circle,
+                      let refreshed = chatReady(saved, scope: scope, circle: circle) else { return }
                 if let bytes = try? JSONEncoder().encode(ContactChatResume(sessionHash: digest(saved.token), scope: scope)) {
                     try? SharedKeychain.put(ContactChatResume.slot(saved.username), String(decoding: bytes, as: UTF8.self))
                 }
                 ready = refreshed
+                verified=run
             } else {
                 ready = Ready(token: saved.token, scope: scope, circle: circle, composerLease: nil)
             }
         } catch {
-            guard !Task.isCancelled, runID == run else { return }
+            guard !Task.isCancelled, runID == run,account.session==saved,phase == .active else { return }
+            if ContactChat.transient(error) {reconnectAfter=5}
             if let problem = error as? SyncPilotWire.Problem {
+                if problem.status==429 {reconnectAfter=70}
+                if (500...599).contains(problem.status) {reconnectAfter=10}
                 if [401,404].contains(problem.status) || ["space_changed","pair_required","login_required","consent_required"].contains(problem.code) {
                     invalidate(saved,status:problem.status,code:problem.code)
                 } else { issue = "暂时无法连接，稍后重试。" }
@@ -165,12 +269,13 @@ struct ContactFeatureView: View {
 
     private func invalidate(_ saved: PartnerAccount.Session, status: Int, code: String, space: String? = nil) {
         guard account.session==saved else {return}
+        if mode == .chat {account.chatComposer.stopAutomaticDelivery()}
         let bindingLost = ["space_changed","pair_required"].contains(code)
         if bindingLost {
             account.observeChatBinding(username:saved.username,token:saved.token,space:nil,replacing:space ?? ready?.scope.space)
         }
         forgetCachedScope(saved.username,discardHistory:bindingLost)
-        runID=nil;loading=false
+        runID=nil;loading=false;verified=nil;reconnectAfter=nil
         if status==401 && code=="login_required",
            let raw=try? SharedKeychain.get("session"),
            (try? JSONDecoder().decode(PartnerAccount.Session.self,from:Data(raw.utf8)))==saved {

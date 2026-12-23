@@ -1,0 +1,41 @@
+name: 应用故障
+description: 报告安装、升级、闪退、界面或其他功能异常
+title: "[故障] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这里是公开页面。** 登录、绑定或收发问题请使用「登录、绑定或双机同步故障」。
+        请用虚构数据描述，勿附截图、日志、备份或签名文件。不要填写账号、密码、密钥、绑定码、位置或私人内容。
+  - type: input
+    id: environment
+    attributes:
+      label: 使用什么系统和应用版本？
+      description: 请注明真机或模拟器。若升级时出错，请补充旧版和新版的应用名称、版本及构建号。
+      placeholder: iPhone 真机，iOS 版本，伴侣 2.x（构建号）
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎样遇到了问题？
+      description: 从哪个页面开始，依次做了哪些操作？偶发问题写最近一次经过即可。涉及数据丢失时请保留原状。
+      placeholder: |
+        1. 进入「计划」，新增一个虚构的待办。
+        2. 返回首页，再次打开「计划」。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期看到什么，实际发生了什么？
+      placeholder: 预期待办仅显示一次。实际显示两次，重新进入后仍能看到两条。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交前核对
+      options:
+        - label: 我已检查标题和正文，仅包含可公开的信息，没有上传附件。
+          required: true

@@ -5,7 +5,20 @@ import java.nio.file.Paths;
 
 public final class LocalizationErrorsTest {
     public static void main(String[] args)throws Exception{
-        LocalCopy.install(Files.readAllBytes(Paths.get("app/src/main/res/raw/partner_copy.json")));
+        try{
+            LocalCopy.loadIfNeeded(()->new byte[0]);
+            throw new AssertionError("Invalid catalog accepted");
+        }catch(org.json.JSONException expected){}
+        var reads=new java.util.concurrent.atomic.AtomicInteger();
+        LocalCopy.CatalogSource source=()->{
+            reads.incrementAndGet();
+            return Files.readAllBytes(Paths.get("app/src/main/res/raw/partner_copy.json"));
+        };
+        java.util.stream.IntStream.range(0,12).parallel().forEach(i->{
+            try{LocalCopy.loadIfNeeded(source);}catch(Exception e){throw new AssertionError(e);}
+        });
+        LocalCopy.loadIfNeeded(()->{throw new AssertionError("Repeated translation load");});
+        if(reads.get()!=1)throw new AssertionError("Catalog read more than once");
         String fallback="操作未完成，请重试。";
         for(String locale:LocalCopy.IDS){
             String key="无法读取待同步记录。";

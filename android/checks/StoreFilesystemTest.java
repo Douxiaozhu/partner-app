@@ -110,6 +110,7 @@ public final class StoreFilesystemTest {
         rejected(()->a.installMirror(next,Collections.emptyMap(),blank.stamp),"stale remote sync cannot overwrite newer local snapshot");
         Files.write(staged,conflict);
         rejected(()->a.installMirror(next,Collections.singletonMap(sharedPhoto,staged.toFile()),stamp),"same attachment UUID with different bytes rejected");
+        rejected(()->a.writePrivateStream(new ByteArrayOutputStream()),"shared mirror can never be a private cloud source");
         verify(a.readMirror().stamp.equals(stamp),"failed mirror install preserves committed metadata");
         verify(Arrays.equals(privateBefore,Files.readAllBytes(metadata)),"all shared operations leave original library untouched");
         rejected(()->new DiaryStore(new Context(root.toFile()),"../private",scope),"reject scope path traversal");

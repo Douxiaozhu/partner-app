@@ -91,6 +91,43 @@ final class ContactMedia {
             for(Part part:parts)metadata.add(part.ref);
             message=new Message(metadata,ms);files=Collections.unmodifiableList(new ArrayList<>(parts));
         }
+        // Only the existing ciphertext packets are staged. Their exact lengths,
+        // IDs and digests come from the authenticated message in the local vault.
+        void stage(java.nio.file.Path output)throws Exception{
+            java.nio.file.Files.createDirectories(output.getParent());
+            java.nio.file.Path temp=output.resolveSibling(output.getFileName()+".tmp");
+            java.nio.file.Files.deleteIfExists(temp);
+            try{
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp.toFile())){
+                    for(Part part:files)out.write(part.packet);
+                    out.getFD().sync();
+                }
+                java.nio.file.Files.move(temp,output,java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }finally{java.nio.file.Files.deleteIfExists(temp);}
+        }
+        static void deliver(java.nio.file.Path file,Message message,Client client,boolean recovering)throws Exception{
+            if(message==null||!java.nio.file.Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                ||message.durationMs>client.caps.voiceMs||!message.voice()&&message.items.size()>client.caps.photos)throw invalid();
+            long bytes=0;
+            for(Ref ref:message.items){
+                if(ref.bytes+OVERHEAD>client.caps.packet)throw invalid();
+                bytes+=ref.bytes+OVERHEAD;
+            }
+            if(java.nio.file.Files.size(file)!=bytes)throw invalid();
+            // Keep at most one file in memory. After an interruption every part
+            // is verified remotely before a missing object can be posted again.
+            try(java.io.DataInputStream in=new java.io.DataInputStream(java.nio.file.Files.newInputStream(file))){
+                for(Ref ref:message.items){
+                    byte[] bytesForPart=new byte[ref.bytes+OVERHEAD];
+                    in.readFully(bytesForPart);
+                    if(!ref.digest.equals(sha256(bytesForPart)))throw invalid();
+                    Part part=new Part(ref,bytesForPart);
+                    if(recovering)client.resumeUpload(part);else client.upload(part);
+                }
+                if(in.read()!=-1)throw invalid();
+            }
+        }
     }
     static final class Reply {
         final int status;
@@ -115,6 +152,19 @@ final class ContactMedia {
             if(!ref.id.equals(ack.opt("id"))||!ref.digest.equals(ack.opt("sha256"))||
                 integer(ack,"bytes",OVERHEAD+1,caps.packet)!=pending.packet.length||
                 !integral(ack.opt("expiresAt"))||((Number)ack.opt("expiresAt")).longValue()<=0)throw invalid();
+        }
+        // A committed upload can lose its response. Only an explicit "not_found"
+        // for this authenticated object permits another POST of its original bytes.
+        void resumeUpload(Part pending)throws Exception{
+            if(pending.packet.length>caps.packet)throw invalid();
+            Reply reply=transport.request("GET","media/"+pending.ref.id,null,pending.packet.length);
+            try{status(reply);}
+            catch(SyncPilot.Problem missing){
+                if(missing.status!=404||!"not_found".equals(missing.code))throw missing;
+                upload(pending);return;
+            }
+            if(reply.status!=200||!"application/octet-stream".equals(mediaType(reply.contentType))||
+                !pending.ref.digest.equals(reply.digest)||!Arrays.equals(reply.bytes,pending.packet))throw invalid();
         }
         byte[] download(String circle,String space,String sender,Ref ref)throws Exception{
             if((long)ref.bytes+OVERHEAD>caps.packet)throw invalid();
@@ -180,7 +230,7 @@ final class ContactMedia {
         return hex.toString();
     }
     static String mediaType(String raw){return raw==null?"":raw.split(";",2)[0].trim().toLowerCase(java.util.Locale.ROOT);}
-    private static void status(Reply result)throws IOException{
+    static void status(Reply result)throws IOException{
         if(result==null)throw invalid();
         if(result.status<200||result.status>=300){
             String code="media_unavailable";

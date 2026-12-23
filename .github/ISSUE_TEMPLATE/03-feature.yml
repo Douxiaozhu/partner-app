@@ -1,0 +1,34 @@
+name: 功能建议
+description: 描述一个使用场景和希望改进的体验
+title: "[建议] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **建议将公开显示。** 请使用虚构场景，勿填写账号、位置或真实手帐和聊天内容。无需附图或文件。
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 希望在哪个平台使用？
+      options:
+        - iPhone 和 Android
+        - iPhone
+        - Android（含支持 APK 的华为设备）
+        - 其他或不确定
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: 想完成什么，现在卡在哪里？
+      placeholder: 想找出下周还没安排日期的计划，目前需要逐条查看。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 怎样使用才算解决了问题？
+      description: 如涉及两人共享，请说明谁能看见、谁能操作，以及是否需要双方确认。
+      placeholder: 希望在计划页筛选未定日期的项目。筛选只影响自己的视图，另一端显示保持不变。
+    validations:
+      required: true

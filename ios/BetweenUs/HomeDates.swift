@@ -27,9 +27,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                    summary(now: timeline.date)
-                }
+                summary
                 if !diary.dates.isEmpty || !diary.plans.isEmpty || !diary.special.isEmpty || diary.profile.relationshipStart() != nil {
                     section("近期重点") { highlights }
                 }
@@ -104,25 +102,27 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var highlights: some View {
-        if let recent = diary.orderedDates.first {
+        if let recent = diary.dates.min(by: DateEntry.newestFirst) {
             NavigationLink { DateDetail(id: recent.id) } label: {
                 highlight(L("最近约会"), detail: recent.title,
                           footnote: recent.when.diaryStamp, icon: "calendar.heart", color: .pink, linked: true)
             }.buttonStyle(DiaryTileStyle())
         }
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            if let plan = diary.upcomingPlans(now: timeline.date).first {
+        TimelineView(.everyMinute) { timeline in
+            let anniversary = nextAnniversary(now: timeline.date)
+            let upcoming = diary.plans.lazy.filter { $0.state.active && $0.when >= timeline.date }
+            if let plan = upcoming.min(by: { $0.when < $1.when }) {
                 let countdown = planCountdownText(from: timeline.date, to: plan.when)
                 NavigationLink { PlanDetail(id: plan.id) } label: {
                     highlight(L("下一次约会"), detail: plan.title, footnote: countdown + " · " + plan.when.diaryStamp,
                               icon: "hourglass", color: .blue, linked: true)
                 }.buttonStyle(DiaryTileStyle())
-            } else if diary.dates.isEmpty && nextAnniversary(now: timeline.date) == nil {
+            } else if diary.dates.isEmpty && anniversary == nil {
                 Button { planning = true } label: {
                     highlight(L("下一次约会"), detail: L("安排约会"), footnote: "", icon: "calendar.badge.plus", color: .blue, linked: true)
                 }.buttonStyle(DiaryTileStyle())
             }
-            if let anniversary = nextAnniversary(now: timeline.date) {
+            if let anniversary {
                 let days = DiaryCalendar.days(from: timeline.date, to: anniversary.1)
                 let countdown = days == 0 ? L("今天") : LF("还有 {0} 天", days.formatted(.number.locale(AppCopy.current.locale)))
                 NavigationLink { SpecialDaysView() } label: {
@@ -277,11 +277,15 @@ struct HomeView: View {
         }.accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func summary(now: Date) -> some View {
+    // Keep the spending totals and static counters out of the minute timer.
+    private var summary: some View {
         let visible = HomeSummaryCard.selected(in: storedSummary)
-        VStack(alignment: .leading, spacing: 14) {
-            if visible.contains(.together) { hero(now: now) }
+        return VStack(alignment: .leading, spacing: 14) {
+            if visible.contains(.together) {
+                TimelineView(.everyMinute) { hero(now: $0.date) }
+            }
             primaryActions
+            HomeJournalStatus()
             if visible.isEmpty {
                 NavigationLink { HomeSummarySettings() } label: {
                     actionRow(L("编辑首页摘要"), subtitle: L("没有显示的摘要卡片"), icon: "slider.horizontal.3")
@@ -294,7 +298,12 @@ struct HomeView: View {
             if !counts.isEmpty {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(counts) { card in
-                        metric(card, now: now)
+                        switch card {
+                        case .monthDates, .yearDates, .futurePlans:
+                            TimelineView(.everyMinute) { metric(card, now: $0.date) }
+                        default:
+                            metric(card, now: .now)
+                        }
                     }
                 }
             }
@@ -438,7 +447,7 @@ private enum HomeSummaryCard: String, CaseIterable, Identifiable {
         case .doneGoals: (diary.goals.filter { $0.state == .done }.count, "{0} 项")
         case .openGoals: (diary.goals.filter { $0.state != .done }.count, "{0} 项")
         case .openWishes: (diary.wishes.filter { !$0.done }.count, "{0} 个")
-        case .futurePlans: (diary.upcomingPlans(now: now).count, "{0} 项")
+        case .futurePlans: (diary.plans.lazy.filter { $0.state.active && $0.when >= now }.count, "{0} 项")
         case .openTodos: (diary.todos.filter { !$0.done }.count, "{0} 项")
         case .journals: (diary.journals.filter { !$0.isSharedAlbumPhoto && !$0.isSharedSong && $0.unlock==nil }.count, "{0} 篇")
         case .together, .dateSpend, .giftSpend: (0, "{0} 项")
@@ -485,6 +494,73 @@ struct HomeSummarySettings: View {
     }
 }
 
+/// Observe only the sync details on this row. The diary and its totals stay put while polling.
+private struct HomeJournalStatus: View {
+    @Environment(WholeDiaryCoordinator.self) private var journal
+    @EnvironmentObject private var account: PartnerAccount
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var symbol: String {
+        if journal.receivingFromStart || journal.refreshing { return "arrow.triangle.2.circlepath" }
+        switch journal.phase {
+        case .idle, .transferring: return "arrow.triangle.2.circlepath"
+        case .unpaired: return "person.2"
+        case .waiting, .limited: return "clock"
+        case .attention: return "exclamationmark.circle"
+        case .synced: return "checkmark.circle.fill"
+        }
+    }
+    private var detail: String {
+        if journal.receivingFromStart { return L(journal.receiveMessage) }
+        if journal.refreshing || journal.message.isEmpty { return L("正在连接…") }
+        return L(journal.message)
+    }
+    private var color: Color {
+        if journal.refreshing || journal.receivingFromStart { return .accentColor }
+        switch journal.phase {
+        case .synced: return .green
+        case .attention, .limited: return .orange
+        default: return .accentColor
+        }
+    }
+    var body: some View {
+        if account.session != nil {
+            NavigationLink {
+                PartnerBindingView()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol)
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(color)
+                        .frame(width: 34, height: 34)
+                        .background(color.opacity(0.11), in: Circle())
+                        .contentTransition(reduced ? .identity : .symbolEffect(.replace))
+                        .animation(reduced ? nil : .smooth(duration: 0.22), value: symbol)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L(journal.phase == .unpaired ? "绑定另一半" : "同步状态"))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text(detail).font(.footnote).foregroundStyle(.secondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .contentTransition(reduced ? .identity : .opacity)
+                            .animation(reduced ? nil : .smooth(duration: 0.18), value: detail)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(DiaryTileStyle())
+            .accessibilityIdentifier("partner.home.journal")
+        }
+    }
+}
+
 private struct HealthSummarySurface: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -502,6 +578,7 @@ struct DatesView: View {
     }
     @Environment(DiaryStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var embedded = false
     @State private var mode = Mode.timeline
     @State private var add = false
@@ -513,7 +590,7 @@ struct DatesView: View {
                 else { modePicker.pickerStyle(.segmented) }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
-            Group {
+            ZStack {
                 switch mode {
             case .timeline:
                 if store.snapshot.dates.isEmpty {
@@ -533,7 +610,8 @@ struct DatesView: View {
             case .photos: PhotoWall(dates: store.snapshot.orderedDates)
             case .statistics: DateStatsView()
                 }
-            }.id(mode)
+            }
+            .animation(reduced ? nil : .easeInOut(duration: 0.18), value: mode)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .sensoryFeedback(.selection, trigger: mode)
@@ -570,6 +648,11 @@ struct DateRow: View {
 }
 
 private extension DateEntry {
+    // Same tie-break as Snapshot.orderedDates for highlights and calendar rows.
+    static func newestFirst(_ lhs: Self, _ rhs: Self) -> Bool {
+        lhs.when == rhs.when ? lhs.id.uuidString < rhs.id.uuidString : lhs.when > rhs.when
+    }
+
     var homeDateRange: String {
         guard let endsAt, endsAt > when else { return when.diaryStamp }
         let end = DiaryCalendar.calendar.isDate(when, inSameDayAs: endsAt)
@@ -719,6 +802,7 @@ struct DateEditor: View {
                 }
                 if let validation { Section { Text(validation).foregroundStyle(.red) } }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(L(planID != nil ? "转为约会记录" : (existing == nil ? "记录约会" : "编辑约会")))
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: item.when) { _, start in
@@ -815,53 +899,67 @@ struct DateEditor: View {
 
 struct DateCalendarView: View {
     @Environment(DiaryStore.self) private var store
+    @Environment(\.timeZone) private var timeZone
     @State private var month = DiaryCalendar.calendar.dateInterval(of: .month, for: .now)?.start ?? .now
-    @State private var selected = DiaryCalendar.calendar.startOfDay(for: .now)
-    private var calendar: Calendar { DiaryCalendar.calendar }
-    private var weekdayLabels: [String] {
-        var value = calendar
-        value.locale = AppCopy.current.locale
-        let days = value.shortWeekdaySymbols
-        return Array(days.dropFirst()) + Array(days.prefix(1))
-    }
-    private var monthDays: [Date?] {
-        let start = calendar.dateInterval(of: .month, for: month)?.start ?? month
-        let firstColumn = (calendar.component(.weekday, from: start) + 7 - calendar.firstWeekday) % 7
-        let actual = calendar.range(of: .day, in: .month, for: start) ?? (1..<29)
-        return Array(repeating: nil, count: firstColumn) + actual.map { calendar.date(byAdding: .day, value: $0 - 1, to: start) }
-    }
 
     var body: some View {
-        let visible = monthDays
+        var calendar = DiaryCalendar.calendar
+        calendar.timeZone = timeZone
+        let interval = calendar.dateInterval(of: .month, for: month)
+        let start = interval?.start ?? month
+        let end = interval?.end ?? calendar.date(byAdding: .month, value: 1, to: start) ?? start
+        let firstColumn = (calendar.component(.weekday, from: start) + 7 - calendar.firstWeekday) % 7
+        let actual = calendar.range(of: .day, in: .month, for: start) ?? (1..<29)
+        let visible = [Date?](repeating: nil, count: firstColumn) + actual.map {
+            calendar.date(byAdding: .day, value: $0 - 1, to: start).map { calendar.startOfDay(for: $0) }
+        }
+        // Only order entries for the displayed month. Picking another day stays inside the page.
+        let records = store.snapshot.dates.filter { $0.when >= start && $0.when < end }.sorted(by: DateEntry.newestFirst)
+        let byDay = Dictionary(grouping: records) { calendar.startOfDay(for: $0.when) }
+        var localized = calendar
+        localized.locale = AppCopy.current.locale
+        let symbols = localized.shortWeekdaySymbols
+        let offset = calendar.firstWeekday - 1
+        let labels = Array(symbols.dropFirst(offset)) + Array(symbols.prefix(offset))
+        return DateCalendarPage(month: $month, calendar: calendar, visible: visible, weekdayLabels: labels, dayRecords: byDay)
+    }
+}
+
+private struct DateCalendarPage: View {
+    @Binding var month: Date
+    let calendar: Calendar
+    let visible: [Date?]
+    let weekdayLabels: [String]
+    let dayRecords: [Date: [DateEntry]]
+    @State private var selected = DiaryCalendar.calendar.startOfDay(for: .now)
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var selection
+
+    var body: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
-        let dayRecords = Dictionary(grouping: store.snapshot.orderedDates) { calendar.startOfDay(for: $0.when) }
-        let matches = dayRecords[calendar.startOfDay(for: selected)] ?? []
+        let selectedDay = calendar.startOfDay(for: selected)
+        let matches = dayRecords[selectedDay] ?? []
         return List {
             Section {
-                HStack {
-                    Button(L("上个月"), systemImage: "chevron.left") { step(-1) }.labelStyle(.iconOnly).buttonStyle(.bordered)
-                    Spacer()
-                    Text(month.formatted(.dateTime.year().month().locale(AppCopy.current.locale))).font(.headline)
-                    Spacer()
-                    Button(L("下个月"), systemImage: "chevron.right") { step(1) }.labelStyle(.iconOnly).buttonStyle(.bordered)
+                ViewThatFits(in: .horizontal) {
+                    HStack { monthTitle.fixedSize(); Spacer(); monthButtons }
+                    VStack(alignment: .leading, spacing: 8) { monthTitle; monthButtons }
                 }
-                LazyVGrid(columns: columns, spacing: 4) {
-                    ForEach(weekdayLabels.indices, id: \.self) { i in
-                        Text(weekdayLabels[i]).font(.caption).foregroundStyle(.secondary)
+                VStack(spacing: 4) {
+                    LazyVGrid(columns: columns) {
+                        ForEach(weekdayLabels.indices, id: \.self) { index in
+                            Text(weekdayLabels[index]).font(.caption).foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    ForEach(visible.indices, id: \.self) { index in
-                        if let day = visible[index] {
-                            let count = dayRecords[day]?.count ?? 0
-                            let chosen = calendar.isDate(day, inSameDayAs: selected)
-                            Button { selected = day } label: {
-                                VStack(spacing: 3) {
-                                    Text(calendar.component(.day, from: day).formatted()).font(.subheadline)
-                                    Circle().fill(count > 0 ? Color.accentColor : .clear).frame(width: 5, height: 5)
-                                }.frame(maxWidth: .infinity, minHeight: 44)
-                                    .background(chosen ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                            }.buttonStyle(.plain).accessibilityLabel(LF("{0}，{1} 次约会", String(describing: day.diaryDay), String(describing: count)))
-                        } else { Color.clear.frame(minHeight: 44).accessibilityHidden(true) }
+                    LazyVGrid(columns: columns, spacing: 4) {
+                        ForEach(visible.indices, id: \.self) { index in
+                            if let day = visible[index] {
+                                dayButton(day, chosen: day == selectedDay)
+                            } else { Color.clear.frame(minHeight: 44).accessibilityHidden(true) }
+                        }
                     }
+                    .animation(reduced ? nil : .smooth(duration: 0.22), value: selectedDay)
                 }
             }
             Section(selected.diaryDay) {
@@ -869,6 +967,50 @@ struct DateCalendarView: View {
                 ForEach(matches) { item in NavigationLink { DateDetail(id: item.id) } label: { DateRow(item: item) } }
             }
         }
+    }
+
+    private var monthTitle: some View {
+        Text(month.formatted(.dateTime.year().month().locale(AppCopy.current.locale)))
+            .font(.headline).monospacedDigit()
+            .contentTransition(reduced ? .identity : .opacity)
+            .animation(reduced ? nil : .smooth(duration: 0.18), value: month)
+    }
+
+    private var monthButtons: some View {
+        HStack(spacing: 8) {
+            Button(L("上个月"), systemImage: "chevron.left") { step(-1) }.labelStyle(.iconOnly)
+            Button(L("今天")) {
+                let today = calendar.startOfDay(for: .now)
+                month = calendar.dateInterval(of: .month, for: today)?.start ?? today
+                selected = today
+            }
+            Button(L("下个月"), systemImage: "chevron.right") { step(1) }.labelStyle(.iconOnly)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private func dayButton(_ day: Date, chosen: Bool) -> some View {
+        let count = dayRecords[day]?.count ?? 0
+        let number = calendar.component(.day, from: day)
+        return Button { selected = day } label: {
+            VStack(spacing: 3) {
+                Text(number.formatted()).font(.subheadline.monospacedDigit())
+                    .fontWeight(chosen ? .semibold : .regular)
+                Circle().fill(count > 0 ? Color.accentColor : .clear).frame(width: 5, height: 5)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .background {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.19))
+                        .matchedGeometryEffect(id: "day", in: selection)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(LF("{0}，{1} 次约会", day.diaryDay, count.formatted()))
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     private func step(_ value: Int) {
@@ -890,8 +1032,8 @@ struct DateStatsView: View {
                 LabeledContent(L("本周"), value: LF("{0} 次", String(describing: DiaryCalendar.count(diary.dates, component: .weekOfYear))))
                 LabeledContent(L("本月"), value: LF("{0} 次", String(describing: DiaryCalendar.count(diary.dates, component: .month))))
                 LabeledContent(L("本年"), value: LF("{0} 次", String(describing: DiaryCalendar.count(diary.dates, component: .year))))
-                LabeledContent(L("第一次"), value: diary.orderedDates.last?.when.diaryDay ?? "—")
-                LabeledContent(L("最近一次"), value: diary.orderedDates.first?.when.diaryDay ?? "—")
+                LabeledContent(L("第一次"), value: diary.dates.lazy.map(\.when).min()?.diaryDay ?? "—")
+                LabeledContent(L("最近一次"), value: diary.dates.lazy.map(\.when).max()?.diaryDay ?? "—")
                 LabeledContent(L("平均每月"), value: DiaryCalendar.average(diary.dates).formatted(.number.precision(.fractionLength(1))))
                 LabeledContent(L("最常见类型"), value: popular(diary.dates.map(\.kind)).map(L) ?? "—")
                 LabeledContent(L("最常去的地点"), value: topPlace)
@@ -908,17 +1050,17 @@ struct DateStatsView: View {
     }
 
     private func popular(_ values: [String]) -> String? {
-        Dictionary(grouping: values, by: { $0 }).sorted {
-            $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
-        }.first?.key
+        let counts = values.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+        return counts.min { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }?.key
     }
 
     private var topPlace: String {
-        let ranked = Dictionary(grouping: diary.dates.compactMap(\.place), by: { $0 }).sorted {
-            if $0.value.count != $1.value.count { return $0.value.count > $1.value.count }
-            return diary.name($0.key) < diary.name($1.key)
+        let counts = diary.dates.reduce(into: [UUID: Int]()) { counts, entry in
+            if let place = entry.place { counts[place, default: 0] += 1 }
         }
-        return ranked.first.map { diary.name($0.key) } ?? "—"
+        guard let most = counts.values.max() else { return "—" }
+        let names = Dictionary(diary.places.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return counts.compactMap { $0.value == most ? names[$0.key] ?? L("未选地点") : nil }.min() ?? "—"
     }
 }
 

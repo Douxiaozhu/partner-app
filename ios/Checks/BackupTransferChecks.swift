@@ -28,6 +28,56 @@ extension DomainSmoke {
         try check(model.todos.first?.created == at && model.todos.first?.due == end, "Android todo dates and missing fields")
         try check(old.photoCount == 1 && model.profile.firstPhoto == model.dates.first?.photos.first, "one photo shared across a profile, date and gift")
 
+        #if canImport(CryptoKit)
+        let secret=PrivateArchive.Credential.generate()
+        let key=try PrivateArchive.Credential(number:"123456",secret:secret)
+        let different=try PrivateArchive.Credential(number:"123457",secret:secret)
+        let wrong=try PrivateArchive.Credential(number:"123456",secret:PrivateArchive.Credential.generate())
+        let zero=try PrivateArchive.Credential(number:"123456",secret:String(repeating:"0",count:64))
+        try check(secret.count==64 && secret != key.digest && zero.digest=="66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925",
+                  "private recovery key is distinct from the cloud identifier, which hashes raw key bytes")
+        let tracks=Data(#"{"owner":{},"local":{"synthetic":[]}}"#.utf8)
+        let packet=try PrivateArchive.pack(model,media:old.folder.url,tracks:tracks,credential:key,previous:nil,checkImage:jpeg)!
+        let random=try PrivateArchive.pack(model,media:old.folder.url,tracks:tracks,credential:key,previous:nil,checkImage:jpeg)!
+        let same=try PrivateArchive.pack(model,media:old.folder.url,tracks:tracks,credential:key,previous:packet.fingerprint,checkImage:jpeg)
+        let changed=try PrivateArchive.fingerprint(model,tracks:Data())
+        let pending=PrivateArchive.Pending(fingerprint:packet.fingerprint,sealedHash:packet.sealedHash)
+        try check(pending.received(packet.bytes) && !pending.received(random.bytes),
+                  "a missing acknowledgement requires the exact cloud ciphertext, not matching metadata alone")
+        try check(packet.bytes != random.bytes && packet.fingerprint==random.fingerprint && same==nil && changed != packet.fingerprint,
+                  "fresh nonce, private change detection, track-only changes and unchanged-book suppression")
+        let unpacked=try PrivateArchive.unpack(packet.bytes,credential:key,checkImage:jpeg)
+        let verify=try PrivateArchive.fingerprint(unpacked.diary.snapshot,tracks:unpacked.tracks)
+        try check(unpacked.tracks==tracks && unpacked.diary.photoCount==1 && unpacked.diary.snapshot.expenses==model.expenses
+                  && verify==packet.fingerprint,"private gift, photo, saved tracks and snapshot round trip")
+        try check(unpacked.diary.folder.privateCloud && !old.folder.privateCloud,
+                  "private unpack selects protected staging while ordinary imports keep their default")
+        let stagedPhoto = BackupTransfer.photoURL(in: unpacked.diary.folder.url, id: try unwrap(model.profile.firstPhoto))
+        let privateRestore = folder.appendingPathComponent("PrivateRestore", isDirectory: true)
+        try fm.createDirectory(at: privateRestore, withIntermediateDirectories: false)
+        let installedPhoto = try unwrap(BackupTransfer.installMedia(unpacked.diary, into: privateRestore).first)
+        try check(fm.contentsEqual(atPath: stagedPhoto.path, andPath: installedPhoto.path),
+                  "installing private media preserves both the staging and restored files")
+        #if canImport(UIKit)
+        try check(unpacked.diary.folder.writingOptions.contains(.completeFileProtection) &&
+                  old.folder.writingOptions.contains(.completeFileProtectionUntilFirstUserAuthentication),
+                  "cloud and ordinary imports use different temporary protection classes")
+        #if !targetEnvironment(simulator)
+        func protection(_ url: URL) throws -> FileProtectionType? {
+            try fm.attributesOfItem(atPath: url.path)[.protectionKey] as? FileProtectionType
+        }
+        try check(protection(stagedPhoto) == .complete &&
+                  protection(installedPhoto) == .completeUntilFirstUserAuthentication,
+                  "decrypted temporary photos stay protected while restored files match the diary")
+        #endif
+        #endif
+        var corruptedPacket=packet.bytes
+        corruptedPacket[13] ^= 1
+        try expectFailure("private archive rejects tampering") {_=try key.open(corruptedPacket)}
+        try expectFailure("private archive rejects a different account using the same key") {_=try different.open(packet.bytes)}
+        try expectFailure("private archive rejects the wrong recovery key") {_=try wrong.open(packet.bytes)}
+        #endif
+
         for flavor in [BackupFlavor.ios, .android] {
             let output = try BackupTransfer.write(snapshot: model, flavor: flavor, mediaFolder: old.folder.url,
                                                   parent: folder, filename: flavor.rawValue, checkImage: jpeg)

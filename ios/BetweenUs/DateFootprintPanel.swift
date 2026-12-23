@@ -2,39 +2,45 @@ import SwiftUI
 import CoreLocation
 import Combine
 
-/// Raw point files are separate from DiaryStore, media, journal projection and backup import/export.
-private enum PrivateDateFootprints {
+/// No tracks enter shared diaries or ordinary export files. Only separately
+/// authorized, account-bound private archives include saved observations.
+enum PrivateDateFootprints {
     static func url(date: UUID, account: String?) throws -> URL {
+        try directory(account:account).appendingPathComponent(date.uuidString.lowercased()).appendingPathExtension("json")
+    }
+    static func directory(account:String?) throws -> URL {
         if let account, !AccountLocalFiles.isAccount(account) { throw CocoaError(.fileWriteInvalidFileName) }
         let fm = FileManager.default
         let parent = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         var root = parent.appendingPathComponent("BetweenUsPrivateFootprints-v1", isDirectory: true)
         try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        guard try root.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink==false else {throw PrivateTracks.Failure.invalid}
         var excluded = URLResourceValues()
         excluded.isExcludedFromBackup = true
         // Fail closed rather than write to an unprotected backup folder.
         try root.setResourceValues(excluded)
         let owner = root.appendingPathComponent(AccountLocalFiles.footprintSubdirectory(account), isDirectory: true)
         try fm.createDirectory(at: owner, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
-        return owner.appendingPathComponent(date.uuidString.lowercased()).appendingPathExtension("json")
+        guard try owner.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink==false else {throw PrivateTracks.Failure.invalid}
+        return owner
     }
     static func read(_ file: URL) throws -> [DateFootprintSampler.Point] {
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-        let stat = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-        guard stat.isRegularFile == true, let size = stat.fileSize, (1...24_000).contains(size) else { throw CocoaError(.fileReadCorruptFile) }
+        let stat = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard stat.isRegularFile == true, stat.isSymbolicLink == false, let size = stat.fileSize, (1...24_000).contains(size)
+        else { throw CocoaError(.fileReadCorruptFile) }
         let points = try JSONDecoder().decode([DateFootprintSampler.Point].self, from: Data(contentsOf: file))
-        guard points.count <= DateFootprintSampler.maxPoints,
-              points.allSatisfy({ (-90...90).contains($0.lat) && (-180...180).contains($0.lon)
-                   && (1...4_102_444_800_000).contains($0.measured) && (0..<100_000).contains($0.accuracy) }),
-              zip(points, points.dropFirst()).allSatisfy({ $0.0.measured < $0.1.measured })
+        guard PrivateTracks.valid(points)
         else { throw CocoaError(.fileReadCorruptFile) }
         return points
     }
     static func write(_ points: [DateFootprintSampler.Point], to file: URL) throws {
         try JSONEncoder().encode(points).write(to: file, options: [.atomic, .completeFileProtection])
+        NotificationCenter.default.post(name:PrivateTracks.changed,object:nil)
     }
     static func clear(_ file: URL) throws {
         if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        NotificationCenter.default.post(name:PrivateTracks.changed,object:nil)
     }
 }
 
@@ -236,7 +242,7 @@ struct DateFootprintPanel: View {
                 if !session.issue.isEmpty { Text(L(session.issue)).foregroundStyle(.secondary) }
                 if !info.isEmpty { Text(L(info)).foregroundStyle(.secondary) }
             } footer: {
-                Text(L("约每 5 分钟记录一个位置。锁屏、离开本页或进入后台都会停止。采样点只保存在本机，不会备份或分享。"))
+                Text(L("约每 5 分钟采样一次，锁屏、离开本页或进入后台即停止。仅开启私人云备份后才会加密备份足迹，不与另一半共享。"))
             }
             Section(L("本机采样点")) {
                 if session.points.isEmpty { Text(L("还没有采样点")).foregroundStyle(.secondary) }
@@ -266,7 +272,7 @@ struct DateFootprintPanel: View {
         .confirmationDialog(L("开始记录位置？"),isPresented:$confirmStart,titleVisibility:.visible) {
             Button(L("仅此次开始")) { session.start() }
             Button(L("取消"),role:.cancel){}
-        } message: { Text(L("仅在这页开启后采样，约每 5 分钟一次。原始位置仅你本机可见。")) }
+        } message: { Text(L("约每 5 分钟采样一次，锁屏、离开本页或进入后台即停止。仅开启私人云备份后才会加密备份足迹，不与另一半共享。")) }
         .confirmationDialog(L("删除此次约会的本机采样点？"),isPresented:$confirmClear,titleVisibility:.visible) {
             Button(L("删除"),role:.destructive) { session.clear() }
             Button(L("取消"),role:.cancel){}
@@ -307,7 +313,7 @@ struct DateFootprintPanel: View {
                     book.wishes[i].dateLink=nil
                 }
             }
-            info="已保存所选地点。其余采样点仍只在本机。"
+            info="已保存所选地点。其余采样点不会分享给另一半。"
             picked=nil
         } catch { info="无法保存地点，原记录未更改。"; picked=nil }
     }

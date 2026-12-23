@@ -43,6 +43,8 @@ final class DiaryStore {
     private static final Object IO = new Object();
     private static final byte[] LOCAL_PREFIX="{\"format\":\"between-us-android-local\"".getBytes(StandardCharsets.UTF_8);
     private static final String SYNC_CHECKPOINT="_journalCheckpoint";
+    // Local root metadata only. DiaryBackup writes the snapshot and media, never these markers.
+    private static final String RETIRED_CAPSULES="_retiredMirrorCapsules";
     private static final int CHECKPOINT_MAX=2*1024*1024;
     private static final long ORPHAN_GRACE=86_400_000L;
     private static final Set<File> ACTIVE_STAGING=new HashSet<>();
@@ -85,7 +87,93 @@ final class DiaryStore {
         }
     }
 
-    DiaryModel load() throws Exception {
+    DiaryModel load() throws Exception {return load(false);}
+
+    // Older Android builds stored device-only capsules inside the paired
+    // directory. Collect only those rows for the signed-in owner. No shared
+    // record, mirror checkpoint, pairing key or other account enters the stream.
+    static final class Capsules {
+        final Map<String,JSONObject> entries=new java.util.TreeMap<>();
+        final Map<String,File> pictures=new HashMap<>();
+        String revision(){return entries.isEmpty()?"":new org.json.JSONArray(entries.values()).toString();}
+    }
+    private static String capsuleMarker(String account,String id){
+        try{
+            byte[] scope=("partner-legacy-capsule-v1\n"+account+"\n"+id).getBytes(StandardCharsets.UTF_8);
+            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(scope));
+        }catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    }
+    static boolean retiredCapsule(DiaryModel personal,String account,String id){
+        if(personal==null||account==null||id==null||id.isEmpty())return false;
+        JSONObject markers=personal.root.optJSONObject(RETIRED_CAPSULES);
+        return markers!=null&&markers.has(capsuleMarker(account,id));
+    }
+    Capsules privateCapsules(String account)throws Exception{return privateCapsules(account,null);}
+    private Capsules privateCapsules(String account,DiaryModel personal)throws Exception{
+        if(isMirror()||!SharedCipher.username(account).equals(account))throw new IOException("invalid owner");
+        Capsules result=new Capsules();
+        File directory=new File(new File(privateRoot,"paired-journal-v4"),account);
+        if(Files.isSymbolicLink(directory.getParentFile().toPath())||Files.isSymbolicLink(directory.toPath()))
+            throw new IOException("invalid capsule folder");
+        if(!directory.exists())return result;
+        File[] spaces=directory.listFiles();
+        if(spaces==null)throw new IOException("unreadable capsule folder");
+        for(File folder:spaces){
+            if(!SharedCipher.isID(folder.getName()))continue;
+            DiaryStore mirrorBook=new DiaryStore(app,account,folder.getName());
+            if(!Files.isDirectory(folder.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)||
+                    Files.isSymbolicLink(mirrorBook.base.toPath())||Files.isSymbolicLink(mirrorBook.media.toPath()))
+                throw new IOException("invalid capsule source");
+            for(JSONObject row:mirrorBook.load(true).list("journals")){
+                if(time(row,"unlock")==0)continue;
+                if(personal==null)personal=load(true);
+                if(retiredCapsule(personal,account,str(row,"id")))continue;
+                if(result.entries.put(str(row,"id"),row)!=null)throw new IOException("capsule conflict");
+                org.json.JSONArray photos=array(row,"photos");
+                for(int i=0;i<photos.length();i++){
+                    String name=photos.getString(i);
+                    File source=mirrorBook.photo(name);
+                    if(!Files.isRegularFile(source.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                        throw new IOException("invalid capsule photo");
+                    File previous=result.pictures.put(name,source);
+                    if(previous!=null&&!previous.equals(source))throw new IOException("capsule photo conflict");
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Do the expensive encoding outside IO and recheck the revision before uploading. */
+    void writePrivateStream(OutputStream stream)throws Exception{
+        writePrivateStream(stream,new Capsules());
+    }
+    void writePrivateStream(OutputStream stream,Capsules capsules)throws Exception{
+        if(isMirror())throw new IOException("paired book");
+        DiaryModel snapshot=load(true);
+        Set<String> local=snapshot.usedMedia();
+        Set<String> original=new HashSet<>();
+        for(JSONObject journal:snapshot.list("journals"))original.add(str(journal,"id"));
+        for(Map.Entry<String,JSONObject> entry:capsules.entries.entrySet()){
+            // An already restored personal capsule is authoritative for subsequent edits.
+            if(original.contains(entry.getKey())){
+                if(time(snapshot.get("journals",entry.getKey()),"unlock")==0)throw new IOException("capsule ID conflict");
+                continue;
+            }
+            JSONObject row=entry.getValue();
+            snapshot.diary.getJSONArray("journals").put(row);
+            org.json.JSONArray photos=array(row,"photos");
+            for(int i=0;i<photos.length();i++){
+                String key=photos.getString(i);
+                if(local.contains(key)&&!sameBytes(photo(key),capsules.pictures.get(key)))throw new IOException("capsule photo conflict");
+                put(snapshot.media,key,key);
+            }
+        }
+        snapshot.validateReferences();
+        DiaryBackup.write(snapshot,stream,key->new FileInputStream(local.contains(key)?photo(key):capsules.pictures.get(key)));
+    }
+
+    private DiaryModel load(boolean snapshot) throws Exception {
         synchronized(IO){
             ensureMirrorRoot();
             DiaryModel result;
@@ -96,9 +184,10 @@ final class DiaryStore {
                     put(json,"format",FORMAT);
                     result=DiaryModel.readModel(json,false);
                     result.validateReferences();
-                    migrateLegacyMedia(result.usedMedia());
+                    if(!snapshot)migrateLegacyMedia(result.usedMedia());
                     requireFiles(result.usedMedia());
                 }else{
+                    if(snapshot)throw new IOException("not migrated");
                     try(Imported converted=readBackup(in,null)){
                         converted.apply();
                         result=converted.model;
@@ -109,6 +198,7 @@ final class DiaryStore {
                 if(base.exists() || new File(base.getPath()+".bak").exists())throw e;
                 result=new DiaryModel();
             }
+            if(snapshot)return result;
             previousPhotos=result.usedMedia();
             cleanOldOrphans(previousPhotos);
             if(!migrated) ReminderReceiver.refresh(app,this,result);
@@ -125,6 +215,8 @@ final class DiaryStore {
             added.removeAll(previousPhotos);
             requireFiles(added);
             JSONObject local=object("version",next.root.optInt("version"),"snapshot",next.diary,"media",next.media);
+            if(!isMirror()&&next.root.has(RETIRED_CAPSULES))
+                put(local,RETIRED_CAPSULES,next.root.getJSONObject(RETIRED_CAPSULES));
             if(isMirror()&&!next.root.isNull(SYNC_CHECKPOINT)){
                 JSONObject checkpoint=next.root.getJSONObject(SYNC_CHECKPOINT);
                 if(checkpoint.toString().getBytes(StandardCharsets.UTF_8).length>CHECKPOINT_MAX)throw new IOException("同步检查点过大。");
@@ -478,11 +570,40 @@ final class DiaryStore {
         private boolean closed;
         Imported(DiaryModel model,File staging){this.model=model;this.staging=staging;}
         void apply() throws Exception { apply(SILENT); }
-        void apply(Progress progress) throws Exception {
+        void apply(Progress progress) throws Exception { apply(progress,null); }
+        void applyPrivate(String account)throws Exception {
+            if(isMirror()||!SharedCipher.username(account).equals(account))throw new IOException("invalid owner");
+            apply(SILENT,account);
+        }
+        private void apply(Progress progress,String account) throws Exception {
             synchronized(IO){
                 if(closed)throw new IOException("这次导入已关闭。");
                 List<File> moved=new ArrayList<>();
                 try{
+                    // A restored copy supersedes only a legacy capsule of this owner with the
+                    // same ID. Keep its mirror and photos intact, but never resurrect them
+                    // on the next edit, deletion, restart or backup. Commit the markers in
+                    // the same atomic write as the restored book. Portable imports cannot
+                    // supply markers or reset previously recorded ones.
+                    if(!isMirror()){
+                        DiaryModel previous=null;
+                        try{previous=load(true);}
+                        catch(Exception damaged){
+                            // A portable import may be repairing unreadable or pre-migration data.
+                            if(account!=null)throw damaged;
+                        }
+                        JSONObject markers=previous==null?null:previous.root.optJSONObject(RETIRED_CAPSULES);
+                        if(account!=null){
+                            Capsules legacy=privateCapsules(account,previous);
+                            for(JSONObject row:model.list("journals")){
+                                String id=str(row,"id");
+                                if(time(row,"unlock")==0||!legacy.entries.containsKey(id))continue;
+                                if(markers==null)markers=new JSONObject();
+                                put(markers,capsuleMarker(account,id),true);
+                            }
+                        }
+                        put(model.root,RETIRED_CAPSULES,markers);
+                    }
                     Set<String> photos=model.usedMedia();
                     progress.changed(0,photos.size());
                     checkConflicts(model,staging);

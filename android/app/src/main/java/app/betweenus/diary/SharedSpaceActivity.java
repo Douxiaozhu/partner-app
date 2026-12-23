@@ -35,10 +35,12 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
     private boolean screenReady, loadedSession;
     private Runnable deferredScreenUpdate;
     private SharedSecureStore vault;
+    private JournalBinding binding;
     private interface Work { Runnable run() throws Exception; }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         vault=new SharedSecureStore(this);
+        binding=new JournalBinding(vault::get,vault::put,ReminderReceiver.class);
         ScrollView sc=new ScrollView(this);LinearLayout root=column();sc.addView(root);setContentView(sc);sc.setSaveEnabled(false);
         int pad=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(pad,pad,pad,pad);
         if(Build.VERSION.SDK_INT>=30){
@@ -103,8 +105,11 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
     private LinearLayout section(LinearLayout l){LinearLayout child=column();l.addView(child);return child;}
     private TextView label(LinearLayout l,String value){TextView t=new TextView(this);t.setText(tr(value));t.setTextSize(16);t.setPadding(0,8,0,8);l.addView(t);return t;}
     private EditText field(LinearLayout l,String hint,boolean secure){
-        EditText e=new EditText(this);e.setHint(tr(hint));e.setSingleLine();
-        if(secure)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText e=new EditText(this);e.setHint(tr(hint));
+        // Keep line boundaries when pasting the entire shared invitation.
+        e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|
+            (secure?InputType.TYPE_TEXT_VARIATION_PASSWORD:0));
+        e.setMinLines(1);e.setMaxLines(4);e.setSaveEnabled(false);
         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);l.addView(e);return e;
     }
     private void button(LinearLayout parent,String title,Runnable action){
@@ -120,13 +125,19 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
     private void run(Work job){run(job,false);}
     private void run(Work job,boolean quiet){
         if(!screenReady||busy)return;busy=true;if(!quiet)state.setText(tr("正在处理…"));
+        String requestedUser=username,requestedToken=token;
         WORK.execute(()->{
             try{
                 Runnable end=job.run();
                 runOnUiThread(()->runWhenReady(()->{busy=false;if(!quiet)state.setText("");end.run();if(!busy)show();}));
             }catch(Exception e){
                 boolean expired=e instanceof SyncPilot.Problem&&"login_required".equals(((SyncPilot.Problem)e).code);
-                if(expired)try{vault.put("last_session",null);}catch(Exception ignored){}
+                if(expired&&requestedUser!=null&&requestedToken!=null)try{
+                    synchronized(ReminderReceiver.class){
+                        binding.current(requestedUser,requestedToken);
+                        vault.put("last_session",null);
+                    }
+                }catch(Exception ignored){}
                 runOnUiThread(()->runWhenReady(()->{busy=false;if(expired)reset();state.setText(SyncPilot.explain(getIntent().getStringExtra("language"),e));show();}));
             }
         });
@@ -142,29 +153,29 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         String t=token,u=username;
         run(()->{
             JSONObject me=rpc("me",null,t);
+            boolean recovered=binding.observe(u,t,me);
             boolean paired=me.getBoolean("bound");
             String id=me.isNull("space")?null:me.getString("space");
             String k=paired&&SharedCipher.isID(id)?vault.get("circle:"+u+":"+id):null;
-            final boolean accepted=k!=null&&"yes-v1".equals(vault.get(DiaryJournalForeground.agreement(u,id)));
+            final boolean accepted=k!=null&&binding.accepted(u,id);
             return ()->{
                 space=id;bound=paired;circle=k;agreed=accepted;
-                if(waitingForOwnInvite&&paired&&accepted){setResult(RESULT_OK);finish();return;}
+                if((waitingForOwnInvite||recovered)&&paired&&accepted){setResult(RESULT_OK);finish();return;}
                 state.setText(tr(!paired?"等待和另一半绑定。":k==null?"已绑定。这台设备还缺手帐密钥，请使用备份恢复。":
                     accepted?"已绑定。返回首页即可查看手帐同步状态。":"请为此绑定启用自动同步。"));
             };
         },passive);
     }
     private void confirmJournalConsent(){
-        String u=username,s=space,t=token;
-        if(!bound||circle==null||!SharedCipher.isID(s)||u==null||t==null)return;
+        String u=username,s=space,t=token,k=circle;
+        if(!bound||k==null||!SharedCipher.isID(s)||u==null||t==null)return;
         privateDialog().setTitle(tr("合并并共享我的历史记录？"))
             .setMessage(tr("双方都同意后，原手帐里的约会、日记、计划、待办、纪念日、开支、地点、照片和资料会加密合并。对方可以查看和修改。本机礼物开销及照片、时光胶囊、系统日历和设备设置不会共享。旧照片可能含原来的拍摄信息。你的原手帐保留。"))
             .setNegativeButton(tr("取消"),null)
             .setPositiveButton(tr("同意并自动同步"),(d,w)->run(()->{
                 JSONObject status=SyncPilot.journalStatus(t);
                 if(!s.equals(status.optString("space")))throw new java.io.IOException("绑定已变化。");
-                vault.put("journal-agree:"+u+":"+s,"yes-v1");
-                vault.put("journal-enabled:"+u,"yes-v1");
+                binding.confirm(u,t,s,k);
                 return ()->{setResult(Activity.RESULT_OK);finish();};
             })).show();
     }
@@ -178,68 +189,37 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
             .setNegativeButton(tr("取消"),null)
             .setPositiveButton(tr(creating?"同意并生成绑定码":"同意并绑定"),(d,w)->{if(creating)createInvite();else join();}).show();
     }
-    private void rememberBindingAgreement(String account,String id)throws Exception{
-        vault.put(DiaryJournalForeground.agreement(account,id),"yes-v1");
-        vault.put("journal-enabled:"+account,"yes-v1");
-    }
     private void createInvite(){
         String t=token,u=username;
         run(()->{
             JSONObject result=rpc("invite",new JSONObject(),t);String id=result.getString("space");
-            if(!SharedCipher.isID(id))throw new IllegalArgumentException("共同空间编号无效。");
-            String key=vault.get("circle:"+u+":"+id);
-            if(key==null){key=SharedCipher.newKey();vault.put("circle:"+u+":"+id,key);}
-            rememberBindingAgreement(u,id);
-            String bundle=SharedCipher.bundle(id,result.getString("invite"),key);
+            String invite=SharedCipher.key(result.getString("invite"));
+            String bundle=SharedCipher.bundle(id,invite,binding.ownerKey(u,t,id));
             return ()->{waitingForOwnInvite=true;showSecret("绑定码 · 30 分钟内有效，只私发给另一半",bundle);};
         });
     }
     private void join(){
         String pasted=incoming.getText().toString(),u=username,t=token;
         run(()->{
-            String[] parts=SharedCipher.invite(pasted);String slotKey="circle:"+u+":"+parts[0];
-            String existing=vault.get(slotKey);
-            boolean staged=!parts[2].equals(existing);
-            if(staged){
-                if(existing!=null){
-                    JSONObject before=rpc("me",null,t);
-                    if(before.optBoolean("bound"))throw new IllegalArgumentException("本机已有已绑定密钥，请先恢复手帐同步密钥。");
-                }
-                vault.put(slotKey,parts[2]);
-            }
-            JSONObject result;
-            try{
-                result=rpc("join",new JSONObject().put("invite",parts[1]),t);
-            }catch(SyncPilot.Problem denied){
-                if(denied.status>=400&&denied.status<500&&staged){
-                    // Preserve a key if a prior request accepted the invitation but its response was lost.
-                    JSONObject observed=rpc("me",null,t);
-                    if(!observed.optBoolean("bound")||!parts[0].equals(observed.optString("space")))vault.restoreStagedKey(slotKey,parts[2],existing);
-                }
-                throw denied;
-            }
-            if(!parts[0].equals(result.optString("space",null))){
-                if(staged)vault.restoreStagedKey(slotKey,parts[2],existing);
-                throw new IllegalArgumentException("绑定服务器返回了不同的空间编号。");
-            }
-            rememberBindingAgreement(u,parts[0]);
+            binding.join(u,t,SharedCipher.invite(pasted),SharedSpaceActivity::rpc);
             return ()->{incoming.setText("");setResult(RESULT_OK);finish();};
         });
     }
     private void confirm(String text,Runnable action){privateDialog().setTitle(tr(text)).setNegativeButton(tr("取消"),null).setPositiveButton(tr("确认"),(d,w)->action.run()).show();}
     private void pairStopped(){setResult(RESULT_OK,new Intent().putExtra("privateDiaryRequired",true));}
     private void leave(){
-        String current=space,t=token;
-        run(()->{rpc("leave",new JSONObject().put("space",current),t);ReminderReceiver.detach(getApplicationContext(),username,true);return ()->{pairStopped();circle=null;bound=false;space=null;refresh();};});
+        String current=space,t=token,u=username;
+        run(()->{rpc("leave",new JSONObject().put("space",current),t);ReminderReceiver.detach(getApplicationContext(),u,true);binding.forget(u,current);return ()->{pairStopped();circle=null;bound=false;space=null;refresh();};});
     }
     private void report(){
-        final String s=space,t=token;
+        final String s=space,t=token,u=username;
         String[] labels={tr("仅屏蔽"),tr("骚扰"),tr("不当内容"),tr("垃圾信息"),tr("其他问题")};
         String[] codes={null,"harassment","inappropriate","spam","other"};
         privateDialog().setTitle(tr("屏蔽或举报对方")).setItems(labels,(d,i)->
             confirm("屏蔽后将停止两人的手帐同步。举报只发送类别，不发送记录正文。确定？",()->run(()->{
                 rpc("block_report",new JSONObject().put("space",s).put("category",codes[i]==null?JSONObject.NULL:codes[i]),t);
-                ReminderReceiver.detach(getApplicationContext(),username,true);
+                ReminderReceiver.detach(getApplicationContext(),u,true);
+                binding.forget(u,s);
                 return ()->{pairStopped();circle=null;bound=false;space=null;refresh();};
             }))).setNegativeButton(tr("取消"),null).show();
     }
@@ -247,7 +227,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         final String signedAs=username,t=token;
         if(signedAs==null||t==null)return;
         privateDialog().setTitle(tr("永久删除账号？")).setMessage(
-            tr("你和另一半将无法再查看已同步的线上手帐。此操作不能撤销，不会删除你手机里的私人手帐或对方的账号。"))
+            tr("你和另一半将无法再查看已同步的线上手帐。此操作不能撤销，不会删除你手机里的私人手帐或对方的账号。")+"\n"+tr("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
             .setNegativeButton(tr("取消"),null)
             .setNeutralButton(tr("用恢复密钥验证"),(d,w)->deleteCredential(signedAs,t,true))
             .setPositiveButton(tr("用密码验证"),(d,w)->deleteCredential(signedAs,t,false)).show();
@@ -288,15 +268,19 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         dialog.show();
     }
     private void logout(){
-        String t=token;
+        String t=token,u=username;
         run(()->{
             boolean revoked;
             try{rpc("logout",new JSONObject(),t);revoked=true;}catch(Exception e){revoked=false;}
-            vault.put("last_session",null);final boolean ok=revoked;
+            synchronized(ReminderReceiver.class){
+                binding.current(u,t);
+                vault.put("last_session",null);
+            }
+            final boolean ok=revoked;
             return ()->{pairStopped();reset();state.setText(tr(ok?"已退出登录。":"本机已退出，未能确认线上会话撤销。"));};
         });
     }
-    private void reset(){token=null;username=null;space=null;circle=null;bound=false;incoming.setText("");}
+    private void reset(){token=null;username=null;space=null;circle=null;bound=false;agreed=false;waitingForOwnInvite=false;incoming.setText("");}
     private void copyStored(String key,String name){
         run(()->{String saved=vault.get(key);return ()->{if(saved==null){state.setText(tr("本机未保存此密钥。"));return;}showSecret(LocalCopy.format(getIntent().getStringExtra("language"),"%1$s · 请保存在自己的安全位置",tr(name)),saved);};});
     }
@@ -314,11 +298,12 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
                 DiaryJournalInbox.Page proof=DiaryJournalInbox.read(SyncPilot.journalPull(t,s,0),s,candidate,0,java.util.Collections.emptyMap());
                 // Even a tombstone has authenticated pair, revision, collection and record identity.
                 if(proof.entries.isEmpty())throw new IllegalArgumentException("云端还没有可用来验证的记录，未替换密钥。");
-                String session=vault.get("last_session");
-                JSONObject current=session==null?new JSONObject():new JSONObject(session);
-                if(!account.equals(current.optString("name"))||!t.equals(current.optString("token"))||
-                    !java.util.Objects.equals(old,vault.get(name)))throw new IllegalArgumentException("本机登录或密钥已变化，请重试。");
-                vault.put(name,candidate);return this::refresh;
+                synchronized(ReminderReceiver.class){
+                    binding.current(account,t);
+                    if(!java.util.Objects.equals(old,vault.get(name)))throw new IllegalArgumentException("本机登录或密钥已变化，请重试。");
+                    vault.put(name,candidate);
+                }
+                return this::refresh;
             });
         }).show();
     }
