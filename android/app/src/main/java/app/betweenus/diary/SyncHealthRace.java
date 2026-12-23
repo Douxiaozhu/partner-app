@@ -64,10 +64,10 @@ final class SyncHealthRace {
                     if(now-deadline>=0){
                         for(SyncPilot.Route slow:pending.values())failed.record(slow,false);
                         if(refusal!=null)throw refusal;
-                        throw new SocketTimeoutException("health_timeout");
+                        throw new SocketTimeoutException(issued==0?"health_busy":"health_timeout");
                     }
-                    if(issued<stopAt&&(pending.isEmpty()||now-next>=0)){
-                        SyncPilot.Route route=choices[issued++];
+                    if(issued<stopAt&&now-next>=0){
+                        SyncPilot.Route route=choices[issued];
                         try{
                             pending.put(completed.submit(()->{
                                 if(Thread.currentThread().isInterrupted()||!current.getAsBoolean())
@@ -75,13 +75,16 @@ final class SyncHealthRace {
                                 try{return new Reply(route,anonymous.run(route),null);}
                                 catch(IOException error){return new Reply(route,null,error);}
                             }),route);
+                            issued++;
+                            next=now+TimeUnit.MILLISECONDS.toNanos(staggerMs);
                         }catch(RejectedExecutionException saturated){
-                            if(pending.isEmpty())throw new SocketTimeoutException("health_busy");
+                            // No worker accepted this route. Retry the same slot
+                            // under the original deadline and network-generation guard.
+                            next=now+TimeUnit.MILLISECONDS.toNanos(50);
                         }
-                        next=now+TimeUnit.MILLISECONDS.toNanos(staggerMs);
                         continue;
                     }
-                    if(pending.isEmpty()){
+                    if(pending.isEmpty()&&issued>=stopAt){
                         if(refusal!=null)throw refusal;
                         throw last!=null?last:new SocketTimeoutException();
                     }

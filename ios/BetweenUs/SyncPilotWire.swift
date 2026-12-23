@@ -503,8 +503,6 @@ enum SyncPilotWire {
         private var failedWrite: (origin:String, until:ContinuousClock.Instant)?
         private var issued = 0, settled = 0
         private var saltGraceUsed=false
-        // Cold startup and link changes have no validated native connection.
-        private var recovering=true
         private var rejectedOrigins=[String:ContinuousClock.Instant]()
         private var native:ServiceSession?
         private var limitedUntil=[String:ContinuousClock.Instant]()
@@ -615,7 +613,6 @@ enum SyncPilotWire {
             validUntil = nil
             preferredOrigin = nil
             failedWrite = nil
-            recovering=true
             rejectedOrigins.removeAll()
             native=nil
             // A link handoff does not lift a server's Retry-After limit.
@@ -626,18 +623,13 @@ enum SyncPilotWire {
             guard ticket>settled else {return}
             settled=ticket
             validUntil=nil;preferredOrigin=nil;failedWrite=nil
-            native=nil;recovering=true
+            native=nil
         }
 
-        private var needsRecovery:Bool {
-            lock.lock();defer {lock.unlock()}
-            return recovering
-        }
-
-        private func rejectAlternative(_ origin:String,ticket:Int) {
+        private func rejectAlternative(_ origin:String,ticket:Int,at now:ContinuousClock.Instant) {
             lock.lock();defer {lock.unlock()}
             guard ticket>settled else {return}
-            rejectedOrigins[origin]=ContinuousClock.now.advanced(by:.seconds(120))
+            rejectedOrigins[origin]=now.advanced(by:.seconds(120))
         }
 
         private func needsProbe(at now: ContinuousClock.Instant) -> Bool {
@@ -677,7 +669,6 @@ enum SyncPilotWire {
             }
             preferredOrigin = origin
             failedWrite = nil
-            recovering=false
         }
 
         fileprivate static func dnsFailure(_ error: URLError) -> Bool {
@@ -691,7 +682,6 @@ enum SyncPilotWire {
             validUntil=nil
             // Only affect a subsequent independent operation. No replay of this request.
             failedWrite=(origin,now.advanced(by:.seconds(30)))
-            recovering=true
         }
 
         private static func retryableGateway(_ http: HTTPURLResponse, _ data: Data) -> Bool {
@@ -765,8 +755,14 @@ enum SyncPilotWire {
         /// One anonymous request on a healthy link. Only a stall or a transport
         /// failure starts the next public GET. A successful response chooses a
         /// single destination for the subsequent account or contact operation.
-        private func choose(_ path:String,stagger:Duration,load:@escaping Loader) async throws {
-            let plan=preference(at:.now)
+        fileprivate func choose(_ path:String,stagger:Duration,now:() -> ContinuousClock.Instant = { .now },
+                                load:@escaping Loader) async throws {
+            guard contactOnly ? path == Self.contactHealth : SyncService(rawValue:path) != nil else {
+                throw Problem(status:0,code:"endpoint")
+            }
+            try Task.checkCancellation()
+            try permitted(path,at:now())
+            let plan=preference(at:now())
             guard let preferred=plan.order.first else {throw Problem(status:0,code:"unexpected_response")}
             let origin=try await withThrowingTaskGroup(of:ProbeEvent.self,returning:String.self) { group in
                 defer {group.cancelAll()}
@@ -816,7 +812,7 @@ enum SyncPilotWire {
                         // A failing speculative alternative must not cancel an
                         // already-started preferred TLS exchange. From this point
                         // only the preferred host may win; no new probes start.
-                        rejectAlternative(origin,ticket:plan.ticket)
+                        rejectAlternative(origin,ticket:plan.ticket,at:now())
                         guard preferredPending else {throw reason}
                         stop=reason
                     case .retry(let failed,_),.gateway(let failed,_):
@@ -837,9 +833,10 @@ enum SyncPilotWire {
                 throw CancellationError()
             }
             try Task.checkCancellation()
-            try permitted(path,at:.now)
-            selected(origin:origin,at:.now,ticket:plan.ticket)
-            guard !needsProbe(at:.now) else {throw URLError(.networkConnectionLost)}
+            let finished=now()
+            try permitted(path,at:finished)
+            selected(origin:origin,at:finished,ticket:plan.ticket)
+            guard !needsProbe(at:finished) else {throw URLError(.networkConnectionLost)}
         }
 
         fileprivate func ready(_ path: String, _ data: Data) throws -> Bool {
@@ -863,15 +860,15 @@ enum SyncPilotWire {
             guard ["/v3/", "/v4/", "/v5/", "/v6/contact/"].contains(where: { path.hasPrefix($0) }),
                   contactOnly == path.hasPrefix("/v6/contact/"),
                   !path.contains("."), !path.contains("%"), !path.contains("//"), !suffix.contains("#") else { throw invalid }
-            // Even the password salt GET carries an account number. After startup or
-            // a link change, choose a route before that query or the first session request.
+            // A cold, reset or expired route needs an anonymous check before
+            // the account number or session token goes to any one origin.
             let read = request.httpMethod == "GET" && request.httpBody == nil
             if let quickProbe {
                 try permitted(path,at:now())
                 let health=request.httpMethod=="POST" ? probePath(for:path) :
-                    (read && needsRecovery ? recoveryProbe(for:path):nil)
+                    (read ? recoveryProbe(for:path):nil)
                 if backup != nil,let health,needsProbe(at:now()) {
-                    try await choose(health,stagger:stagger,load:quickProbe)
+                    try await choose(health,stagger:stagger,now:now,load:quickProbe)
                 }
             } else if backup != nil, request.httpMethod == "POST",
                let health = probePath(for: path), needsProbe(at: now()) {
@@ -1130,49 +1127,42 @@ extension SyncPilotWire {
 
     /// Check the actual contact Worker anonymously and independently of the journal origin.
     @MainActor static func checkContactService(
-        load: (URLRequest, Int) async throws -> (Data, URLResponse) = { try await contactRoutes.liveLoad($0,$1) }
+        stagger:Duration = .milliseconds(2500),
+        load: @escaping ServiceRoutes.Loader = { try await contactRoutes.liveLoad($0,$1) }
     ) async -> ProbeState {
-        let path = "/v6/contact/health"
         do {
-            var request = try jsonRequest(dedicated, path)
-            request.httpShouldHandleCookies = false
-            let (data, response) = try await contactRoutes.response(for: request, limit: 8192, load: load)
-            try Task.checkCancellation()
-            if response.statusCode == 429 { return .limited }
-            guard response.statusCode == 200, response.mimeType?.lowercased() == "application/json",
-                  (try? contactRoutes.ready(path, data)) == true else { return .failed(L("服务未就绪")) }
+            try await contactRoutes.choose("/v6/contact/health",stagger:stagger,load:load)
             return .ready
         } catch {
             if Task.isCancelled || error is CancellationError { return .skipped }
-            if let issue = error as? Problem, issue.status == 429 { return .limited }
+            if let issue = error as? Problem {return issue.status == 429 ? .limited : .failed(L("服务未就绪"))}
             return .failed(L(connectionMessage(error) ?? "当前网络无法连接同步服务器。"))
         }
     }
 
-    /// Runs only on explicit request. These three routes share one origin and need no session.
+    /// Run the same anonymous staggered checks as sign-in. Each successful
+    /// health response is the diagnostic itself, without another network trip.
     @MainActor static func checkServices(
-        load: (URLRequest, Int) async throws -> (Data, URLResponse) = { try await serviceRoutes.liveLoad($0,$1) },
+        routes: ServiceRoutes = serviceRoutes, stagger: Duration = .milliseconds(2500),
+        load: ServiceRoutes.Loader? = nil,
         update: (SyncService, ProbeState) -> Void
     ) async {
+        let fetch: ServiceRoutes.Loader = load ?? { try await routes.liveLoad($0,$1) }
         var stop = false
         for service in SyncService.allCases {
             guard !Task.isCancelled else { return }
             if stop { update(service, .skipped); continue }
             update(service, .checking)
             do {
-                var request = try jsonRequest(dedicated, service.rawValue)
-                request.httpShouldHandleCookies = false
-                let (data, response) = try await serviceRoutes.response(for: request, limit: 8192, load: load)
-                try Task.checkCancellation()
-                let status = response.statusCode
-                guard status == 200, response.mimeType?.lowercased() == "application/json"
-                else { throw Problem(status: status, code: "unexpected_response") }
-                update(service, try service.ready(data) ? .ready : .failed(L("服务未就绪")))
+                try await routes.choose(service.rawValue,stagger:stagger,load:fetch)
+                update(service, .ready)
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
                 if let issue = error as? Problem, issue.status == 429 || issue.code == "slow_down" {
                     stop = true
                     update(service, .limited)
+                } else if let issue = error as? Problem, issue.code == "setup_required" {
+                    update(service, .failed(L("服务未就绪")))
                 } else if let issue = error as? Problem, issue.status > 0 {
                     // Only expose the numeric HTTP status, never a gateway body or headers.
                     update(service, .failed(LF("服务器返回了无法识别的响应（HTTP {0}）。", String(issue.status))))
