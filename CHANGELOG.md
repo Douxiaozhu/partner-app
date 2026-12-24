@@ -7,6 +7,16 @@
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
+## 2.7.19 · 未发布的私人设备内测
+
+[iPhone 58](ios/RELEASE-2.7.19.md) 和 [Android 体验版 62](android/RELEASE-2.7.19.md) 使用[独立测试 Worker](server/ai/FREE.md)。美日手动授权保留。普通源码不含有效邀请。
+
+- 简体中文　美国私人测试包首次确认发送时自动授权本机。AI 服务不核验账号，也不接收登录令牌。
+- 繁體中文　美國私人測試版首次確認送出時自動授權此裝置，無須向 AI 服務提供帳號資料。
+- English　US private builds pair each installation on the first confirmed send. No account information goes to the AI service.
+- 日本語　米国内の限定版は初回送信時に端末を自動登録します。アカウント情報は AI サービスに送りません。
+- 한국어　미국 비공개 빌드는 첫 전송 시 기기를 자동 등록합니다. 계정 정보는 AI 서비스로 전송하지 않습니다.
+
 ## 2.7.18 · 未发布的美国与日本内测
 
 [iPhone 57](ios/RELEASE-2.7.18.md) 和 [Android 体验版 61](android/RELEASE-2.7.18.md) 更新了[独立 Worker 授权步骤](server/ai/FREE.md)。原有账号、同步、备份、签名流程和日本授权保持兼容。

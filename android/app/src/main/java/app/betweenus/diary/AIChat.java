@@ -25,15 +25,33 @@ final class AIChat {
     static final String[] TONES = {"warm","playful","practical"};
     static final String[] TONE_LABELS = {"温柔真诚","轻松俏皮","具体实用"};
 
-    /** Private QA approval for this login and this Worker. No Partner bearer on this path. */
+    /** No login credential is sent to the pilot. Only the private build includes a first-use ticket. */
     static final class Pilot {
         static final String QA_SUBDOMAIN="douxiaozhudehao";
         final String origin, reviewID;
+        private final String device, ticket;
+        final boolean automatic;
+        static Pilot installed(String token,String device,String invitation) throws Exception {
+            if(device==null || invitation==null || !device.matches("[0-9a-f]{64}") ||
+                    !invitation.matches("[0-9a-f]{64}") || device.equals(invitation) ||
+                    device.equals(token) || invitation.equals(token))throw new IllegalArgumentException();
+            return new Pilot(QA_SUBDOMAIN,token,device,invitation);
+        }
+        String path() {
+            return automatic?"/v1/ai/install/chat":"/v1/ai/chat";
+        }
         enum Country { US, JP }
         String approvalLine(Country country,java.time.LocalDate day) {
             return "adult-pro-unbilled:"+country.name()+":"+day+":"+reviewID;
         }
         Pilot(String slug,String token) throws Exception {
+            this(slug,token,null,null);
+        }
+        private Pilot(String slug,String token,String device,String ticket) throws Exception {
+            automatic=device!=null;
+            if(automatic && !QA_SUBDOMAIN.equals(slug))throw new IllegalArgumentException();
+            this.device=device;
+            this.ticket=ticket;
             if (slug==null || !slug.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"))
                 throw new IllegalArgumentException();
             origin="https://partner-ai-free-qa."+slug+".workers.dev";
@@ -55,10 +73,13 @@ final class AIChat {
                 ("partner-ai-v1:"+value).getBytes(StandardCharsets.UTF_8))).substring(0,32);
         }
         String authorize(Request request,String token) throws Exception {
-            if(request.original!=null || request.pilot!=this)throw new PartnerAI.Problem(403);
+            return authorize(request,token,false);
+        }
+        String authorize(Request request,String token,boolean claim) throws Exception {
+            if(request.original!=null || request.pilot!=this || (claim && !automatic))throw new PartnerAI.Problem(403);
             String auth=header(token);
             if(!reviewID.equals(fingerprint(auth)))throw new PartnerAI.Problem(401);
-            return auth;
+            return automatic ? "PartnerDevice android."+device+(claim?"."+ticket:"") : auth;
         }
     }
 

@@ -17,12 +17,30 @@ enum AIChatChecks {
         precondition(AIChat.Pilot(slug:"different",token:localToken)!.reviewID != pilot.reviewID)
         let picked = AIChat.select("SYNTHETIC_DIARY private@example.invalid 约会",after:nil)!
         let task = AIChat.Request.guided(picked,.simplified)
+        let credential = String(repeating:"c",count:64)
+        let invitation = String(repeating:"d",count:64)
+        precondition(AIChat.Pilot.installed(token:nil,device:credential,invitation:invitation) == nil)
+        precondition(AIChat.Pilot.installed(token:localToken,device:localToken,invitation:invitation) == nil)
+        precondition(AIChat.Pilot.installed(token:localToken,device:credential,invitation:"disabled") == nil)
+        let automatic = AIChat.Pilot.installed(token:localToken,device:credential,invitation:invitation)!
+        precondition(automatic.automatic && !pilot.automatic)
         for tone in AIChat.Tone.allCases {
             let built = try pilot.prepare(task,token:localToken,tone:tone)
+            let verified = try automatic.prepare(task,token:localToken,tone:tone)
+            precondition(verified.url?.absoluteString == "https://partner-ai-free-qa.douxiaozhudehao.workers.dev/v1/ai/install/chat")
+            let expected = "PartnerDevice ios." + credential
+            precondition(verified.value(forHTTPHeaderField:"Authorization") == expected)
+            let claim = try automatic.prepare(task,token:localToken,tone:tone,claim:true)
+            precondition(claim.value(forHTTPHeaderField:"Authorization") == expected + "." + invitation)
+            precondition(!expected.contains(localToken) && !expected.contains(invitation))
+            precondition((try? pilot.prepare(task,token:localToken,tone:tone,claim:true)) == nil)
+            precondition(!verified.httpShouldHandleCookies && verified.httpMethod == "POST")
+            let confirmed = try JSONDecoder().decode([String:String].self,from:verified.httpBody!)
             precondition(built.url?.absoluteString == pilot.origin + "/v1/ai/chat" && !built.httpShouldHandleCookies)
             let auth = built.value(forHTTPHeaderField:"Authorization")!
             precondition(auth.hasPrefix("PartnerQA ") && !auth.contains(localToken) && !auth.contains(pilot.reviewID))
             var fields = try JSONDecoder().decode([String:String].self,from:built.httpBody!)
+            precondition(confirmed == fields && confirmed.count == 5)
             precondition(fields.removeValue(forKey:"tone") == tone.rawValue && fields == picked.fields(.simplified))
             var reply:[String:Any] = fields
             reply["tone"] = tone.rawValue
@@ -37,6 +55,8 @@ enum AIChatChecks {
         }
         let denied = AIChat.Request.original(.init(language:.simplified,message:"SYNTHETIC_DIARY",history:[]))
         precondition((try? pilot.prepare(denied,token:localToken,tone:.warm)) == nil)
+        precondition((try? automatic.prepare(denied,token:localToken,tone:.warm)) == nil)
+        precondition((try? automatic.prepare(task,token:String(repeating:"b",count:64),tone:.warm)) == nil)
         precondition((try? pilot.prepare(task,token:String(repeating:"b",count:64),tone:.warm)) == nil)
         let vectors = try JSONDecoder().decode([[String:String]].self,
             from: Data(contentsOf:URL(fileURLWithPath:"../server/ai/chat-vectors.json")))

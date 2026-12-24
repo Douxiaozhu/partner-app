@@ -29,7 +29,10 @@ struct AIChatView: View {
         let source: String?
     }
     private let tint = Color(red: 0.37, green: 0.31, blue: 0.84)
-    private var modeName: String { pilot == nil ? channel.title : L("Gemini 免费内测") }
+    private var modeName: String {
+        guard let pilot else { return channel.title }
+        return pilot.automatic ? L("Gemini 私人内测") : L("Gemini 免费内测")
+    }
     private var notice: String {
         switch channel {
         case .local: L("本机模式只识别常见话题，退出页面后对话清空。")
@@ -93,12 +96,19 @@ struct AIChatView: View {
                             }.disabled(!mode.available || job != nil)
                         }
                     }
+                    if hasPrivateBuild {
+                        Button {
+                            usePrivateChat()
+                        } label: {
+                            Label(L("Gemini 私人内测"),systemImage:pilot?.automatic == true ? "checkmark" : "lock.shield")
+                        }.disabled(job != nil || account.session == nil)
+                    }
                     Button {
                         writing = false
                         country = nil
                         setup = true
                     } label: {
-                        Label(L("Gemini 免费内测"),systemImage:pilot == nil ? "lock.shield" : "checkmark")
+                        Label(L("按设备授权（美国或日本）"),systemImage:pilot?.automatic == false ? "checkmark" : "lock.shield")
                     }.disabled(job != nil)
                     if channel != .original {
                         Button(L("离线预览原文"),systemImage:"doc.text.magnifyingglass") {
@@ -148,7 +158,10 @@ struct AIChatView: View {
             }
         }
         .privacySensitive()
-        .onChange(of:account.session) { _, _ in clear(); pilot = nil; channel = .local }
+        .onChange(of:account.session, initial:true) { _, _ in
+            clear()
+            usePrivateChat()
+        }
         .onChange(of:scene) { _, phase in
             if phase == .background { setup = false; review = nil; pending = nil; showSources = false; stop(restore:true) }
         }
@@ -215,6 +228,9 @@ struct AIChatView: View {
                     }
                 } header: { Text(L("将发送的通用话题")) }
                 Section {
+                    if pilot?.automatic == true {
+                        Text(L("首次确认发送时自动绑定这台设备。仅限获准的美国成年开发人员。无需向 AI 服务发送账号或登录信息。"))
+                    }
                     Text(L("只发送上方选项。Google 可能保存或人工审核提示和回答。手帐原文不会上传。"))
                     if let pilot { Text(verbatim:pilot.origin).font(.footnote.monospaced()).foregroundStyle(.secondary) }
                 }
@@ -310,6 +326,31 @@ struct AIChatView: View {
         draft = combined
         issue = nil
     }
+    private var hasPrivateBuild: Bool {
+        guard let url = Bundle.main.url(forResource:"PartnerQAInvite",withExtension:"txt"),
+              let size = try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize else { return false }
+        return size == 64
+    }
+    private func usePrivateChat() {
+        guard job == nil else { return }
+        issue = nil
+        pilot = nil
+        if let token = account.session?.token,
+           let url = Bundle.main.url(forResource:"PartnerQAInvite",withExtension:"txt"),
+           let invitation = try? String(contentsOf:url,encoding:.utf8), invitation.utf8.count == 64 {
+            let slot = "partner-ai-install-v1"
+            do {
+                let saved = try SharedKeychain.get(slot)
+                let credential = try saved ?? SharedCipher.newKey()
+                if saved == nil { try SharedKeychain.put(slot,credential) }
+                pilot = AIChat.Pilot.installed(token:token,device:credential,invitation:invitation)
+            } catch { issue = L("在线回复暂不可用，请稍后重试。") }
+        }
+        channel = pilot == nil ? .local : .guided
+        choice = nil
+        history.removeAll()
+        topicsVisible = true
+    }
     private func setChannel(_ mode: AIChat.Channel) {
         guard mode.available, job == nil, mode != channel || pilot != nil else { return }
         pilot = nil
@@ -375,7 +416,11 @@ struct AIChatView: View {
             } catch {
                 guard !Task.isCancelled, session == account.session else { return }
                 stop(restore:true)
-                issue = (error as? AIChat.Failure)?.message ?? L("在线回复暂不可用，请稍后重试。")
+                if pilot?.automatic == true, (error as? AIChat.Failure)?.status == 403 {
+                    issue = L("请检查所在地区和设备授权。邀请可能已过期或被另一台设备使用，可切换到本机回复。")
+                } else {
+                    issue = (error as? AIChat.Failure)?.message ?? L("在线回复暂不可用，请稍后重试。")
+                }
             }
         }
     }

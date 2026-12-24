@@ -171,6 +171,8 @@
 			isa = "PBXBuildFile";
 			fileRef = "A10000000000000000000034";
 		};
+		C7C190000000000000000001 = {isa = PBXFileReference; lastKnownFileType = text; path = PartnerQAInvite.txt; sourceTree = "<group>"; };
+		C7C190000000000000000002 = {isa = PBXBuildFile; fileRef = C7C190000000000000000001; };
 		A10000000000000000000036 = {
 			isa = "PBXFileReference";
 			lastKnownFileType = "text.json";
@@ -338,6 +340,7 @@
 				"A10000000000000000000012",
 				"A1000000000000000000005A",
 				"A10000000000000000000037",
+				"C7C190000000000000000002",
 				"A10000000000000000000039",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -370,6 +373,7 @@
 				"A10000000000000000000032",
 				"A10000000000000000000034",
 				"A10000000000000000000036",
+				"C7C190000000000000000001",
 				"A10000000000000000000038",
 				"A1000000000000000000003F",
 				"A10000000000000000000061",
@@ -497,7 +501,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "57";
+				CURRENT_PROJECT_VERSION = "58";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
@@ -514,7 +518,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "2.7.18";
+				MARKETING_VERSION = "2.7.19";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -530,7 +534,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "57";
+				CURRENT_PROJECT_VERSION = "58";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
@@ -547,7 +551,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "2.7.18";
+				MARKETING_VERSION = "2.7.19";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

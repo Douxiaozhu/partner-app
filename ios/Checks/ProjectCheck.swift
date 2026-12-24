@@ -54,7 +54,8 @@ struct ProjectCheck {
         let listed = try filePaths(sources)
         let provided = try FileManager.default.contentsOfDirectory(atPath: "BetweenUs").filter { $0.hasSuffix(".swift") }
         guard Set(listed) == Set(provided), listed.count == provided.count,
-              try Set(filePaths(resources)) == Set(["Assets.xcassets", "Translations.json", "InfoPlist.strings", "PrivacyInfo.xcprivacy"]),
+              try Set(filePaths(resources)) == Set(["Assets.xcassets", "Translations.json", "InfoPlist.strings", "PrivacyInfo.xcprivacy", "PartnerQAInvite.txt"]),
+              try Data(contentsOf:URL(fileURLWithPath:"BetweenUs/PartnerQAInvite.txt")) == Data("disabled\n".utf8),
               let configID = target["buildConfigurationList"] as? String,
               let configs = objects[configID]?["buildConfigurations"] as? [String],
               configs.count == 2 else {

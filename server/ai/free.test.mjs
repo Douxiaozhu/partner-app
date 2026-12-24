@@ -37,7 +37,8 @@ function fixture() {
 test("QA defaults closed with no existing services, secrets or production routes", async () => {
   const toml = readFileSync(new URL("./wrangler.free.toml",import.meta.url),"utf8");
   assert.match(toml,/PILOT_ENABLED = "false"/);
-  assert.doesNotMatch(toml,/PILOT_REVIEW|GEMINI_API_KEY|d1_databases|r2_buckets|routes =/);
+  assert.match(toml,/INSTALL_ENABLED = "false"/);
+  assert.doesNotMatch(toml,/PILOT_INSTALL|PILOT_REVIEW|GEMINI_API_KEY|d1_databases|r2_buckets|routes =/);
   const f=fixture();
   const health=await f.call({path:"health",method:"GET",authorization:""});
   assert.deepEqual(await health.json(),{ok:true});
@@ -164,4 +165,101 @@ test("free QA SQLite quotas bound both devices to two per minute and ten per UTC
   assert.equal(reserve("two",6),429);
   assert.equal(reserve("one",1440),200);
   db.close();
+});
+
+const invitation = {ios:"9".repeat(64),android:"8".repeat(64)};
+const first="2".repeat(64), other="3".repeat(64);
+const installAuth=(os="ios",device=first,ticket)=>"PartnerDevice "+os+"."+device+(ticket?"."+ticket:"");
+async function privateBuild(t) {
+  const f=fixture(), db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  const state={storage:{
+    sql:{exec(query,...args){const rows=db.prepare(query).all(...args);return {toArray:()=>rows};}},
+    transactionSync:call=>call(), getAlarm:async()=>1
+  }};
+  let quota=new AIQuota(state);
+  f.reopen=()=>{quota=new AIQuota(state);};
+  f.env.QUOTA.get=()=>({fetch:async(_url,opt)=>{
+    const {subject,charge,ceiling,pilot,install}=JSON.parse(opt.body);
+    return new Response(null,{status:quota.reserve(subject,charge,ceiling,f.now,pilot,install)});
+  }});
+  f.env.INSTALL_ENABLED="true";
+  const hashes=await Promise.all(["ios","android"].map(os=>digest("invite-v1:"+os+":"+invitation[os])));
+  f.env.PILOT_INSTALL="US:"+Math.floor(f.now/1000)+":"+hashes.join(":");
+  delete f.env.PILOT_REVIEW;
+  f.request=(authorization=installAuth(),opt={})=>f.call({path:"install/chat",country:"US",authorization,...opt});
+  f.bound=()=>db.prepare("SELECT * FROM pilot_devices").all();
+  f.used=()=>db.prepare("SELECT calls FROM usage WHERE subject='global'").get()?.calls??0;
+  return f;
+}
+test("a private invitation pairs one install, survives restarts and does not require account or ticket again",async t=>{
+  const f=await privateBuild(t);
+  const pending=await f.request();
+  assert.equal(pending.status,428);
+  assert.equal(await pending.text(),'{"error":"invite_required"}');
+  assert.equal(f.used()+f.bound().length+f.calls.length,0);
+  const approved=await f.request(installAuth("ios",first,invitation.ios));
+  assert.equal(approved.status,200);
+  assert.equal(f.used(),1);
+  assert.equal(f.bound().length,1);
+  f.reopen();
+  assert.equal((await f.request()).status,200);
+  assert.equal((await f.request(installAuth("ios",other))).status,403);
+  assert.equal((await f.request(installAuth("ios",other,invitation.ios))).status,403);
+  assert.equal(f.used(),2);
+  assert.equal(f.calls.length,2);
+  for(const call of f.calls){
+    assert.ok(call.url.startsWith("https://generativelanguage.googleapis.com/"));
+    assert.deepEqual(call.options.headers,{"Content-Type":"application/json","x-goog-api-key":"synthetic"});
+  }
+  for(const marker of [first,other,invitation.ios,invitation.android,auth,"PartnerDevice","Bearer"]){
+    assert.ok(!JSON.stringify([f.bound(),f.calls]).includes(marker));
+  }
+  f.now+=7*86400000;
+  assert.equal((await f.request()).status,200);
+  assert.equal((await f.request(installAuth("android",other,invitation.android))).status,403);
+  f.env.PILOT_INSTALL="";
+  assert.equal((await f.request()).status,403);
+});
+test("a race for one ticket admits just one credential, independent platforms share quota",async t=>{
+  const f=await privateBuild(t);
+  const claims=await Promise.all([first,other].map(d=>f.request(installAuth("ios",d,invitation.ios))));
+  assert.deepEqual(claims.map(r=>r.status).sort(),[200,403]);
+  assert.equal(f.bound().length,1);
+  assert.equal((await f.request(installAuth("android",other,invitation.android))).status,200);
+  assert.equal(f.bound().length,2);assert.equal(f.calls.length,2);
+  assert.equal((await f.request(installAuth("android",other))).status,429);
+  f.now+=60000;
+  assert.equal((await f.request(installAuth("android",other))).status,200);
+});
+test("preflight, cross-platform misuse, login credentials and identity fields cannot bind or call Gemini",async t=>{
+  const f=await privateBuild(t);
+  const valid=installAuth("ios",first,invitation.ios);
+  for(const country of ["JP","GB","CN","HK",null,"XX"])assert.equal((await f.request(valid,{country})).status,403);
+  for(const bad of ["",auth,"Bearer "+first,"PartnerDevice ios.invalid","PartnerDevice desktop."+other]){
+    assert.equal((await f.request(bad)).status,401);
+  }
+  assert.equal((await f.request(valid,{path:"account/chat"})).status,404);
+  assert.equal((await f.request(valid,{path:"chat"})).status,401);
+  assert.equal((await f.request(installAuth("ios",first,invitation.android))).status,403);
+  for(const k of ["account","password","token","history","message","grant","country","device","location","name","diary"]){
+    assert.equal((await f.request(valid,{data:{...body,[k]:"SYNTHETIC"}})).status,400);
+  }
+  for (const name of ["PILOT_ENABLED","INSTALL_ENABLED","PILOT_INSTALL","GEMINI_API_KEY","GEMINI_SERVICE_TIER","ORIGINAL_TEXT_ENABLED"]) {
+    const prev=f.env[name]; delete f.env[name]; assert.equal((await f.request(valid)).status,403);f.env[name]=prev;
+  }
+  f.now--;
+  assert.equal((await f.request(valid)).status,403);
+  assert.equal(f.used()+f.bound().length+f.calls.length,0);
+});
+test("exhausted allowance cannot consume the other invitation and a lost reply does not require re-pairing",async t=>{
+  const f=await privateBuild(t);
+  f.model=()=>Response.json({},{status:500});
+  assert.equal((await f.request(installAuth("ios",first,invitation.ios))).status,502);
+  f.model=()=>Response.json(answer);
+  assert.equal((await f.request()).status,200);
+  assert.equal((await f.request(installAuth("android",other,invitation.android))).status,429);
+  assert.equal(f.bound().length,1);
+  f.now+=60000;
+  assert.equal((await f.request(installAuth("android",other))).status,428);
 });

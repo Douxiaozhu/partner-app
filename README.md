@@ -16,7 +16,7 @@
 
 ### 下载或自己构建
 
-**2.7.18 为未发布的真机整合测试版。** [iPhone 57](ios/RELEASE-2.7.18.md) 和 [华为体验版 61](android/RELEASE-2.7.18.md) 包含 AI 聊天、经期追踪、重连修复和本机灵感。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
+**2.7.19 为未发布的真机整合测试版。** [iPhone 58](ios/RELEASE-2.7.19.md) 和 [华为体验版 62](android/RELEASE-2.7.19.md) 包含 AI 聊天、经期追踪、重连修复和本机灵感。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
 
 | 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
@@ -27,7 +27,7 @@
 
 ### 首页 → AI 灵感 → AI 聊天
 
-输入一句话，或点加号选一条约会、计划或日记。在本机识别九类话题，试试“换一个”“展开说说”“简短一点”。默认离线。身在美国或日本的受邀成年开发人员可在「选项 → Gemini 免费内测」配对自有 Worker，选择语气，逐次确认通用话题后获取联网回答。手帐原文和聊天历史保留在本机，退出即清空对话。[内测配置](server/ai/FREE.md)
+美国成年开发人员的私人测试包首次确认发送时自动绑定本机。无需登记账号，AI 服务不会收到登录令牌。用户每次核对话题和语气后，Google 只收到通用选项。普通构建可使用本机回复和美日手动设备授权。退出聊天即清空对话。[内测设置](server/ai/FREE.md)
 
 ### 首页 → 经期追踪
 
@@ -54,7 +54,7 @@
 2. 双方同意共享后，先用一条虚构日记验证自动同步。两端保持解锁、应用在前台，等对方收到后再改回一条内容。首次共享前请核对将合并的历史记录。
 3. 若没有收到，在登录页或账号页打开「检查同步连接」。2.7.12 使用系统 DNS，线路变慢时用匿名健康检查选择备用入口。切换网络后会重新检查。系统挂起或强制退出时无法保证实时更新。
 
-### 2.7.18 重连测试
+### 2.7.19 重连测试
 
 Android 手动检查会重新尝试同一网络中暂时失败的线路，工作线程忙时在原超时范围内重试。iPhone 在线路过期后先匿名检查，再发送账号或会话请求。手动诊断会复用检查结果，两端继续遵守服务端限流。[Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时会跳过联网探测。中国广电热点下的登录和双向同步仍待双机验证。
 
@@ -74,13 +74,13 @@ Android 手动检查会重新尝试同一网络中暂时失败的线路，工作
 
 ## 繁體中文
 
-本分支的 2.7.18 為未發行的實機測試版（iPhone 57、Android 61），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
+本分支的 2.7.19 為未發行的實機測試版（iPhone 58、Android 62），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
 
 Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原限時內重試。iPhone 在連線過期後先匿名檢查，再傳送帳號請求。兩端遵守限流。[Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command) 偵測到網路隧道時會略過連線探測。中國廣電熱點下的實機同步仍待驗證。
 
 ### 首頁 → AI 靈感 → AI 聊天
 
-輸入訊息或按加號選擇約會、計畫或日記。裝置可辨識九類話題，預設離線。在美國或日本獲准的成年開發人員可在「選項 → Gemini 免費內測」配對自己的 Worker，選擇語氣並逐次確認一般話題。原文和對話記錄留在裝置，離開頁面即清空對話。[內測設定](server/ai/FREE.md)
+美國成年開發人員的私人測試版在首次確認送出時自動綁定裝置，無須登記帳號。AI 服務不會收到登入憑證。Google 僅收到已確認的一般選項。一般版本保留本機回覆與美日手動裝置授權。[內測設定](server/ai/FREE.md)
 
 ### 首頁 → 經期追蹤
 
@@ -127,13 +127,13 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 
 ## English
 
-This branch contains the unreleased 2.7.18 device test (iPhone 57 and Android 61). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
+This branch contains the unreleased 2.7.19 device test (iPhone 58 and Android 62). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
 
 Android manual checks reconsider temporary failures and retry busy workers within the original deadline. iPhone renews expired routes with anonymous probes before account or session requests. Both respect rate limits. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when it detects a tunnel. Sync on two phones using a China Broadnet hotspot remains unverified.
 
 ### Home → AI ideas → AI Chat
 
-Type or insert a date, plan or journal entry with the plus button. Nine topics and follow-ups work offline. Approved adult developers in the US or Japan can pair their own Worker in Options → Gemini free pilot. Review the topic and tone each time. Journal text and history stay on device. Leaving the page clears the chat. [Pilot setup](server/ai/FREE.md)
+Private builds for approved adult developers in the US pair this installation on the first confirmed send. No account enrollment or login token goes to the AI service. Google gets only the confirmed topic options. Standard builds retain local replies and US or Japan manual approval. [Pilot setup](server/ai/FREE.md)
 
 ### Home → Cycle Tracking
 
@@ -180,13 +180,13 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 ## 日本語
 
-このブランチは実機テスト用の未リリース版 2.7.18（iPhone 57、Android 61）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
+このブランチは実機テスト用の未リリース版 2.7.19（iPhone 58、Android 62）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
 
 Android は手動接続チェック時に経路を再選択し、処理が混み合っても既存の制限時間内で再試行します。iPhone は経路の期限が切れるとアカウント操作の前に匿名で接続を確認します。両端末ともリクエスト制限を守ります。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると通信テストを行いません。中国広電のテザリング環境での同期は未検証です。
 
 ### ホーム → AI アイデア → AI チャット
 
-入力するか、プラスからデート、予定、日記を選びます。9つの話題にオフラインで対応。米国または日本国内の承認済み成人開発者はオプションの「Gemini 無料テスト」で自分の Worker を設定し、毎回話題と口調を確認して送信できます。原文と履歴は端末内に残り、画面を閉じると会話が消えます。[設定](server/ai/FREE.md)
+米国内の承認済み成人開発者向け限定版は、初回の送信確認時に端末を自動登録します。アカウントの登録は不要で、ログイン情報は AI サービスに送信しません。Google には確認した選択項目だけを送ります。通常版では端末内の回答と日米の手動承認を利用できます。[設定](server/ai/FREE.md)
 
 ### ホーム → 周期記録
 
@@ -233,13 +233,13 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 
 ## 한국어
 
-이 브랜치는 실제 기기 테스트용 2.7.18 버전(iPhone 57, Android 61)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
+이 브랜치는 실제 기기 테스트용 2.7.19 버전(iPhone 58, Android 62)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
 
 Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 확인하고 작업이 몰리면 기존 제한 시간 안에서 재시도해요. iPhone은 경로 유효 기간이 지나면 계정 요청 전에 익명으로 연결을 확인해요. 두 기기 모두 요청 제한을 지켜요. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 검사를 건너뛰어요. 중국 광전 핫스팟에서의 기기 간 동기화는 아직 확인하지 않았어요.
 
 ### 홈 → AI 아이디어 → AI 채팅
 
-직접 입력하거나 더하기로 데이트, 계획 또는 일기를 선택하세요. 기본적으로 기기에서 아홉 가지 주제를 인식합니다. 미국 또는 일본 내 승인된 성인 개발자는 옵션의 Gemini 무료 테스트에서 직접 관리하는 Worker를 연결하고 매번 주제와 말투를 확인한 뒤 보낼 수 있습니다. 원문과 기록은 기기에만 남으며 화면을 닫으면 대화가 지워집니다. [설정](server/ai/FREE.md)
+미국의 승인된 성인 개발자용 비공개 빌드는 처음 전송을 확인할 때 기기를 자동 등록합니다. 계정을 등록할 필요가 없으며 AI 서비스로 로그인 정보를 보내지 않습니다. Google에는 확인한 일반 옵션만 보냅니다. 일반 빌드는 기기 내 답변과 미국 및 일본 수동 승인을 지원합니다. [설정](server/ai/FREE.md)
 
 ### 홈 → 생리 주기 추적
 

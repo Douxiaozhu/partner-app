@@ -22,6 +22,12 @@ public final class AIChatTest {
             try { new AIChat.Pilot(invalid,localToken);throw new AssertionError(); }catch(IllegalArgumentException expected){}
         }
         AIChat.Pilot pilot=new AIChat.Pilot("example",localToken);
+        String credential="c".repeat(64), invitation="d".repeat(64);
+        AIChat.Pilot automatic=AIChat.Pilot.installed(localToken,credential,invitation);
+        check(automatic.automatic && !pilot.automatic && pilot.path().equals("/v1/ai/chat"));
+        check((automatic.origin+automatic.path()).equals("https://partner-ai-free-qa.douxiaozhudehao.workers.dev/v1/ai/install/chat"));
+        try {AIChat.Pilot.installed(localToken,credential,"disabled");throw new AssertionError();} catch(IllegalArgumentException expected){}
+        try {AIChat.Pilot.installed(localToken,localToken,invitation);throw new AssertionError();} catch(IllegalArgumentException expected){}
         check(pilot.reviewID.equals("da8cff6a639f929f968f6f8710d9285f"));
         check(pilot.approvalLine(AIChat.Pilot.Country.JP,java.time.LocalDate.of(2026,12,1)).equals("adult-pro-unbilled:JP:2026-12-01:"+pilot.reviewID));
         check(pilot.approvalLine(AIChat.Pilot.Country.US,java.time.LocalDate.of(2026,12,1)).equals("adult-pro-unbilled:US:2026-12-01:"+pilot.reviewID));
@@ -31,12 +37,22 @@ public final class AIChatTest {
         for(String tone:AIChat.TONES){
             AIChat.Request task=new AIChat.Request("zh-Hans",picked,null,pilot,tone);
             String auth=pilot.authorize(task,localToken);
+            AIChat.Request verified=new AIChat.Request("zh-Hans",picked,null,automatic,tone);
+            String expectedAuth="PartnerDevice android."+credential;
+            check(automatic.authorize(verified,localToken).equals(expectedAuth));
+            check(automatic.authorize(verified,localToken,true).equals(expectedAuth+"."+invitation));
+            check(!expectedAuth.contains(localToken) && !expectedAuth.contains(invitation));
+            try {pilot.authorize(task,localToken,true);throw new AssertionError();} catch(PartnerAI.Problem expected){}
+            try {automatic.authorize(verified,"b".repeat(64));throw new AssertionError();} catch(PartnerAI.Problem expected){}
+            try {automatic.authorize(task,localToken);throw new AssertionError();} catch(PartnerAI.Problem expected){}
             check(auth.startsWith("PartnerQA ") && !auth.contains(localToken) && !auth.contains(pilot.reviewID));
             JSONObject fields=task.payload();
+            check(verified.payload().similar(fields));
             check(fields.length()==5 && tone.equals(fields.get("tone")) && "date".equals(fields.get("topic")));
             check(!fields.toString().contains("SYNTHETIC") && !fields.toString().contains("@"));
             fields.put("source","gemini").put("text","Synthetic result").put("version",1).put("kind","chat");
             check(task.parse(bytes(fields),200).live);
+            check(verified.parse(bytes(fields),200).live);
             reject(task,bytes(fields.put("tone","invalid")),200);
             try { pilot.authorize(task,"b".repeat(64)); throw new AssertionError(); }catch(PartnerAI.Problem expected){}
         }

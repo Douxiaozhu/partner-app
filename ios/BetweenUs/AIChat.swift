@@ -41,15 +41,29 @@ enum AIChat {
     }
 
     /// A private QA capability scoped to one login and one Workers subdomain.
-    /// Only the approval fingerprint is displayed. Never forward a Partner session.
+    /// The private build uses a random device credential. Never transmit the local login token.
     struct Pilot {
         let origin, reviewID: String
+        private let device, ticket: String?
+        var automatic: Bool { device != nil }
+        static func installed(token:String?, device:String, invitation:String) -> Pilot? {
+            guard device.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil,
+                  invitation.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil,
+                  device != token, invitation != token, invitation != device else { return nil }
+            return Pilot(slug:qaSubdomain,token:token,device:device,ticket:invitation)
+        }
         static let qaSubdomain = "douxiaozhudehao"
         func approvalLine(for country:PilotCountry, on now:Date = Date()) -> String {
             let utc = ISO8601DateFormatter().string(from:now).prefix(10)
             return "adult-pro-unbilled:" + country.rawValue + ":" + String(utc) + ":" + reviewID
         }
         init?(slug:String, token:String?) {
+            self.init(slug:slug,token:token,device:nil,ticket:nil)
+        }
+        private init?(slug:String, token:String?, device:String?, ticket:String?) {
+            guard device == nil || slug == Self.qaSubdomain else { return nil }
+            self.device = device
+            self.ticket = ticket
             guard slug.range(of:#"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z"#,options:.regularExpression) != nil,
                   let token, token.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil else { return nil }
             origin = "https://partner-ai-free-qa." + slug + ".workers.dev"
@@ -64,9 +78,9 @@ enum AIChat {
             let tag = HMAC<SHA256>.authenticationCode(for:Data(("partner-free-qa-v1:" + origin).utf8),using:key)
             return "PartnerQA " + tag.map { String(format:"%02x",$0) }.joined()
         }
-        func prepare(_ input:Request, token:String, tone:Tone) throws -> URLRequest {
+        func prepare(_ input:Request, token:String, tone:Tone, claim:Bool = false) throws -> URLRequest {
             guard case let .guided(choice,language) = input,
-                  let url = URL(string:origin + "/v1/ai/chat") else { throw Failure(status:403) }
+                  let url = URL(string:origin + (automatic ? "/v1/ai/install/chat" : "/v1/ai/chat")) else { throw Failure(status:403) }
             let authorization = Self.header(origin,token)
             guard Self.fingerprint(authorization) == reviewID else { throw Failure(status:401) }
             var fields = choice.fields(language)
@@ -75,7 +89,12 @@ enum AIChat {
             request.httpMethod = "POST"
             request.httpShouldHandleCookies = false
             request.setValue("application/json",forHTTPHeaderField:"Content-Type")
-            request.setValue(authorization,forHTTPHeaderField:"Authorization")
+            if let device, let ticket {
+                request.setValue("PartnerDevice ios." + device + (claim ? "." + ticket : ""),forHTTPHeaderField:"Authorization")
+            } else {
+                guard !claim else { throw Failure(status:403) }
+                request.setValue(authorization,forHTTPHeaderField:"Authorization")
+            }
             request.httpBody = try JSONEncoder().encode(fields)
             return request
         }
@@ -265,11 +284,17 @@ enum AIChat {
     static func remote(_ input: Request, token: String?, pilot: Pilot? = nil, tone: Tone = .warm) async throws -> Answer {
         if let pilot {
             guard let token else { throw Failure(status:401) }
-            let request = try pilot.prepare(input,token:token,tone:tone)
-            try Task.checkCancellation()
-            let (bytes,response) = try await SyncPilotWire.boundedData(for:request,limit:4096)
-            guard let http = response as? HTTPURLResponse, http.url == request.url else { throw Failure(status:503) }
-            return try parse(bytes,status:http.statusCode,for:input,pilotTone:tone)
+            for claim in [false,true] {
+                let request = try pilot.prepare(input,token:token,tone:tone,claim:claim)
+                try Task.checkCancellation()
+                let (bytes,response) = try await SyncPilotWire.boundedData(for:request,limit:4096)
+                guard let http = response as? HTTPURLResponse, http.url == request.url else { throw Failure(status:503) }
+                // One first-use challenge, explicitly before quota or model work.
+                if pilot.automatic && !claim && http.statusCode == 428 &&
+                    bytes == Data(#"{"error":"invite_required"}"#.utf8) { continue }
+                return try parse(bytes,status:http.statusCode,for:input,pilotTone:tone)
+            }
+            throw Failure(status:403)
         }
         guard input.channel.available else { throw Failure(status:403) }
         guard let token, (try? SyncPilotWire.key(token)) == token else { throw Failure(status:401) }

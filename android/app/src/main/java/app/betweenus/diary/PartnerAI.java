@@ -238,8 +238,15 @@ final class PartnerAI {
 
     static AIChat.Answer chat(AIChat.Request request, String token) throws Exception {
         if (request.pilot!=null) {
-            String auth=request.pilot.authorize(request,token);
-            return request.parse(sendJSON(request.pilot.origin,"/v1/ai/chat",request.payload(),auth,4096),200);
+            for(int step=0;step<2;step++) {
+                String auth=request.pilot.authorize(request,token,step==1);
+                try {
+                    return request.parse(sendJSON(request.pilot.origin,request.pilot.path(),request.payload(),auth,4096),200);
+                } catch(Problem problem) {
+                    if(problem.status!=428 || !request.pilot.automatic || step!=0)throw problem;
+                }
+            }
+            throw new Problem(403);
         }
         if (!request.channel().available()) throw new Problem(403);
         String path = request.original == null ? "/v1/ai/chat" : "/v1/ai/conversation";
@@ -268,6 +275,16 @@ final class PartnerAI {
             connection.setFixedLengthStreamingMode(body.length);
             try (OutputStream out = connection.getOutputStream()) { out.write(body); }
             int status = connection.getResponseCode();
+            if (status == 428) {
+                // Only the explicit, pre-inference activation challenge allows a repeat.
+                if (!"/v1/ai/install/chat".equals(path)) throw new Problem(503);
+                byte[] expected="{\"error\":\"invite_required\"}".getBytes(StandardCharsets.UTF_8);
+                try (InputStream error=connection.getErrorStream()) {
+                    if(error==null)throw new Problem(503);
+                    for(byte b:expected)if(error.read()!=(b&255))throw new Problem(503);
+                    if(error.read()!=-1)throw new Problem(503);
+                }
+            }
             if (status != 200) throw new Problem(status);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (InputStream stream = connection.getInputStream()) {

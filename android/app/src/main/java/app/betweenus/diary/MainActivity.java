@@ -1412,6 +1412,7 @@ public final class MainActivity extends Activity {
                 public void afterTextChanged(android.text.Editable s){}
             });
             body.addView(messages,-1,-2);body.addView(bottom,-1,-2);
+            selectPrivateChat();
             refresh();
         }
         boolean ready() {
@@ -1447,14 +1448,25 @@ public final class MainActivity extends Activity {
             for(AIChat.Channel mode:AIChat.Channel.values()) if(mode.available()){
                 modes.add(mode); rows.add((mode==channel && pilot==null?"✓  ":"")+t(mode.title));
             }
-            rows.add((pilot!=null?"✓  ":"")+t("Gemini 免费内测"));
+            boolean privateBuild=invite()!=null;
+            if(privateBuild)rows.add((pilot!=null && pilot.automatic?"✓  ":"")+t("Gemini 私人内测"));
+            rows.add((pilot!=null && !pilot.automatic?"✓  ":"")+t("按设备授权（美国或日本）"));
             boolean offlinePreview=channel!=AIChat.Channel.ORIGINAL;
             if(offlinePreview)rows.add(t("离线预览原文"));
             rows.add(t("清空对话"));
             show(new PrivateBuilder().setTitle(t("回答方式")).setItems(rows.toArray(new String[0]),(d,i)->{
                 if(!ready())return;
-                if(i==modes.size()) { setupPilot();return; }
-                if(offlinePreview && i==modes.size()+1) {
+                if(privateBuild && i==modes.size()) {
+                    if(pending==null) {
+                        selectPrivateChat();
+                        if(pilot==null)issue="请登录后重试，或使用本机模拟。";
+                        refresh();
+                    }
+                    return;
+                }
+                int manual=modes.size()+(privateBuild?1:0);
+                if(i==manual) { setupPilot();return; }
+                if(offlinePreview && i==manual+1) {
                     if(input().isEmpty()){toast(t("请先在输入框中写一条消息。"));return;}
                     show(new PrivateBuilder().setTitle(t("离线预览原文"))
                         .setMessage(t("仅供预览，未发送。这是当前输入框中的文字，先前的本机对话不会加入。")+"\n\n"+input())
@@ -1468,6 +1480,37 @@ public final class MainActivity extends Activity {
                         }));
                 } else changeMode(modes.get(i));
             }));
+        }
+        String invite() {
+            try(java.io.InputStream stream=getAssets().open("PartnerQAInvite.txt")) {
+                byte[] value=new byte[64];
+                new java.io.DataInputStream(stream).readFully(value);
+                if(stream.read()!=-1)return null;
+                String code=new String(value,java.nio.charset.StandardCharsets.US_ASCII);
+                return code.matches("[0-9a-f]{64}")?code:null;
+            } catch(java.io.IOException missing) {return null;}
+        }
+        void selectPrivateChat() {
+            pilot=null;
+            try {
+                String session=new SharedSecureStore(getApplicationContext()).get("last_session");
+                if(session!=null) {
+                    String ticket=invite();
+                    if(ticket!=null) {
+                        SharedSecureStore vault=new SharedSecureStore(getApplicationContext());
+                        String slot="partner-ai-install-v1";
+                        String credential=vault.get(slot);
+                        if(credential==null) {
+                            credential=SharedCipher.newKey();
+                            vault.put(slot,credential);
+                            if(!credential.equals(vault.get(slot)))throw new java.io.IOException();
+                        }
+                        pilot=AIChat.Pilot.installed(new JSONObject(session).optString("token"),credential,ticket);
+                    }
+                }
+            } catch(Exception ignored) { /* Missing or locked login keeps the chat local. */ }
+            channel=pilot==null?AIChat.Channel.LOCAL:AIChat.Channel.GUIDED;
+            choice=null;history.clear();issue=null;showTopics=true;
         }
         void setupPilot() {
             if(pending!=null || !ready())return;
@@ -1513,6 +1556,7 @@ public final class MainActivity extends Activity {
                 }
                 public void onNothingSelected(android.widget.AdapterView<?> a){}
             });
+            if(access.automatic)hint(info,t("首次确认发送时自动绑定这台设备。仅限获准的美国成年开发人员。无需向 AI 服务发送账号或登录信息。"));
             hint(info,t("只发送上方选项。Google 可能保存或人工审核提示和回答。手帐原文不会上传。"));
             hint(info,access.origin);
             ScrollView sheet=new ScrollView(MainActivity.this);sheet.addView(info);
@@ -1581,7 +1625,7 @@ public final class MainActivity extends Activity {
             chips.addView(control(text,task));chips.addView(new View(MainActivity.this),dp(7),1);
         }
         void refresh() {
-            notice.setText((pilot==null?t(channel.title):t("Gemini 免费内测"))+" · "+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
+            notice.setText((pilot==null?t(channel.title):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+" · "+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
                 channel==AIChat.Channel.GUIDED?"发送前先核对话题。原文和聊天记录留在本机。":
                 "只有确认过的原文会发给 Gemini。退出本页会清空对话。"));
             bottom.removeAllViews();chips.removeAllViews();
@@ -1684,7 +1728,11 @@ public final class MainActivity extends Activity {
                 final AIChat.Answer reply=answer;
                 runOnUiThread(()->{
                     if(ticket!=current || !ready())return;
-                    if(reply==null){cancel(true);issue=AIChat.error(code);}
+                    if(reply==null){
+                        cancel(true);
+                        issue=code==403 && pilot!=null && pilot.automatic ?
+                            "请检查所在地区和设备授权。邀请可能已过期或被另一台设备使用，可切换到本机回复。" : AIChat.error(code);
+                    }
                     else {
                         pending=null;waiting=null;choice=request.choice;showTopics=false;
                         if(request.original!=null){
