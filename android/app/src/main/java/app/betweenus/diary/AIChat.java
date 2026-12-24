@@ -1,0 +1,217 @@
+package app.betweenus.diary;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Ephemeral messages. Only Original serializes user prose. */
+final class AIChat {
+    static final boolean GUIDED_ENABLED = false;
+    static final boolean ORIGINAL_ENABLED = false;
+
+    enum Channel {
+        LOCAL("本机回复"), GUIDED("话题模式"), ORIGINAL("原文模式");
+        final String title;
+        Channel(String title) { this.title = title; }
+        boolean available() {
+            return this == LOCAL || (!PartnerAI.ORIGIN.isEmpty() &&
+                (this == GUIDED ? GUIDED_ENABLED : ORIGINAL_ENABLED));
+        }
+    }
+    static final class Topic {
+        final String id, question, matches, extra;
+        final String[] replies;
+        Topic(String id,String question,String matches,String[] replies,String extra) {
+            this.id=id; this.question=question; this.matches=matches; this.replies=replies; this.extra=extra;
+        }
+    }
+    static final Topic[] TOPICS = {
+        new Topic("apology", "吵架后怎么道歉？",
+            "道歉 对不起 對不起 吵架 和好 冷战 冷戰 矛盾 sorry apology apologize argument fight make_up 仲直り 喧嘩 謝り 사과 화해 다퉜 싸웠",
+            new String[]{"刚才我说话太急了，对不起。你愿意的话，我想重新听你说一遍。", "刚才没听完就打断了你，对不起。我会先听你说完，再说我的想法。", "我想为刚才的事认真道歉。我们可以约个都方便的时间，把接下来能改变的一件事说清楚吗？"},
+            "把第一句换成真实发生的事，给对方时间回应，不催着对方原谅。"),
+        new Topic("cheer", "怎样安慰对方？",
+            "安慰 难过 難過 心情 不开心 不開心 低落 鼓励 鼓勵 累了 哄哄 怎么哄 sad comfort cheer tired upset support 落ち込 慰め 励ま 힘들 위로 속상",
+            new String[]{"我在这里，想说什么都可以慢慢说。你希望我先听一听，还是一起想办法？", "今天有什么小事我可以替你做吗？比如收拾一下桌子，让你先歇一会儿。", "现在不想说话也没关系。要不要一起安静地坐一会儿？"},
+            "问完就停一下，让对方自己选择需要什么。"),
+        new Topic("note", "写一句纪念日祝福",
+            "纪念 紀念 文案 情话 情話 情书 情書 祝福 表白 告白 生日 anniversary love_note greeting romantic_message 記念日 メッセージ 기념일 편지 축하",
+            new String[]{"和你一起，普通的一天也值得纪念。谢谢你把那么多平凡的时刻变成了我喜欢的日子。", "纪念日快乐，我最喜欢的搭档！下一年的最后一口甜点也留给你。", "明年的今天，我还想牵着你的手散步。希望路长一点，我们可以多聊一会儿。"},
+            "想让它更像你写的，可以在开头加上你们惯用的昵称，结尾写一个共同的小约定。"),
+        new Topic("far", "异地怎么一起过周末？",
+            "异地 異地 远距离 遠距 想念 想他 想她 想你 long_distance long-distance apart miss_you 遠距離 離れて 장거리 멀리 보고싶",
+            new String[]{"约好同一分钟各拍一张照片。交换时只说一句你希望对方也看到的细节。", "在两座城市同时散步。结束后说说一路上听到的三种声音。", "一起定下次见面的第一件小事。比如见面后，先买一份想吃很久的点心分着吃。"},
+            "先确认彼此方便的时间。如果时差太大，就各自留一条语音。"),
+        new Topic("budget", "不花钱怎么约会？",
+            "省钱 省錢 省点 省點 不花钱 不花錢 免费 免費 便宜 低预算 低預算 free cheap budget affordable 節約 お金をかけ 無料 저렴 공짜 무료 아끼",
+            new String[]{"玩一次免费的拍照接龙。你拍一个圆形，让对方从画面里找线索接着拍。", "重走一段熟悉的路。到转角时，各说一件上次经过这里还没发生的好事。", "用一张纸轮流写故事。每人写一句，最后一起读出来。"},
+            "只用手头已有的东西，结束时互相颁一个有趣的小奖。"),
+        new Topic("home", "下雨天在家做什么？",
+            "下雨 雨天 在家 居家 室内 室內 不想出门 不想出門 宅家 rainy rain indoors at_home stay_in おうち 家で 雨の日 집에서 실내 비가",
+            new String[]{"把客厅变成野餐地。铺条毯子，一人准备一种小食，再找一张风景照当窗景。", "闭上眼睛画对方的脸。睁眼后交换画作，再给彼此的作品起名字。", "今晚开一家两人电影院。一个人选短片，另一个人画两张手写电影票。"},
+            "约好这段时间把手机调成静音，最后一起拍张纪念照。"),
+        new Topic("meal", "今晚吃什么？",
+            "吃饭 吃飯 吃啥 吃什么 吃什麼 晚餐 早餐 午餐 美食 做饭 做飯 甜品 food eat cook dinner meal breakfast dessert ご飯 料理 食べ 저녁 식사 요리 먹을",
+            new String[]{"把早餐搬到晚餐时间吧。一个人烤面包，另一个人准备水果和喜欢的饮品。", "一起做两碗拌饭。每人选两种配菜，把调味汁放在旁边自己搭配。", "饭后做两杯水果酸奶。用不同的摆盘，猜猜哪杯是专门为你做的。"},
+            "先看看家里有什么，再各选一种喜欢的食材，避开彼此不能吃的东西。"),
+        new Topic("talk", "找个聊天话题",
+            "话题 話題 聊天 聊点 聊點 开场 開場 尴尬 尷尬 沟通 溝通 topic conversation chat talk icebreaker 話題 会話 대화 이야기 주제",
+            new String[]{"今天有没有一件小事让你偷偷笑了？我想听听那些没来得及发消息告诉我的瞬间。", "小时候最喜欢玩什么？有机会的话，我想跟你一起再玩一次。", "如果明天突然放一天假，你最想怎么过？我们各说一个答案，看看能不能拼成一天。"},
+            "你可以先讲自己的答案，再问对方最喜欢其中哪一部分。"),
+        new Topic("date", "周末怎么约会？",
+            "约会 约个会 約會 周末 週末 浪漫 出去 见面 見面 约哪里 去哪 玩什么 玩什麼 date weekend romantic デート 週末 데이트 주말",
+            new String[]{"挑一种颜色，一起散步找它。各拍三张，看看谁发现的细节最意外。", "去书店互相挑一本书。先别看书名，读一句话让对方猜。", "画一张想象中的旅行地图。轮流加一站，再给这趟旅行起个名字。"},
+            "先留出半小时，结束后各自选出今天最想记住的一刻。"),
+    };
+    static final String[] FOLLOWUPS = {"换一个","展开说说","简短一点"};
+    static final String[] STARTERS = {"date","talk","note","home","budget","meal","far","apology","cheer"};
+
+    static String starter(String language,String id) {
+        for (Topic t : TOPICS) if (t.id.equals(id)) return LocalCopy.text(language,t.question);
+        throw new IllegalArgumentException();
+    }
+
+    static final class Selection {
+        final Topic topic;
+        final int variant;
+        final String mode;
+        Selection(Topic topic,int variant,String mode) {
+            this.topic=topic; this.variant=variant; this.mode=mode;
+        }
+        JSONObject fields(String language) throws Exception {
+            return new JSONObject().put("language",language).put("topic",topic.id)
+                .put("variant",String.valueOf(variant)).put("mode",mode);
+        }
+        String reply(String language) {
+            String normal = LocalCopy.text(language,topic.replies[variant]);
+            if ("detail".equals(mode)) return normal+"\n\n"+LocalCopy.text(language,topic.extra);
+            if ("brief".equals(mode)) {
+                for(int i=0;i<normal.length();i++)
+                    if ("。.!?！？".indexOf(normal.charAt(i))>=0) return normal.substring(0,i+1);
+            }
+            return normal;
+        }
+    }
+
+    private static boolean match(String lower,String words,String terms) {
+        for (String term : terms.split(" ")) {
+            if (term.charAt(0)<128 ? words.contains(" "+term.replace('_',' ')+" ") : lower.contains(term)) return true;
+        }
+        return false;
+    }
+    static Selection select(String language,String text,Selection prior) {
+        String lower=text.toLowerCase(Locale.ROOT);
+        String words=" "+lower.replaceAll("[^\\p{L}\\p{N}-]+"," ")+" ";
+        boolean next=text.equals(LocalCopy.text(language,FOLLOWUPS[0])) || match(lower,words,
+            "换一个 换个 再来 还有吗 換一個 換個 再來 還有嗎 another more_ideas next different 別の案 ほかの 다른 또");
+        boolean detail=text.equals(LocalCopy.text(language,FOLLOWUPS[1])) || match(lower,words,
+            "展开 詳細 展開 详细 具体 具體 多说 多說 detail details elaborate more_detail 詳しく 자세히 구체");
+        boolean brief=text.equals(LocalCopy.text(language,FOLLOWUPS[2])) || match(lower,words,
+            "简短 简洁 短点 短一 簡短 簡潔 短點 short shorter brief 短く 短め 짧게 간단");
+        Topic found=null;
+        for (Topic t:TOPICS) if (text.equals(LocalCopy.text(language,t.question))) { found=t; break; }
+        if (found==null) for (Topic t:TOPICS) if (match(lower,words,t.matches)) { found=t; break; }
+        boolean direct=found!=null;
+        if (!direct) {
+            if (prior==null || !(next || detail || brief)) return null;
+            found=prior.topic;
+        }
+        boolean same=prior!=null && prior.topic==found;
+        int variant=same?prior.variant:0;
+        if (same && (next || (direct && !detail && !brief))) variant=(variant+1)%3;
+        return new Selection(found,variant,detail?"detail":brief?"brief":next && same?prior.mode:"normal");
+    }
+    static String fallback(String language,String input) {
+        String simple=input.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}]","");
+        if (simple.matches("你好|您好|嗨|哈喽|哈囉|hi|hello|hey|こんにちは|안녕|안녕하세요"))
+            return LocalCopy.text(language,"你好！想一起想个约会点子，还是写几句想说的话？");
+        if (simple.matches("谢谢|謝謝|谢谢你|謝謝你|thanks|thankyou|ありがとう|고마워|감사합니다"))
+            return LocalCopy.text(language,"不客气。还想换个说法，随时告诉我。");
+        return LocalCopy.text(language,"请选择一个话题。我可以帮你想约会、写祝福或找个聊天的开场。");
+    }
+    static final class Pair {
+        final String question,answer;
+        Pair(String question,String answer) { this.question=question; this.answer=answer; }
+    }
+    private static final Pattern BLOCK = Pattern.compile(
+        "(?i)[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]|\\bBearer\\s+\\S+|\\b[a-f0-9]{64}\\b|AIza[0-9a-z_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|password|密码|密碼|パスワード|비밀번호|token)\\s*[:=：]\\s*\\S+");
+    private static final Pattern ACTIVE = Pattern.compile("(?i)[<>@]|(?:https?|tel|mailto|data|javascript):|www\\.|(?:\\d[\\s.-]*){7}");
+    private static boolean safe(String text,int max) {
+        return text!=null && text.length()<=max && !text.trim().isEmpty() && !BLOCK.matcher(text).find();
+    }
+    static final class Original {
+        final String message;
+        final List<Pair> history;
+        Original(String message,List<Pair> pairs) {
+            this.message=message;
+            this.history=new ArrayList<>(pairs.subList(Math.max(0,pairs.size()-3),pairs.size()));
+        }
+        String preview(String language) {
+            StringBuilder b=new StringBuilder();
+            for(Pair p:history) b.append(LocalCopy.text(language,"问")).append(" · ").append(p.question)
+                .append("\n").append(LocalCopy.text(language,"答")).append(" · ").append(p.answer).append("\n\n");
+            return b.append(message).toString();
+        }
+        boolean valid() {
+            if (!safe(message,1200) || history.size()>3) return false;
+            for(Pair pair:history) if (!safe(pair.question,1200) || !safe(pair.answer,600)) return false;
+            return true;
+        }
+        JSONObject fields(String language) throws Exception {
+            if (!valid()) throw new PartnerAI.Problem(400);
+            JSONArray turns=new JSONArray();
+            for(Pair pair:history) turns.put(new JSONObject().put("question",pair.question).put("answer",pair.answer));
+            return new JSONObject().put("language",language).put("message",message).put("history",turns);
+        }
+    }
+
+    static final class Request {
+        final String language;
+        final Selection choice;
+        final Original original;
+        Request(String language,Selection choice,Original original) {
+            if ((choice==null)==(original==null) || !LocalCopy.supported(language)) throw new IllegalArgumentException();
+            this.language=language; this.choice=choice; this.original=original;
+        }
+        Channel channel() { return original!=null ? Channel.ORIGINAL : Channel.GUIDED; }
+        JSONObject payload() throws Exception {
+            return original!=null ? original.fields(language) : choice.fields(language);
+        }
+        Answer parse(byte[] bytes,int status) throws Exception {
+            if (status!=200) throw new PartnerAI.Problem(status);
+            PartnerAI.Problem bad=new PartnerAI.Problem(502);
+            if (bytes.length>4096) throw bad;
+            JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            if (!Integer.valueOf(1).equals(data.get("version")) || !language.equals(data.get("language"))) throw bad;
+            if (choice!=null) {
+                if (data.length()!=8 || !"chat".equals(data.get("kind")) ||
+                    !choice.topic.id.equals(data.get("topic")) || !choice.mode.equals(data.get("mode")) ||
+                    !String.valueOf(choice.variant).equals(data.get("variant"))) throw bad;
+                if ("mock".equals(data.get("source")) && data.has("text") && data.isNull("text"))
+                    return new Answer(choice.reply(language),false);
+            } else if (data.length()!=5 || !"conversation".equals(data.get("kind"))) throw bad;
+            if (!"gemini".equals(data.get("source")) || !(data.get("text") instanceof String)) throw bad;
+            String text=data.getString("text");
+            if (!safe(text,600) || ACTIVE.matcher(text).find()) throw bad;
+            return new Answer(text,true);
+        }
+    }
+    static final class Answer {
+        final String text;
+        final boolean live;
+        Answer(String text,boolean live) {this.text=text; this.live=live;}
+    }
+    static String error(int code) {
+        switch(code) {
+            case 400: return "请检查消息长度并移除密码、密钥或登录凭证。";
+            case 401: return "请登录后重试，或使用本机模拟。";
+            case 403: return "当前无法使用 Gemini，可切换到本机回复。";
+            case 429: return "已达到使用上限，请稍后再试。";
+            default: return "在线回复暂不可用，请稍后重试。";
+        }
+    }
+}

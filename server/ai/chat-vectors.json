@@ -1,0 +1,7 @@
+[
+  {"language":"zh-Hans","topic":"date","variant":"0","mode":"normal"},
+  {"language":"zh-Hant","topic":"home","variant":"1","mode":"detail"},
+  {"language":"en","topic":"talk","variant":"2","mode":"brief"},
+  {"language":"ja","topic":"apology","variant":"0","mode":"detail"},
+  {"language":"ko","topic":"far","variant":"1","mode":"normal"}
+]

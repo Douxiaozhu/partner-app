@@ -23,13 +23,17 @@
         B26900000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLink.swift; sourceTree = "<group>"; };
         C7A000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerAI.swift; sourceTree = "<group>"; };
         C7B000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CycleLog.swift; sourceTree = "<group>"; };
+        C7C000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChat.swift; sourceTree = "<group>"; };
         C7A100000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerAIView.swift; sourceTree = "<group>"; };
         C7B100000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CycleTrackingView.swift; sourceTree = "<group>"; };
+        C7C100000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatView.swift; sourceTree = "<group>"; };
         B26900000000000000000002 = {isa = PBXBuildFile; fileRef = B26900000000000000000001; };
         C7A000000000000000000002 = {isa = PBXBuildFile; fileRef = C7A000000000000000000001; };
         C7B000000000000000000002 = {isa = PBXBuildFile; fileRef = C7B000000000000000000001; };
+        C7C000000000000000000002 = {isa = PBXBuildFile; fileRef = C7C000000000000000000001; };
         C7A100000000000000000002 = {isa = PBXBuildFile; fileRef = C7A100000000000000000001; };
         C7B100000000000000000002 = {isa = PBXBuildFile; fileRef = C7B100000000000000000001; };
+        C7C100000000000000000002 = {isa = PBXBuildFile; fileRef = C7C100000000000000000001; };
         A10000000000000000000084 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactFeatureView.swift; sourceTree = "<group>"; };
         A10000000000000000000085 = {isa = PBXBuildFile; fileRef = A10000000000000000000084; };
         A10000000000000000000086 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactLocationWire.swift; sourceTree = "<group>"; };
@@ -385,8 +389,10 @@
                 "B26900000000000000000001",
                 "C7A000000000000000000001",
                 "C7B000000000000000000001",
+                "C7C000000000000000000001",
                 "C7A100000000000000000001",
                 "C7B100000000000000000001",
+                "C7C100000000000000000001",
                 "A10000000000000000000086",
                 "A10000000000000000000088",
                 "A1000000000000000000008A",
@@ -438,8 +444,10 @@
                 B26900000000000000000002,
                 C7A000000000000000000002,
                 C7B000000000000000000002,
+                C7C000000000000000000002,
                 C7A100000000000000000002,
                 C7B100000000000000000002,
+                C7C100000000000000000002,
                 A10000000000000000000087,
                 A10000000000000000000089,
                 A1000000000000000000008B,
@@ -489,7 +497,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "54";
+				CURRENT_PROJECT_VERSION = "55";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
@@ -506,7 +514,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "2.7.15";
+				MARKETING_VERSION = "2.7.16";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -522,7 +530,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
                 ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ("IconIndigo", "IconPearl", "IconMint", "IconNight", "IconApricot");
 				CODE_SIGN_STYLE = "Automatic";
-				CURRENT_PROJECT_VERSION = "54";
+				CURRENT_PROJECT_VERSION = "55";
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_CFBundleDisplayName = "伴侣";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
@@ -539,7 +547,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "2.7.15";
+				MARKETING_VERSION = "2.7.16";
 				PRODUCT_BUNDLE_IDENTIFIER = "app.betweenus.offlinediary";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

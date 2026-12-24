@@ -11,6 +11,9 @@ enabled = false
 [vars]
 AI_PROVIDER = "mock"
 LIVE_ENABLED = "false"
+LIVE_CHAT_ENABLED = "false"
+ORIGINAL_TEXT_ENABLED = "false"
+GEMINI_SERVICE_TIER = "free"
 GEMINI_MODEL = ""
 APPROVED_COUNTRIES = ""
 DAILY_BUDGET_MICRO_USD = "0"

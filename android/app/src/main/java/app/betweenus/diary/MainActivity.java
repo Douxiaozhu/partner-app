@@ -1320,6 +1320,12 @@ public final class MainActivity extends Activity {
 
     private void ideaHub() {
         detail(t("AI 灵感"), (area, route) -> {
+            entry(area, t("AI 聊天"), t("聊聊约会、相处和想说的话"), R.drawable.ic_sparkle, () -> {
+                if (privateReady() && !onboardingRequired && !model.archived()) {
+                    detail(t("AI 聊天"), (body, page) -> aiChat = new AIChatPage(body, page));
+                }
+            });
+            gap(area, 8);
             boolean local = PartnerAI.ORIGIN.isEmpty();
             hint(area, t(local ? "本机模拟 · 离线可用" : "在线建议"));
             entry(area, t("约会助手"), t("活动偏好"), R.drawable.ic_calendar, () -> openIdeas(PartnerAI.DATE));
@@ -1330,6 +1336,308 @@ public final class MainActivity extends Activity {
             entry(area, t("回忆助手"), t("只在本机统计约会日期。不会读取日记正文。"), R.drawable.ic_chart, this::memoryRecap);
         });
     }
+
+    private AIChatPage aiChat;
+
+// Hosted on the same private navigation stack as AI ideas. No message
+    // persistence, partner chat transport, automatic uploads or record mutations.
+    private final class AIChatPage {
+        final RouteHandle page;
+        final DiaryStore book=disk;
+        final LinearLayout body, chips=row(), bottom=column(), messages=column();
+        final ScrollView scroll;
+        final EditText draft=new EditText(MainActivity.this);
+        final TextView send, notice;
+        final String language=appLanguage;
+        final ArrayList<AIChat.Pair> history=new ArrayList<>();
+        AIChat.Channel channel=AIChat.Channel.LOCAL;
+        AIChat.Selection choice;
+        java.util.concurrent.Future<?> pending;
+        String waiting, issue;
+        AlertDialog popup;
+        int ticket;
+        boolean showTopics=true;
+
+        AIChatPage(LinearLayout body,RouteHandle page) {
+            this.page=page;
+            this.body=body;
+            scroll=(ScrollView)body.getParent();
+            page.setOnDismissListener(d->{
+                if(popup!=null)popup.dismiss();
+                cancel(false);
+                draft.setText("");
+                history.clear();messages.removeAllViews();
+                if(aiChat==this)aiChat=null;
+            });
+            FrameLayout bar=(FrameLayout)page.screen.getChildAt(0);
+            TextView options=control("•••",this::options);
+            options.setContentDescription(t("选项"));
+            bar.addView(options,new FrameLayout.LayoutParams(dp(58),dp(46),Gravity.END|Gravity.CENTER_VERTICAL));
+            notice=label("",13,muted,false);
+            notice.setBackgroundColor(paper);
+            notice.setPadding(dp(16),dp(10),dp(16),dp(10));
+            page.screen.addView(notice,page.screen.indexOfChild(scroll),new LinearLayout.LayoutParams(-1,-2));
+            android.widget.HorizontalScrollView carousel=new android.widget.HorizontalScrollView(MainActivity.this);
+            carousel.setHorizontalScrollBarEnabled(false);
+            carousel.addView(chips);
+            chips.setPadding(dp(14),dp(5),dp(14),dp(5));
+            page.screen.addView(carousel,-1,-2);
+            LinearLayout editor=row();
+            editor.setBackgroundColor(paper);
+            editor.setPadding(dp(10),dp(8),dp(10),dp(8));
+            TextView add=control("+",this::sources);
+            add.setContentDescription(t("添加手帐文字"));add.setTextSize(23);
+            editor.addView(add,dp(44),dp(44));
+            draft.setHint(t("输入消息"));draft.setHintTextColor(muted);
+            draft.setTextColor(ink);draft.setTextSize(16);
+            draft.setSaveEnabled(false);
+            draft.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            draft.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            draft.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            draft.setMaxLines(5);draft.setMinHeight(dp(44));
+            draft.setPadding(dp(14),dp(9),dp(14),dp(9));draft.setBackground(round(bg,22));
+            editor.addView(draft,new LinearLayout.LayoutParams(0,-2,1));
+            send=control("↑",()->submit(input()));
+            send.setContentDescription(t("发送消息"));
+            send.setTextSize(22);send.setTextColor(Color.WHITE);touch(send,0xff5f50d5,23);
+            LinearLayout.LayoutParams arrow=new LinearLayout.LayoutParams(dp(44),dp(44));
+            arrow.leftMargin=dp(8);editor.addView(send,arrow);
+            page.screen.addView(editor,-1,-2);
+            draft.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){updateInput();}
+                public void afterTextChanged(android.text.Editable s){}
+            });
+            body.addView(messages,-1,-2);body.addView(bottom,-1,-2);
+            refresh();
+        }
+        boolean ready() {
+            return aiChat==this && pages.top()==page && privateReady() && disk==book &&
+                language.equals(appLanguage) && !model.archived();
+        }
+        void leave() {
+            if(popup!=null)popup.dismiss();
+            cancel(true);
+            refresh();
+        }
+        String input(){return draft.getText().toString().trim();}
+        void updateInput() {
+            boolean active=pending==null && !input().isEmpty();
+            send.setEnabled(active);send.setAlpha(active?1f:0.38f);
+            chips.setVisibility(pending==null && input().isEmpty()?View.VISIBLE:View.GONE);
+        }
+        TextView control(String text,Runnable task) {
+            TextView v=label(text,15,night?0xffbbaeff:0xff5846bc,true);
+            v.setGravity(Gravity.CENTER);v.setMinHeight(dp(44));
+            v.setPadding(dp(10),0,dp(10),0);touch(v,paper,22);
+            v.setOnClickListener(x->{if(ready())task.run();});
+            return v;
+        }
+        void show(AlertDialog.Builder builder) {
+            popup=builder.create();
+            if(popup.getWindow()!=null)popup.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            popup.show();
+        }
+        void options() {
+            List<AIChat.Channel> modes=new ArrayList<>();
+            List<String> rows=new ArrayList<>();
+            for(AIChat.Channel mode:AIChat.Channel.values()) if(mode.available()){
+                modes.add(mode); rows.add((mode==channel?"✓  ":"")+t(mode.title));
+            }
+            boolean offlinePreview=channel!=AIChat.Channel.ORIGINAL;
+            if(offlinePreview)rows.add(t("离线预览原文"));
+            rows.add(t("清空对话"));
+            show(new PrivateBuilder().setTitle(t("回答方式")).setItems(rows.toArray(new String[0]),(d,i)->{
+                if(!ready())return;
+                if(offlinePreview && i==modes.size()) {
+                    if(input().isEmpty()){toast(t("请先在输入框中写一条消息。"));return;}
+                    show(new PrivateBuilder().setTitle(t("离线预览原文"))
+                        .setMessage(t("仅供预览，未发送。这是当前输入框中的文字，先前的本机对话不会加入。")+"\n\n"+input())
+                        .setPositiveButton(t("完成"),null));
+                } else if(i==rows.size()-1) {
+                    show(new PrivateBuilder().setTitle(t("清空这次 AI 对话？")).setMessage(t("只清空本页的问答和草稿。"))
+                        .setNegativeButton(t("取消"),null).setPositiveButton(t("清空对话"),(dialog,n)->{
+                            if(!ready())return;
+                            cancel(false);messages.removeAllViews();history.clear();draft.setText("");
+                            choice=null;issue=null;showTopics=true; refresh();
+                        }));
+                } else changeMode(modes.get(i));
+            }));
+        }
+        void changeMode(AIChat.Channel mode) {
+            if(mode==channel || !mode.available() || pending!=null)return;
+            channel=mode;choice=null;history.clear();issue=null;showTopics=true;refresh();
+        }
+        void sources() {
+            if(pending!=null)return;
+            List<String> labels=new ArrayList<>(),values=new ArrayList<>();
+            for(String group:new String[]{"dates","plans","journals"}) {
+                for(JSONObject row:model.order(group,"when",false)) {
+                    if ("journals".equals(group) && (time(row,"unlock")!=0 || MusicLink.isEntry(row) ||
+                            "[partner:shared-album-photo:v1]".equals(str(row,"body")))) continue;
+                    String value=str(row,"title")+"\n"+("dates".equals(group)?str(row,"story")+"\n"+str(row,"highlight"):
+                        str(row,"plans".equals(group)?"details":"body"));
+                    value=value.trim();
+                    if(value.isEmpty())continue;
+                    labels.add(date(time(row,"when"))+" · "+value.replace('\n',' ').substring(0,Math.min(value.length(),54)));
+                    values.add(value);
+                }
+            }
+            if(values.isEmpty()){toast(t("还没有可选的约会、计划或日记。"));return;}
+            show(new PrivateBuilder().setTitle(t("只将选中的文字放入输入框，编辑后再发送。"))
+                .setNegativeButton(t("取消"),null).setItems(labels.toArray(new String[0]),(d,index)->{
+                    if(!ready())return;
+                    String value=(input().isEmpty()?"":input()+"\n")+values.get(index);
+                    if(value.length()>1200){toast(t("这段文字较长，请复制需要的部分，最多 1200 个字符。"));return;}
+                    draft.setText(value);draft.setSelection(value.length());draft.requestFocus();
+                }));
+        }
+        void welcome() {
+            gap(bottom,22);
+            ImageView star=icon(R.drawable.ic_sparkle,Color.WHITE,38);
+            star.setPadding(dp(17),dp(17),dp(17),dp(17));
+            GradientDrawable orb=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xff5251d8,0xff9558e4,0xffdc6296});
+            orb.setShape(GradientDrawable.OVAL);star.setBackground(orb);
+            LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(72),dp(72));
+            size.gravity=Gravity.CENTER_HORIZONTAL;bottom.addView(star,size);
+            gap(bottom,16);
+            TextView title=label(t("今天想聊点什么？"),22,ink,true);
+            title.setGravity(Gravity.CENTER);bottom.addView(title,-1,-2);
+            TextView sub=label(t("试试下面的话题，也可以自己输入。"),14,muted,false);
+            sub.setGravity(Gravity.CENTER);bottom.addView(sub,-1,-2);
+            gap(bottom,20);
+            for(int n=0;n<3;n++){
+                String question=AIChat.starter(language,AIChat.STARTERS[n]);
+                TextView cell=control(question+"   ↗",()->{if(input().isEmpty())submit(question);});
+                cell.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                cell.setPadding(dp(18),dp(14),dp(16),dp(14));cell.setTextColor(ink);cell.setTextSize(16);
+                bottom.addView(cell,-1,-2);gap(bottom,10);
+            }
+            if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("原文发送尚未启用。本机回复不会把文字传给 Gemini。"));
+        }
+        void chip(String text,Runnable task) {
+            chips.addView(control(text,task));chips.addView(new View(MainActivity.this),dp(7),1);
+        }
+        void refresh() {
+            notice.setText(t(channel.title)+" · "+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
+                channel==AIChat.Channel.GUIDED?"只发送通用话题、语言、版本和长短选项。输入原文留在本机。":
+                "只有确认过的原文会发给 Gemini。退出本页会清空对话。"));
+            bottom.removeAllViews();chips.removeAllViews();
+            boolean empty=messages.getChildCount()==0;
+            if(empty && pending==null)welcome();
+            if(showTopics || empty) {
+                for(int n=empty?3:0;n<AIChat.STARTERS.length;n++) {
+                    String q=AIChat.starter(language,AIChat.STARTERS[n]);
+                    chip(q,()->submit(q));
+                }
+            } else {
+                for(String key:AIChat.FOLLOWUPS)chip(t(key),()->submit(t(key)));
+                chip(t("切换话题"),()->{showTopics=true;refresh();});
+            }
+            if(pending!=null) {
+                LinearLayout activity=row();
+                activity.addView(new android.widget.ProgressBar(MainActivity.this),dp(32),dp(32));
+                activity.addView(label(t("正在回复…"),15,muted,false),new LinearLayout.LayoutParams(0,-2,1));
+                activity.addView(control(t("停止回复"),()->{cancel(true);refresh();}));
+                bottom.addView(activity);
+            }
+            if(issue!=null) {
+                hint(bottom,t(issue));
+                if(!input().isEmpty())action(bottom,t("重试"),()->submit(input()),false);
+                if(channel!=AIChat.Channel.LOCAL)action(bottom,t("本机回复"),()->changeMode(AIChat.Channel.LOCAL),false);
+            }
+            draft.setEnabled(pending==null);updateInput();
+            if(!empty || issue!=null)scroll.post(()->scroll.smoothScrollTo(0,body.getHeight()));
+        }
+        void bubble(String text,String source) {
+            if(messages.getChildCount()>=60)messages.removeViews(0,2);
+            boolean mine=source==null;
+            LinearLayout line=column();
+            line.setGravity(mine?Gravity.END:Gravity.START);
+            line.setPadding(mine?dp(36):0,dp(6),mine?0:dp(24),dp(6));
+            if(!mine)line.addView(label(source,12,muted,true));
+            TextView value=label(text,16,mine?Color.WHITE:ink,false);
+            value.setTextIsSelectable(true);value.setSaveEnabled(false);
+            value.setPadding(dp(15),dp(11),dp(15),dp(11));value.setBackground(round(mine?0xff5f50d5:paper,21));
+            line.addView(value,-2,-2);
+            messages.addView(line,-1,-2);
+        }
+        void submit(String question) {
+            if(!ready() || pending!=null || question.isEmpty())return;
+            if(question.length()>1200){toast(t("这段文字较长，请复制需要的部分，最多 1200 个字符。"));return;}
+            issue=null;
+            if(channel==AIChat.Channel.ORIGINAL) {
+                AIChat.Original text=new AIChat.Original(question,history);
+                if(!text.valid()){toast(AIChat.error(400));return;}
+                draft.setText(question);draft.setSelection(question.length());
+                show(new PrivateBuilder().setTitle(t("发送前预览"))
+                    .setMessage(t("以下原文和最多三轮问答将经伴侣的服务器发给 Gemini。请只发送你有权分享的内容。")+
+                        "\n\n"+text.preview(language)).setNegativeButton(t("取消"),null)
+                    .setPositiveButton(t("发给 Gemini"),(d,n)->{
+                        if(ready() && channel==AIChat.Channel.ORIGINAL && question.equals(input()))
+                            remote(question,new AIChat.Request(language,null,text));
+                    }));
+                return;
+            }
+            AIChat.Selection next=AIChat.select(language,question,choice);
+            if(channel==AIChat.Channel.GUIDED && next!=null){
+                remote(question,new AIChat.Request(language,next,null));return;
+            }
+            draft.setText("");bubble(question,null);
+            if(next!=null)choice=next;
+            showTopics=next==null;
+            bubble(next==null?AIChat.fallback(language,question):next.reply(language),t("本机回复"));
+            refresh();
+        }
+        void cancel(boolean restore) {
+            ticket++;
+            if(pending!=null) {
+                pending.cancel(true);pending=null;
+                if(restore) {
+                    messages.removeViewAt(messages.getChildCount()-1);
+                    draft.setText(waiting);draft.setSelection(waiting.length());
+                }
+            }
+            waiting=null;
+        }
+        void remote(String question,AIChat.Request request) {
+            if(!ready() || pending!=null || request.channel()!=channel || !channel.available())return;
+            int current=++ticket;
+            waiting=question;draft.setText("");bubble(question,null);
+            pending=ideaNetwork.submit(()->{
+                int problem=0;
+                AIChat.Answer answer=null;
+                try {
+                    SharedSecureStore vault=new SharedSecureStore(getApplicationContext());
+                    String session=vault.get("last_session");
+                    if(session==null)throw new PartnerAI.Problem(401);
+                    AIChat.Answer result=PartnerAI.chat(request,new JSONObject(session).optString("token"));
+                    if(!session.equals(vault.get("last_session")))throw new PartnerAI.Problem(401);
+                    answer=result;
+                } catch(PartnerAI.Problem error){problem=error.status;}
+                catch(Exception unavailable){problem=503;}
+                final int code=problem;
+                final AIChat.Answer reply=answer;
+                runOnUiThread(()->{
+                    if(ticket!=current || !ready())return;
+                    if(reply==null){cancel(true);issue=AIChat.error(code);}
+                    else {
+                        pending=null;waiting=null;choice=request.choice;showTopics=false;
+                        if(request.original!=null){
+                            history.add(new AIChat.Pair(question,reply.text));
+                            if(history.size()>3)history.remove(0);
+                        }
+                        bubble(reply.text,reply.live?"Gemini":t("本机模拟回复"));
+                    }
+                    refresh();
+                });
+            });
+            refresh();
+        }
+    }
+
 
     private void memoryRecap() {
         detail(t("回忆助手"), (area, route) -> {
@@ -4109,6 +4417,7 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
     @Override protected void onStop(){
+        if (aiChat != null) aiChat.leave();
         journalVisible.set(false);journalSchedule.stopped();endJournalTap();journalHandler.removeCallbacks(journalTick);stopJournalConnectionWatcher();
         privateEpoch++;journalHandler.removeCallbacks(privateBackupTick);
         if(backupSheet!=null){backupSheet.dismiss();backupSheet=null;}

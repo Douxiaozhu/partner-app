@@ -7,6 +7,17 @@
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
+## 2.7.16 · 未发布的 AI 聊天测试版
+
+[iPhone 55](ios/RELEASE-2.7.16.md) 与 [Android 体验版 59](android/RELEASE-2.7.16.md) 继续使用原应用标识，保留重连、经期追踪、共享手帐及原 AI 灵感。
+
+- 新增 AI 聊天、九类离线话题、上下文追问、清空与本机记录草稿选择。退出页面清空，聊天不加入双人消息及手帐备份。
+- 独立 Worker 新增 Gemini 话题与原文两条接口。原文模式需要单独核准的付费项目和逐次预览，历史最多三轮。免费和模拟环境拒绝原文请求。所有在线开关默认关闭，未配置密钥、模型及预算。见[AI 配置](server/ai/README.md)。
+- **繁體中文**　新增 AI 聊天、本機追問與手帳草稿。Gemini 仍關閉。
+- **English**　Added AI Chat, local follow-ups and optional diary drafts. Both Gemini routes remain disabled.
+- **日本語**　AI チャット、端末内の追加質問、手帳からの下書きに対応しました。Gemini は無効です。
+- **한국어**　AI 채팅과 기기 내 후속 질문, 다이어리 초안 기능을 추가했어요. Gemini는 꺼져 있어요.
+
 ## 2.7.15 · 未发布的经期追踪测试版
 
 [iPhone 54](ios/RELEASE-2.7.15.md) 与 [Android 体验版 58](android/RELEASE-2.7.15.md) 沿用原应用标识、重连修复和离线 AI 灵感。未启用在线模型。

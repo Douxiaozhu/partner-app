@@ -1,0 +1,343 @@
+import SwiftUI
+
+struct AIChatView: View {
+    @Environment(DiaryStore.self) private var store: DiaryStore?
+    @EnvironmentObject private var account: PartnerAccount
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var writing: Bool
+    @State private var channel = AIChat.Channel.local
+    @State private var draft = ""
+    @State private var bubbles = [Bubble]()
+    @State private var history = [AIChat.Pair]()
+    @State private var choice: AIChat.Selection?
+    @State private var job: Task<Void, Never>?
+    @State private var pending: AIChat.TextRequest?
+    @State private var showSources = false
+    @State private var confirmClear = false
+    @State private var issue: String?
+    @State private var topicsVisible = true
+
+    private struct Bubble: Identifiable {
+        let id = UUID()
+        let text: String
+        let source: String?
+    }
+    private let tint = Color(red: 0.37, green: 0.31, blue: 0.84)
+    private var notice: String {
+        switch channel {
+        case .local: L("本机模式只识别常见话题，退出页面后对话清空。")
+        case .guided: L("只发送通用话题、语言、版本和长短选项。输入原文留在本机。")
+        case .original: L("只有确认过的原文会发给 Gemini。退出本页会清空对话。")
+        }
+    }
+    private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: channel == .local ? "iphone" : "globe")
+                Text(channel.title).fontWeight(.semibold)
+                Text(notice).foregroundStyle(.secondary).frame(maxWidth: .infinity,alignment:.leading)
+            }.font(.caption).padding(.horizontal).padding(.vertical,10).background(.bar)
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(spacing: 14) {
+                        if bubbles.isEmpty && job == nil { introduction }
+                        ForEach(bubbles) { item in bubble(item) }
+                        if job != nil {
+                            HStack {
+                                ProgressView()
+                                Text(L("正在回复…")).font(.callout)
+                                Spacer()
+                                Button(L("停止回复")) { stop(restore:true) }
+                            }
+                        }
+                        if let issue {
+                            VStack(alignment:.leading,spacing:8) {
+                                Text(issue).font(.callout).foregroundStyle(.secondary)
+                                HStack {
+                                    if !text.isEmpty { Button(L("重试")) { submit(text) } }
+                                    if channel != .local { Button(L("本机回复")) { setChannel(.local) } }
+                                }.buttonStyle(.bordered)
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                    }.padding(.horizontal,16).padding(.top,16)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: bubbles.last?.id) { _, _ in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration:0.2)) { reader.scrollTo("end",anchor:.bottom) }
+                }
+                .onChange(of: issue) { _, _ in if issue != nil { reader.scrollTo("end",anchor:.bottom) } }
+                .onChange(of: writing) { _, focus in if focus && !bubbles.isEmpty { reader.scrollTo("end",anchor:.bottom) } }
+            }
+            if job == nil && text.isEmpty { suggestions }
+            composer
+        }
+        .background(Color(uiColor:.systemGroupedBackground))
+        .navigationTitle(L("AI 聊天")).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement:.topBarTrailing) {
+                Menu {
+                    Section(L("回答方式")) {
+                        ForEach(AIChat.Channel.allCases,id:\.self) { mode in
+                            Button { setChannel(mode) } label: {
+                                Label(mode.title,systemImage:mode == channel ? "checkmark" : mode == .local ? "iphone" : "globe")
+                            }.disabled(!mode.available || job != nil)
+                        }
+                    }
+                    if channel != .original {
+                        Button(L("离线预览原文"),systemImage:"doc.text.magnifyingglass") {
+                            guard !text.isEmpty else { issue = L("请先在输入框中写一条消息。"); return }
+                            writing = false
+                            issue = nil
+                            pending = AIChat.TextRequest(language:AppCopy.current,message:text,history:[])
+                        }.disabled(job != nil)
+                    }
+                    Button(L("清空对话"),systemImage:"trash",role:.destructive) { confirmClear = true }
+                } label: { Image(systemName:"ellipsis") }.accessibilityLabel(L("选项"))
+            }
+        }
+        .confirmationDialog(L("清空这次 AI 对话？"),isPresented:$confirmClear,titleVisibility:.visible) {
+            Button(L("清空对话"),role:.destructive) { clear() }
+        } message: { Text(L("只清空本页的问答和草稿。")) }
+        .sheet(isPresented:$showSources) {
+            if let store { ChatSourcePicker(snapshot:store.snapshot,insert:insert) }
+        }
+        .sheet(isPresented:Binding(get:{pending != nil},set:{if !$0 { pending = nil }})) {
+            if let original = pending {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:16) {
+                            Text(channel == .original
+                                ? L("以下原文和最多三轮问答将经伴侣的服务器发给 Gemini。请只发送你有权分享的内容。")
+                                : L("仅供预览，未发送。这是当前输入框中的文字，先前的本机对话不会加入。"))
+                                .font(.callout).foregroundStyle(.secondary)
+                            Text(verbatim:original.preview).textSelection(.enabled)
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding()
+                    }.navigationTitle(channel == .original ? L("发送前预览") : L("离线预览原文")).navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement:.cancellationAction) { Button(channel == .original ? L("取消") : L("完成")) { pending = nil } } }
+                        .safeAreaInset(edge:.bottom) {
+                            if channel == .original && channel.available {
+                                Button(L("发给 Gemini")) {
+                                    guard original == pending, channel == .original, scene == .active else { return }
+                                    pending = nil
+                                    send(original.message,request:.original(original),selection:nil)
+                                }.buttonStyle(.borderedProminent).padding()
+                            }
+                        }
+                }.privacySensitive()
+            }
+        }
+        .privacySensitive()
+        .onChange(of:account.session) { _, _ in clear(); channel = .local }
+        .onChange(of:scene) { _, phase in
+            if phase == .background { pending = nil; showSources = false; stop(restore:true) }
+        }
+        .onDisappear { clear() }
+    }
+
+    private var introduction: some View {
+        VStack(spacing:12) {
+            Image(systemName:"sparkles").font(.system(size:32,weight:.medium)).foregroundStyle(.white)
+                .frame(width:72,height:72)
+                .background(LinearGradient(colors:[.indigo,.purple,.pink],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
+                .shadow(color:tint.opacity(0.18),radius:12,y:6).padding(.bottom,6)
+            Text(L("今天想聊点什么？")).font(.title2.bold())
+            Text(L("试试下面的话题，也可以自己输入。")).font(.subheadline).foregroundStyle(.secondary)
+            ForEach(Array(AIChat.starters.prefix(3)),id:\.self) { id in
+                Button { submit(AIChat.starter(id)) } label: {
+                    HStack(spacing:14) {
+                        Image(systemName:id == "date" ? "calendar" : id == "talk" ? "bubble.left.and.bubble.right" : "heart.text.square")
+                            .font(.title3).foregroundStyle(tint).frame(width:24)
+                        Text(AIChat.starter(id)).font(.body.weight(.medium)).foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName:"arrow.up.right").font(.footnote.bold()).foregroundStyle(.secondary)
+                    }.padding(17).background(.background,in:RoundedRectangle(cornerRadius:20))
+                }.buttonStyle(.plain).disabled(!text.isEmpty)
+            }
+            if !AIChat.Channel.original.available {
+                Text(L("原文发送尚未启用。本机回复不会把文字传给 Gemini。"))
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top,4)
+            }
+        }.padding(.top,22)
+    }
+    private func bubble(_ item: Bubble) -> some View {
+        let mine = item.source == nil
+        return HStack(alignment:.top,spacing:9) {
+            if mine { Spacer(minLength:34) }
+            else { Image(systemName:"sparkles").foregroundStyle(tint).padding(.top,3).accessibilityHidden(true) }
+            VStack(alignment:.leading,spacing:5) {
+                if let source = item.source { Text(source).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                Text(verbatim:item.text).foregroundStyle(mine ? .white : Color.primary)
+                    .textSelection(.enabled).padding(.horizontal,15).padding(.vertical,12)
+                    .background(mine ? tint : Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:21))
+            }
+            if !mine { Spacer(minLength:24) }
+        }
+    }
+    private var suggestions: some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:8) {
+                if topicsVisible || (choice == nil && channel != .original) || bubbles.isEmpty {
+                    ForEach(Array(AIChat.starters.dropFirst(bubbles.isEmpty ? 3 : 0)),id:\.self) { id in
+                        Button(AIChat.starter(id)) { submit(AIChat.starter(id)) }
+                    }
+                } else {
+                    ForEach(AIChat.followups,id:\.self) { key in Button(L(key)) { submit(L(key)) } }
+                    Button(L("切换话题")) { topicsVisible = true }
+                }
+            }.buttonStyle(.bordered).buttonBorderShape(.capsule).font(.subheadline).padding(.horizontal,14)
+        }.padding(.vertical,6)
+    }
+    private var composer: some View {
+        HStack(alignment:.bottom,spacing:10) {
+            if store != nil {
+                Button { writing = false; showSources = true } label: {
+                    Image(systemName:"plus").font(.title3).frame(width:44,height:44)
+                        .background(Color(uiColor:.secondarySystemGroupedBackground),in:Circle())
+                }.accessibilityLabel(L("添加手帐文字")).disabled(job != nil)
+            }
+            TextField(L("输入消息"),text:$draft,axis:.vertical)
+                .lineLimit(1...5).focused($writing).disabled(job != nil)
+                .autocorrectionDisabled().textInputAutocapitalization(.sentences)
+                .padding(.horizontal,16).padding(.vertical,12)
+                .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:23))
+            Button { submit(text) } label: {
+                Image(systemName:"arrow.up").font(.title3.bold()).foregroundStyle(.white).frame(width:44,height:44)
+                    .background(tint,in:Circle()).opacity(text.isEmpty || job != nil ? 0.38 : 1)
+            }.accessibilityLabel(L("发送消息")).disabled(text.isEmpty || job != nil)
+        }.padding(.horizontal,14).padding(.vertical,10).background(.bar)
+    }
+    private func insert(_ value: String) {
+        let combined = text.isEmpty ? value : text + "\n" + value
+        guard combined.utf16.count <= 1200 else {
+            issue = L("这段文字较长，请复制需要的部分，最多 1200 个字符。")
+            return
+        }
+        draft = combined
+        issue = nil
+    }
+    private func setChannel(_ mode: AIChat.Channel) {
+        guard mode.available, job == nil, mode != channel else { return }
+        channel = mode
+        history.removeAll()
+        issue = nil
+        choice = nil
+        topicsVisible = true
+    }
+    private func submit(_ question: String) {
+        guard !question.isEmpty, job == nil, pending == nil else { return }
+        guard question.utf16.count <= 1200 else {
+            issue = L("这段文字较长，请复制需要的部分，最多 1200 个字符。")
+            return
+        }
+        issue = nil
+        if channel == .original {
+            let request = AIChat.TextRequest(language:AppCopy.current,message:question,history:history)
+            guard request.valid else { issue = AIChat.Failure(status:400).message; return }
+            writing = false
+            draft = question
+            pending = request
+            return
+        }
+        let next = AIChat.select(question, after:choice)
+        if channel == .guided, let next {
+            send(question,request:.guided(next,AppCopy.current),selection:next)
+        } else {
+            draft = ""
+            choice = next ?? choice
+            topicsVisible = next == nil
+            append(question, source:nil)
+            append(next?.reply ?? AIChat.fallback(question),source:L("本机回复"))
+        }
+    }
+    private func append(_ text:String, source:String?) {
+        if bubbles.count >= 60 { bubbles.removeFirst(2) }
+        bubbles.append(Bubble(text:text,source:source))
+    }
+    private func send(_ question:String,request:AIChat.Request,selection:AIChat.Selection?) {
+        guard job == nil, request.channel == channel, channel.available else { return }
+        let session = account.session
+        draft = ""
+        append(question,source:nil)
+        job = Task { @MainActor in
+            do {
+                let answer = try await AIChat.remote(request,token:session?.token)
+                guard !Task.isCancelled, session == account.session else { return }
+                job = nil
+                if request.channel == .original {
+                    history.append(.init(question:question,answer:answer.text))
+                    history = Array(history.suffix(3))
+                }
+                choice = selection
+                topicsVisible = false
+                append(answer.text,source:answer.live ? "Gemini" : L("本机模拟回复"))
+            } catch {
+                guard !Task.isCancelled, session == account.session else { return }
+                stop(restore:true)
+                issue = (error as? AIChat.Failure)?.message ?? L("在线回复暂不可用，请稍后重试。")
+            }
+        }
+    }
+    private func stop(restore:Bool) {
+        guard let task = job else { return }
+        task.cancel()
+        job = nil
+        if restore, bubbles.last?.source == nil { draft = bubbles.popLast()?.text ?? "" }
+    }
+    private func clear() {
+        stop(restore:false)
+        draft = ""
+        pending = nil
+        showSources = false
+        issue = nil
+        bubbles.removeAll()
+        history.removeAll()
+        choice = nil
+        topicsVisible = true
+    }
+}
+
+/// Opened only on explicit user action. Never read media, sealed letters, shared
+/// album markers, playlists, location fields, cycle logs or account credentials.
+private struct ChatSourcePicker: View {
+    let snapshot: Snapshot
+    let insert: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    private struct Item: Identifiable {
+        let id: UUID
+        let when: Date
+        let body: String
+        init(_ id:UUID,_ when:Date,_ fields:[String]) {
+            self.id=id; self.when=when
+            body=fields.filter { !$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }.joined(separator:"\n")
+        }
+    }
+    private var items: [Item] {
+        var rows = snapshot.dates.map { Item($0.id,$0.when,[$0.title,$0.story,$0.highlight]) }
+        rows += snapshot.plans.map { Item($0.id,$0.when,[$0.title,$0.details]) }
+        rows += snapshot.journals.filter { $0.unlock == nil && !$0.isSharedAlbumPhoto && !$0.isSharedSong }
+            .map { Item($0.id,$0.when,[$0.title,$0.body]) }
+        return rows.filter { !$0.body.isEmpty }.sorted { $0.when > $1.when }
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Text(L("只将选中的文字放入输入框，编辑后再发送。")).font(.footnote).foregroundStyle(.secondary)
+                let rows = items
+                if rows.isEmpty { Text(L("还没有可选的约会、计划或日记。")) }
+                ForEach(rows) { row in
+                    Button { insert(row.body); dismiss() } label: {
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(row.when.diaryDay).font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim:row.body).lineLimit(3).foregroundStyle(.primary)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }.navigationTitle(L("添加手帐文字")).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.cancellationAction) { Button(L("取消")) { dismiss() } } }
+        }.privacySensitive()
+    }
+}

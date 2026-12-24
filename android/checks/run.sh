@@ -10,7 +10,7 @@ sources=("$src/MemoryReports.java" "$src/AppLockRules.java" "$src/BackupNudge.ja
          "$src/ReminderQueue.java" "$src/ReminderIndex.java" "$src/DiaryBackup.java" "$src/BackupCipher.java" "$src/PhotoSizing.java")
 sources+=("$src/PageStack.java" "$src/MusicLink.java")
 sources+=("$src/MemoryInsights.java" "$src/ThumbnailQueue.java" "$src/DiaryExchangeRates.java")
-sources+=("$src/CycleLog.java" "$src/PartnerOverview.java" "$src/LocalCopy.java" "$src/PartnerAI.java")
+sources+=("$src/CycleLog.java" "$src/PartnerOverview.java" "$src/LocalCopy.java" "$src/PartnerAI.java" "$src/AIChat.java")
 sources+=("$src/PlanFootprints.java" "$src/AppLockTrips.java" "$src/ReminderAuthority.java" "$src/AccountLocalCleanup.java")
 sources+=("$src/SyncPilot.java" "$src/SyncHealthRace.java" "$src/AccountDetails.java" "$src/AccountPassword.java" "$src/Enrollment.java")
 sources+=("$src/SyncConnection.java" "$src/JournalBinding.java" "$src/JournalSchedule.java")

@@ -1,0 +1,81 @@
+import Foundation
+
+enum AIChatChecks {
+    static func run() throws {
+        let language = AppCopy.current
+        defer { AppCopy.current = language }
+        precondition(AIChat.Channel.local.available && !AIChat.Channel.original.available && !AIChat.Channel.guided.available)
+        let vectors = try JSONDecoder().decode([[String:String]].self,
+            from: Data(contentsOf:URL(fileURLWithPath:"../server/ai/chat-vectors.json")))
+        for fields in vectors {
+            let lang = SupportedLocale(rawValue:fields["language"]!)!
+            AppCopy.current = lang
+            let pick = AIChat.Selection(index:AIChat.topics.firstIndex { $0.id == fields["topic"]! }!,
+                                        variant:Int(fields["variant"]!)!, mode:AIChat.Mode(rawValue:fields["mode"]!)!)
+            let request = AIChat.Request.guided(pick,lang)
+            let body = try JSONDecoder().decode([String:String].self,from:request.payload())
+            precondition(fields == body)
+            var response: [String:Any] = fields
+            response["kind"] = "chat"; response["source"] = "mock"; response["text"] = NSNull(); response["version"] = 1
+            let mock = try JSONSerialization.data(withJSONObject:response)
+            let rendered = try AIChat.parse(mock,status:200,for:request)
+            precondition(!rendered.live && rendered.text == pick.reply)
+            response["topic"] = "wrong"
+            let bad = try JSONSerialization.data(withJSONObject:response)
+            precondition((try? AIChat.parse(bad,status:200,for:request)) == nil)
+        }
+        var cases = 0
+        for locale in SupportedLocale.allCases {
+            AppCopy.current = locale
+            for id in AIChat.starters {
+                var choice = AIChat.select(AIChat.starter(id),after:nil)!
+                precondition(choice.topic.id == id)
+                var unique = Set<String>()
+                for _ in 0..<3 {
+                    unique.insert(choice.reply)
+                    let detail = AIChat.select(L("展开说说"),after:choice)!
+                    let brief = AIChat.select(L("简短一点"),after:detail)!
+                    precondition(detail.variant == choice.variant && detail.reply.hasPrefix(choice.reply))
+                    precondition(brief.reply.count < choice.reply.count && choice.reply.hasPrefix(brief.reply))
+                    choice = AIChat.select(L("换一个"),after:choice)!
+                    cases += 1
+                }
+                precondition(unique.count == 3 && choice.variant == 0)
+            }
+        }
+        AppCopy.current = .simplified
+        let privateLine = "SYNTHETIC_FIXTURE 下雨天去哪约会？"
+        let pick = AIChat.select(privateLine,after:nil)!
+        precondition(pick.topic.id == "home")
+        let guided = try AIChat.Request.guided(pick,.simplified).payload()
+        precondition(!String(decoding:guided,as:UTF8.self).contains("SYNTHETIC_FIXTURE"))
+        precondition(AIChat.select("???",after:pick) == nil)
+        let history = (0..<6).map { AIChat.Pair(question:"q\($0)",answer:"a\($0)") }
+        let raw = AIChat.TextRequest(language:.simplified,message:privateLine,history:history)
+        precondition(raw.history.count == 3 && raw.preview.contains(privateLine) && !raw.preview.contains("q2"))
+        let request = AIChat.Request.original(raw)
+        let sent = try JSONSerialization.jsonObject(with:request.payload()) as! [String:Any]
+        precondition(sent.count == 3 && sent["message"] as? String == privateLine &&
+                    (sent["history"] as? [[String:String]])?.first == ["question":"q3","answer":"a3"])
+        for blocked in ["", "   ", "Bearer synthetic", "token: demo", String(repeating:"a",count:64),
+                        String(repeating:"😄",count:601)] {
+            let value = AIChat.TextRequest(language:.english,message:blocked,history:[])
+            precondition(!value.valid && (try? AIChat.Request.original(value).payload()) == nil)
+        }
+        let valid:[String:Any] = ["version":1,"source":"gemini","kind":"conversation","language":"zh-Hans","text":"你好！"]
+        let json = try JSONSerialization.data(withJSONObject:valid)
+        let answer = try AIChat.parse(json,status:200,for:request)
+        precondition(answer.live && answer.text == "你好！")
+        for (key,v) in [("source","mock"),("kind","chat"),("language","ko"),("text",""),("text","https://example.invalid"),
+                        ("text",String(repeating:"x",count:601)),("history","unexpected")] {
+            var reply = valid; reply[key] = v
+            let data = try JSONSerialization.data(withJSONObject:reply)
+            precondition((try? AIChat.parse(data,status:200,for:request)) == nil)
+        }
+        for status in [302,400,401,403,429,502,503,504] {
+            precondition((try? AIChat.parse(json,status:status,for:request)) == nil)
+        }
+        precondition((try? AIChat.parse(Data(repeating:1,count:4097),status:200,for:request)) == nil)
+        print("PASS: \(cases) AI chat variations, five languages, context bounds, original text gating and response checks")
+    }
+}

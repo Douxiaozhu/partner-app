@@ -233,9 +233,19 @@ final class PartnerAI {
     }
 
     static Result online(Options input, int round, String token) throws Exception {
+        return parse(post("/v1/ai/generate", input.fields(round), token, 1024), 200, input);
+    }
+
+    static AIChat.Answer chat(AIChat.Request request, String token) throws Exception {
+        if (!request.channel().available()) throw new Problem(403);
+        String path = request.original == null ? "/v1/ai/chat" : "/v1/ai/conversation";
+        return request.parse(post(path, request.payload(), token, 4096), 200);
+    }
+
+    private static byte[] post(String path, JSONObject fields, String token, int limit) throws Exception {
         if (token == null || !token.matches("[0-9a-f]{64}")) throw new Problem(401);
         if (!ORIGIN.matches("https://(?:[a-z0-9-]+[.])+[a-z]{2,63}")) throw new Problem(503);
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(ORIGIN + "/v1/ai/generate").openConnection();
+        HttpsURLConnection connection = (HttpsURLConnection) new URL(ORIGIN + path).openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
@@ -245,7 +255,8 @@ final class PartnerAI {
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Authorization", "Bearer " + token);
-            byte[] body = input.fields(round).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] body = fields.toString().getBytes(StandardCharsets.UTF_8);
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
             connection.setFixedLengthStreamingMode(body.length);
             try (OutputStream out = connection.getOutputStream()) { out.write(body); }
             int status = connection.getResponseCode();
@@ -254,11 +265,11 @@ final class PartnerAI {
             try (InputStream stream = connection.getInputStream()) {
                 byte[] block = new byte[512];
                 for (int n; (n = stream.read(block)) != -1;) {
-                    if (bytes.size() + n > 1024 || Thread.currentThread().isInterrupted()) throw new Problem(502);
+                    if (bytes.size() + n > limit || Thread.currentThread().isInterrupted()) throw new Problem(502);
                     bytes.write(block, 0, n);
                 }
             }
-            return parse(bytes.toByteArray(), status, input);
+            return bytes.toByteArray();
         } finally { connection.disconnect(); }
     }
 

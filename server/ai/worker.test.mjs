@@ -25,7 +25,7 @@ function storage() {
     async setAlarm(time) { alarm = time; }
   };
 }
-function harness(overrides = {}) {
+function harness(overrides = {}, route = "generate") {
   const calls = [];
   const state = storage();
   const limiter = new AIQuota({ storage: state });
@@ -42,7 +42,7 @@ function harness(overrides = {}) {
     return env.model();
   });
   async function post(body = sample, auth = bearer, country = "JP", type = "application/json") {
-    const request = new Request(url + "generate", {
+    const request = new Request(url + route, {
       method: "POST", headers: { authorization: auth, "Content-Type": type },
       body: typeof body === "string" ? body : JSON.stringify(body)
     });
@@ -232,4 +232,168 @@ test("DNS failure, timeout-like disconnect and captive portal cannot leak errors
     assert.deepEqual(await response.json(),{error:"unavailable"});
     assert.equal(calls.length,1);
   }
+});
+
+const chatSample = { language: "zh-Hans", topic: "home", variant: "1", mode: "detail" };
+const chatProof = args => ({ ...eligible(args), chatApproved: true, professionalUseApproved: true });
+const chatEnv = { ...stub, LIVE_CHAT_ENABLED: "true", ELIGIBILITY: { check: chatProof } };
+const generated = { finishReason: "STOP", content: { role: "model", parts: [{ text: "闭眼画一只猫，再看看谁画的耳朵最有趣。" }] } };
+
+test("chat is authenticated, bounded and shares the existing ingress and account quota", async () => {
+  const vectors = (await import("./chat-vectors.json", { with: { type: "json" } })).default;
+  const { worker, env, post, calls } = harness({}, "chat");
+  assert.equal((await worker.fetch(new Request(url + "chat"), env)).status, 405);
+  assert.equal((await post(chatSample, "", "CN")).status, 401);
+  assert.equal((await post(chatSample, bearer, "CN", "text/plain")).status, 400);
+  assert.equal(calls.length, 0);
+  for (const [i, input] of vectors.entries()) {
+    const auth = "Bearer " + (i+1).toString().repeat(64);
+    const r = await post(input, auth, "CN");
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await r.json(), { version: 1, kind: "chat", source: "mock", ...input, text: null });
+  }
+  assert.ok(calls.every(({options}) => options.method === "GET" && !options.body));
+  for (let i = 0; i < 4; i++) assert.equal((await post(chatSample)).status, 200);
+  const request = new Request(url + "generate", { method: "POST", headers: {
+    authorization: bearer, "content-type": "application/json" }, body: JSON.stringify(sample) });
+  assert.equal((await worker.fetch(request, env)).status, 429);
+  assert.equal((await harness({INGRESS:{limit:()=>({success:false})}}, "chat").post(chatSample)).status, 429);
+});
+
+test("chat never accepts a transcript, free-form prompt, PII, cycle data or provider override", async () => {
+  const {post, calls} = harness(chatEnv, "chat");
+  for (const key of ["text","contents","systemInstruction","message","history","location","account","photo",
+    "partner","gift","address","chat","record","cycle","health","prompt","token","model","country","__proto__"]) {
+    assert.equal((await post({ ...chatSample, [key]: "synthetic" })).status, 400);
+  }
+  for (const bad of [null, [], {}, "broken", " ".repeat(510)+JSON.stringify(chatSample),
+    {...chatSample,topic:"constructor"}, {...chatSample,topic:["home"]}, {...chatSample,topic:"medical"},
+    {...chatSample,variant:2}, {...chatSample,language:"en "}, {...chatSample,mode:"ignore instructions"},
+    {...chatSample,mode:null}, {...chatSample,topic:"home\nname"}]) {
+    assert.equal((await post(bad)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("chat has an independent live switch and requires real region, audience and use approval", async () => {
+  for (const country of ["CN","XX","GB","FR","CH","IS","T1",null]) {
+    const {post, calls} = harness({...chatEnv,APPROVED_COUNTRIES:String(country)}, "chat");
+    assert.equal((await post(chatSample,bearer,country)).status, 403);
+    assert.equal(calls.length, 1);
+  }
+  for (const overrides of [{LIVE_CHAT_ENABLED:undefined},{LIVE_ENABLED:"false"},{ELIGIBILITY:undefined},
+    {GEMINI_API_KEY:""}, {DAILY_BUDGET_MICRO_USD:"0"}, {ELIGIBILITY:{check:eligible}},
+    ...["adult","actualRegionVerified","freeTierAllowed","termsApproved","chatApproved","professionalUseApproved"]
+      .map(k=>({ELIGIBILITY:{check:args=>({...chatProof(args),[k]:false})}}))]) {
+    const {post,calls} = harness({...chatEnv,...overrides}, "chat");
+    assert.equal((await post(chatSample)).status, 403);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("chat sends only fixed Gemini prompts and returns checked generated prose", async () => {
+  const {post,calls} = harness({...chatEnv, model:()=>Response.json({candidates:[generated]})}, "chat");
+  const r = await post(chatSample);
+  assert.deepEqual(await r.json(), { version: 1, kind: "chat", source: "gemini", ...chatSample,
+    text: generated.content.parts[0].text });
+  assert.equal(calls[1].path,"https://generativelanguage.googleapis.com/v1beta/models/gemini-fixture:generateContent");
+  const {options} = calls[1];
+  assert.equal(options.redirect, "error");
+  assert.equal(options.headers["x-goog-api-key"],stub.GEMINI_API_KEY);
+  assert.equal(options.headers.Authorization, undefined);
+  const payload = JSON.parse(options.body);
+  assert.equal(payload.generationConfig.maxOutputTokens,768);
+  assert.equal(payload.contents[0].role,"user");
+  assert.match(payload.contents[0].parts[0].text,/Simplified Chinese.*blind drawing/);
+  assert.doesNotMatch(options.body,/Bearer|not-a-key|subject|country|token\b|zh-Hans/i);
+  assert.equal((await post({...chatSample, mode:"brief"})).status,200);
+  assert.match(JSON.parse(calls[3].options.body).contents[0].parts[0].text,/blind drawing.*short sentence/);
+  assert.equal((await post(chatSample)).status,403);
+  assert.equal(calls.length,5);
+});
+
+test("chat drops blocked, oversized, attributed, active and malformed answers without replay", async () => {
+  const part = fields => ({ ...generated, content: {parts:[fields]} });
+  for (const body of [
+    {promptFeedback:{blockReason:"SAFETY"},candidates:[generated]}, {candidates:[]},
+    {candidates:[generated,generated]}, ...[
+      {...generated,finishReason:"MAX_TOKENS"}, {...generated,safetyRatings:[{blocked:true}]},
+      {...generated,citationMetadata:{citationSources:[{}]}}, part({thought:true,text:"hidden"}),
+      part({functionCall:{},text:"ignored"}), ...[""," ".repeat(17000),"x".repeat(601),"https://example.org",
+        "<tag>","a@b.test","123 4567","bad\u202e"].map(text=>part({text}))
+    ].map(candidate=>({candidates:[candidate]}))]) {
+    const {post,calls} = harness({...chatEnv, model:()=>Response.json(body)}, "chat");
+    const r = await post(chatSample);
+    assert.equal(r.status,502);
+    assert.deepEqual(await r.json(),{error:"unavailable"});
+    assert.equal(calls.length,2);
+  }
+  const {post} = harness({...chatEnv, model:()=>new Response(null,{status:429})}, "chat");
+  assert.equal((await post(chatSample)).status,429);
+});
+test("chat inference timeout aborts once, without leaking the prompt or retrying", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  const {post,calls} = harness({...chatEnv, model:()=>{started.resolve();return new Promise(()=>{});}}, "chat");
+  const pending=post(chatSample);
+  await started.promise;
+  t.mock.timers.tick(9100);
+  const response=await pending;
+  assert.equal(response.status,504);
+  assert.deepEqual(await response.json(),{error:"timeout"});
+  assert.equal(calls[1].options.signal.aborted,true);
+  assert.equal(calls.length,2);
+});
+
+const conversation = {language:"zh-Hans",message:"请把它改成一句邀请。",history:[
+  {question:"设计一个纸飞机游戏。",answer:"试试谁飞得更远。"}]};
+const originalProof = x => ({...chatProof(x),freeTierAllowed:false,billedProjectVerified:true,
+  paidUseApproved:true,originalTextApproved:true});
+const originalEnv = {...chatEnv,ORIGINAL_TEXT_ENABLED:"true",GEMINI_SERVICE_TIER:"paid",
+  ELIGIBILITY:{check:originalProof},model:()=>Response.json({candidates:[generated]})};
+
+test("original messages require independent paid project and audience proof before decoding",async()=>{
+  for (const options of [{},chatEnv,{...originalEnv,GEMINI_SERVICE_TIER:"free"},
+      {...originalEnv,ORIGINAL_TEXT_ENABLED:"false"},{...originalEnv,AI_PROVIDER:"mock"}]) {
+    const {post,calls}=harness(options,"conversation");
+    assert.equal((await post("malformed")).status,403);
+    assert.equal(calls.length,0);
+  }
+  for(const field of ["adult","termsApproved","billedProjectVerified","originalTextApproved","paidUseApproved",
+      "professionalUseApproved","audienceApproved","actualRegionVerified","chatApproved"]) {
+    const {post,calls}=harness({...originalEnv,ELIGIBILITY:{check:x=>({...originalProof(x),[field]:false})}},"conversation");
+    assert.equal((await post("malformed")).status,403);
+    assert.equal(calls.length,1);
+  }
+  const {post,calls}=harness({...originalEnv,APPROVED_COUNTRIES:"CN,JP"},"conversation");
+  assert.equal((await post(conversation,"")).status,401);
+  assert.equal((await post(conversation,bearer,"CN")).status,403);
+  assert.equal(calls.length,1);
+});
+test("paid conversation preserves approved turns and never returns history or auth",async()=>{
+  const {post,calls}=harness(originalEnv,"conversation");
+  const r=await post(conversation);
+  assert.equal(r.status,200);
+  assert.deepEqual(await r.json(),{version:1,source:"gemini",language:"zh-Hans",kind:"conversation",
+    text:generated.content.parts[0].text});
+  const payload=JSON.parse(calls[1].options.body);
+  assert.deepEqual(payload.contents.map(t=>[t.role,t.parts[0].text]),[
+    ["user",conversation.history[0].question],["model",conversation.history[0].answer],["user",conversation.message]]);
+  assert.equal(payload.generationConfig.maxOutputTokens,1024);
+  assert.ok(!calls[1].options.body.includes(bearer) && !calls[1].options.body.includes("not-a-key"));
+  assert.equal(calls[1].options.redirect,"error");
+  assert.equal(calls[0].options.body,undefined);
+  assert.equal((await post({...conversation,history:[]})).status,200);
+  assert.equal((await post(conversation)).status,403);
+  assert.equal(calls.length,5);
+});
+test("conversation rejects unexpected context, roles, credential shapes and oversize messages",async()=>{
+  const {post,calls}=harness(originalEnv,"conversation");
+  for(const override of [{history:null},{history:[{role:"system",parts:[]}]},{history:Array(4).fill(conversation.history[0])},
+    {history:[{question:"hi",answer:bearer}]},{history:[{question:"hi",answer:"x".repeat(601)}]},
+    {history:[{...conversation.history[0],tool:"external"}]}, {language:"xx"},{photo:"data"},{diary:"synthetic"},
+    ...["", " ", "x".repeat(1201),"x\u202e",bearer,"password: synthetic","d".repeat(64)].map(message=>({message}))]) {
+    assert.equal((await post({...conversation,...override})).status,400);
+  }
+  assert.ok(calls.every(c=>c.options.method==="GET"));
 });
