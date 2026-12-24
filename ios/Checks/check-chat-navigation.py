@@ -31,3 +31,13 @@ assert "ContactChat.LinkCard.parse(text.body)" in panel and "Button {openURL(lin
 assert "guard !cameraOpen,gallery==nil,!albumOpen" in panel
 assert ".sweep" not in media and "PhotosPicker" not in media.split("struct ChatMediaGallery",1)[1]
 print("PASS: rich-link fetch has only explicit compose action; receiving tiles and viewer never preview pages")
+
+# The route hint is local. Sending a recognized topic or retrying must not open a review sheet.
+chat = (app / "AIChatView.swift").read_text()
+submit = chat.split("private func submit(", 1)[1].split("private func append(", 1)[0]
+assert re.search(r'if channel == \.guided, let next \{\s*send\(question,request:\.guided\(next,AppCopy.current\),selection:next\)', submit)
+assert 'Button { submit(text) }' in chat and 'Button(L("重试")) { submit(text) }' in chat
+assert 'job == nil' in submit and 'pending == nil' in submit and 'scene == .active' in submit
+assert 'AIChat.select(text,after:choice)' in chat and 'pilotReview' not in chat
+assert 'AIChat.fallback(question)' in submit and 'pending = request' in submit
+print("PASS: one-tap topic send and retry, local fallback, separate original-text preview")

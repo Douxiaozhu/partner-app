@@ -1347,7 +1347,7 @@ public final class MainActivity extends Activity {
         final LinearLayout body, chips=row(), bottom=column(), messages=column();
         final ScrollView scroll;
         final EditText draft=new EditText(MainActivity.this);
-        final TextView send, notice;
+        final TextView send, notice, toneButton, routeHint;
         final String language=appLanguage;
         final ArrayList<AIChat.Pair> history=new ArrayList<>();
         AIChat.Channel channel=AIChat.Channel.LOCAL;
@@ -1375,15 +1375,23 @@ public final class MainActivity extends Activity {
             TextView options=control("•••",this::options);
             options.setContentDescription(t("选项"));
             bar.addView(options,new FrameLayout.LayoutParams(dp(58),dp(46),Gravity.END|Gravity.CENTER_VERTICAL));
+            LinearLayout header=row();
+            header.setBackgroundColor(paper);
+            header.setPadding(dp(16),dp(6),dp(6),dp(6));
             notice=label("",13,muted,false);
-            notice.setBackgroundColor(paper);
-            notice.setPadding(dp(16),dp(10),dp(16),dp(10));
-            page.screen.addView(notice,page.screen.indexOfChild(scroll),new LinearLayout.LayoutParams(-1,-2));
+            header.addView(notice,new LinearLayout.LayoutParams(0,-2,1));
+            toneButton=control("",this::chooseTone);
+            toneButton.setTextSize(14);
+            header.addView(toneButton,-2,-2);
+            page.screen.addView(header,page.screen.indexOfChild(scroll),new LinearLayout.LayoutParams(-1,-2));
             android.widget.HorizontalScrollView carousel=new android.widget.HorizontalScrollView(MainActivity.this);
             carousel.setHorizontalScrollBarEnabled(false);
             carousel.addView(chips);
             chips.setPadding(dp(14),dp(5),dp(14),dp(5));
             page.screen.addView(carousel,-1,-2);
+            routeHint=label("",13,muted,false);
+            routeHint.setPadding(dp(18),dp(6),dp(18),0);
+            page.screen.addView(routeHint,-1,-2);
             LinearLayout editor=row();
             editor.setBackgroundColor(paper);
             editor.setPadding(dp(10),dp(8),dp(10),dp(8));
@@ -1426,9 +1434,16 @@ public final class MainActivity extends Activity {
         }
         String input(){return draft.getText().toString().trim();}
         void updateInput() {
-            boolean active=pending==null && !input().isEmpty();
+            String text=input();
+            boolean active=pending==null && !text.isEmpty();
             send.setEnabled(active);send.setAlpha(active?1f:0.38f);
-            chips.setVisibility(pending==null && input().isEmpty()?View.VISIBLE:View.GONE);
+            chips.setVisibility(pending==null && text.isEmpty()?View.VISIBLE:View.GONE);
+            boolean hint=active && channel==AIChat.Channel.GUIDED && text.length()<=1200;
+            routeHint.setVisibility(hint?View.VISIBLE:View.GONE);
+            if(hint) {
+                AIChat.Selection match=AIChat.select(language,text,choice);
+                routeHint.setText(match==null?t("本机回复"):"Gemini · "+t(match.topic.question));
+            }
         }
         TextView control(String text,Runnable task) {
             TextView v=label(text,15,night?0xffbbaeff:0xff5846bc,true);
@@ -1542,31 +1557,24 @@ public final class MainActivity extends Activity {
                     choice=null;history.clear();issue=null;showTopics=true;refresh();
                 }));
         }
-        void reviewPilot(String question,AIChat.Selection next) {
-            AIChat.Pilot access=pilot;
-            draft.setText(question);draft.setSelection(question.length());
-            LinearLayout info=column();info.setPadding(dp(22),dp(8),dp(22),0);
-            hint(info,t("将发送的通用话题"));
-            info.addView(label(t(next.topic.question),17,ink,true));
-            TextView summary=label("",13,muted,false);info.addView(summary);
-            Spinner tone=select(info,t("回复语气"),AIChat.TONE_LABELS,AIChat.TONE_LABELS[toneIndex]);
-            tone.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-                public void onItemSelected(android.widget.AdapterView<?> a,View v,int i,long id){
-                    summary.setText(language+" · "+next.topic.id+" · "+next.variant+" · "+next.mode+" · "+AIChat.TONES[i]);
+        void chooseTone() {
+            if(pilot==null || pending!=null)return;
+            String[] labels=new String[AIChat.TONE_LABELS.length];
+            for(int i=0;i<labels.length;i++)labels[i]=t(AIChat.TONE_LABELS[i]);
+            show(new PrivateBuilder().setTitle(t("回复语气")).setSingleChoiceItems(labels,toneIndex,(d,i)->{
+                if(ready() && pilot!=null && pending==null && i>=0 && i<labels.length) {
+                    toneIndex=i;
+                    updateTone();
                 }
-                public void onNothingSelected(android.widget.AdapterView<?> a){}
-            });
-            if(access.automatic)hint(info,t("首次确认发送时自动绑定这台设备。仅限获准的美国成年开发人员。无需向 AI 服务发送账号或登录信息。"));
-            hint(info,t("只发送上方选项。Google 可能保存或人工审核提示和回答。手帐原文不会上传。"));
-            hint(info,access.origin);
-            ScrollView sheet=new ScrollView(MainActivity.this);sheet.addView(info);
-            show(new PrivateBuilder().setTitle(t("发送前预览")).setView(sheet)
-                .setNegativeButton(t("取消"),null).setPositiveButton(t("发给 Gemini"),(d,n)->{
-                    if(!ready() || access!=pilot || channel!=AIChat.Channel.GUIDED || !question.equals(input()))return;
-                    toneIndex=tone.getSelectedItemPosition();
-                    if(toneIndex>=0 && toneIndex<AIChat.TONES.length)
-                        remote(question,new AIChat.Request(language,next,null,access,AIChat.TONES[toneIndex]));
-                }));
+                d.dismiss();
+            }).setNegativeButton(t("取消"),null));
+        }
+        void updateTone() {
+            toneButton.setVisibility(pilot==null?View.GONE:View.VISIBLE);
+            toneButton.setEnabled(pending==null);
+            String label=t(AIChat.TONE_LABELS[toneIndex]);
+            toneButton.setText(label+" ▾");
+            toneButton.setContentDescription(t("回复语气")+" · "+label);
         }
         void changeMode(AIChat.Channel mode) {
             if((mode==channel && pilot==null) || !mode.available() || pending!=null)return;
@@ -1619,14 +1627,18 @@ public final class MainActivity extends Activity {
                 cell.setPadding(dp(18),dp(14),dp(16),dp(14));cell.setTextColor(ink);cell.setTextSize(16);
                 bottom.addView(cell,-1,-2);gap(bottom,10);
             }
-            if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("原文发送尚未启用。本机回复不会把文字传给 Gemini。"));
+            if(pilot!=null) {
+                if(pilot.automatic)hint(bottom,t("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"));
+                hint(bottom,t("Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"));
+            } else if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("原文发送尚未启用。本机回复不会把文字传给 Gemini。"));
         }
         void chip(String text,Runnable task) {
             chips.addView(control(text,task));chips.addView(new View(MainActivity.this),dp(7),1);
         }
         void refresh() {
-            notice.setText((pilot==null?t(channel.title):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+" · "+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
-                channel==AIChat.Channel.GUIDED?"发送前先核对话题。原文和聊天记录留在本机。":
+            updateTone();
+            notice.setText((pilot==null?t(channel.title):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+"\n"+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
+                channel==AIChat.Channel.GUIDED?"只发送通用选项，原文留在本机。":
                 "只有确认过的原文会发给 Gemini。退出本页会清空对话。"));
             bottom.removeAllViews();chips.removeAllViews();
             boolean empty=messages.getChildCount()==0;
@@ -1687,8 +1699,8 @@ public final class MainActivity extends Activity {
             }
             AIChat.Selection next=AIChat.select(language,question,choice);
             if(channel==AIChat.Channel.GUIDED && next!=null){
-                if(pilot!=null)reviewPilot(question,next);
-                else remote(question,new AIChat.Request(language,next,null));
+                remote(question,pilot==null ? new AIChat.Request(language,next,null)
+                    : new AIChat.Request(language,next,null,pilot,AIChat.TONES[toneIndex]));
                 return;
             }
             draft.setText("");bubble(question,null);

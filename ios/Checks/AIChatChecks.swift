@@ -83,6 +83,14 @@ enum AIChatChecks {
             for id in AIChat.starters {
                 var choice = AIChat.select(AIChat.starter(id),after:nil)!
                 precondition(choice.topic.id == id)
+                let followup = AIChat.select(L("展开说说"),after:choice)!
+                for selection in [choice,followup] {
+                    let outgoing = try automatic.prepare(.guided(selection,locale),token:localToken,tone:.practical)
+                    let sent = try JSONDecoder().decode([String:String].self,from:outgoing.httpBody!)
+                    precondition(sent == ["language":locale.rawValue,"topic":id,"variant":"0",
+                                          "tone":"practical","mode":selection == choice ? "normal" : "detail"])
+                }
+                precondition(AIChat.select("SYNTHETIC_UNKNOWN",after:followup) == nil)
                 var unique = Set<String>()
                 for _ in 0..<3 {
                     unique.insert(choice.reply)

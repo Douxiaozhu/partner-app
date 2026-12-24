@@ -7,6 +7,16 @@
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
+## 2.7.20 · 未发布的单击发送内测
+
+[iPhone 59](ios/RELEASE-2.7.20.md) 与 [Android 体验版 63](android/RELEASE-2.7.20.md) 沿用[免费内测](server/ai/FREE.md)的设备授权、限额和九类话题。
+
+- 简体中文　输入时显示匹配话题或本机回复。点一次发送、追问或重试即可，语气可在顶部调整。原文留在本机。
+- 繁體中文　輸入時顯示符合的話題或本機回覆。傳送、追問及重試只要點一下，語氣可在頂端調整。原文留在裝置上。
+- English　See the matched topic or local reply label as you type. Send, follow up or retry in one tap. Set the tone in the header. Your text stays on the device.
+- 日本語　入力中に話題や端末内での回答を表示します。送信、追加の質問、再試行はワンタップです。口調は上部で調整できます。原文は端末内に残ります。
+- 한국어　입력 중에 주제 또는 기기 내 답변을 표시해요. 보내기, 추가 질문, 재시도는 한 번만 누르면 돼요. 상단에서 말투를 조정할 수 있어요. 원문은 기기에 남아요.
+
 ## 2.7.19 · 未发布的私人设备内测
 
 [iPhone 58](ios/RELEASE-2.7.19.md) 和 [Android 体验版 62](android/RELEASE-2.7.19.md) 使用[独立测试 Worker](server/ai/FREE.md)。美日手动授权保留。普通源码不含有效邀请。

@@ -77,6 +77,13 @@ public final class AIChatTest {
         for(String language:LocalCopy.IDS)for(String id:AIChat.STARTERS) {
             AIChat.Selection selected=AIChat.select(language,AIChat.starter(language,id),null);
             check(selected.topic.id.equals(id));
+            AIChat.Selection followup=AIChat.select(language,LocalCopy.text(language,"展开说说"),selected);
+            for(AIChat.Selection item:new AIChat.Selection[]{selected,followup}) {
+                JSONObject payload=new AIChat.Request(language,item,null,automatic,"practical").payload();
+                check(payload.similar(new JSONObject().put("language",language).put("topic",id).put("variant","0")
+                    .put("tone","practical").put("mode",item==selected?"normal":"detail")));
+            }
+            check(AIChat.select(language,"SYNTHETIC_UNKNOWN",followup)==null);
             HashSet<String> unique=new HashSet<>();
             for(int i=0;i<3;i++) {
                 unique.add(selected.reply(language));

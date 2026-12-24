@@ -24,3 +24,16 @@ for icon in ('plus', 'check', 'chevron', 'back', 'heart', 'sparkle', 'photo',
                for e in vector.findall('path'))
     count += 1
 print(f'PASS: {count} vector conventions (tab pairs and action/row symbols)')
+
+# The draft watcher may update the label, but only the submit action may request a reply.
+activity = (base.parents[1] / "java/app/betweenus/diary/MainActivity.java").read_text()
+chat = activity.split("private final class AIChatPage {", 1)[1].split("private void memoryRecap()", 1)[0]
+watcher = chat.split("void updateInput()", 1)[1].split("TextView control(", 1)[0]
+assert 'AIChat.select(language,text,choice)' in watcher and 'remote(' not in watcher and 'submit(' not in watcher
+assert chat.count('()->submit(input())') >= 2
+submit = chat.split("void submit(String question)", 1)[1].split("void cancel(", 1)[0]
+guided = submit.split('if(channel==AIChat.Channel.GUIDED && next!=null){', 1)[1].split('return;', 1)[0]
+assert 'remote(question,' in guided and 'AIChat.TONES[toneIndex]' in guided and 'show(' not in guided
+assert 'reviewPilot' not in chat and 'pending!=null' in submit and '!ready()' in submit
+assert 'AIChat.fallback(language,question)' in submit and 'AIChat.Channel.ORIGINAL' in submit
+print("PASS: direct topic send and retry with no network action from the route label")
