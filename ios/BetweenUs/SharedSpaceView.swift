@@ -180,7 +180,7 @@ struct PartnerBindingView: View {
             Button(L("取消"),role:.cancel){confirmation=nil}
         } message: {
             if confirmation == "永久删除账号和线上手帐？" {
-                Text(L("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
+                Text(L("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。") + "\n" + L("本机上该账号的经期记录也会被删除。"))
             }
         }
         .alert(L("输入密码以删除账号"), isPresented: $deletePasswordOpen) {
@@ -192,7 +192,7 @@ struct PartnerBindingView: View {
                 deleteAccount(password: password)
             }.disabled(deletePasswordInput.isEmpty)
         } message: {
-            Text(L("此操作不可撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
+            Text(L("此操作不可撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。") + "\n" + L("本机上该账号的经期记录也会被删除。"))
         }
         .confirmationDialog(L(bindingAction == true ? "生成绑定码并同意同步？" : "绑定并同意同步？"),
                             isPresented: $bindingDialog, titleVisibility: .visible) {

@@ -227,7 +227,7 @@ public final class SharedSpaceActivity extends PrivatePartnerActivity {
         final String signedAs=username,t=token;
         if(signedAs==null||t==null)return;
         privateDialog().setTitle(tr("永久删除账号？")).setMessage(
-            tr("你和另一半将无法再查看已同步的线上手帐。此操作不能撤销，不会删除你手机里的私人手帐或对方的账号。")+"\n"+tr("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
+            tr("你和另一半将无法再查看已同步的线上手帐。此操作不能撤销，不会删除你手机里的私人手帐或对方的账号。")+"\n"+tr("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。") + "\n" + tr("本机上该账号的经期记录也会被删除。"))
             .setNegativeButton(tr("取消"),null)
             .setNeutralButton(tr("用恢复密钥验证"),(d,w)->deleteCredential(signedAs,t,true))
             .setPositiveButton(tr("用密码验证"),(d,w)->deleteCredential(signedAs,t,false)).show();

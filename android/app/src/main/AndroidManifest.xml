@@ -26,6 +26,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name="app.betweenus.diary.CycleTrackingActivity" android:exported="false" android:enableOnBackInvokedCallback="true"/>
         <activity android:name="app.betweenus.diary.AccountActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name="app.betweenus.diary.SharedSpaceActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name="app.betweenus.diary.PartnerContactActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:enableOnBackInvokedCallback="true" android:exported="false" android:windowSoftInputMode="adjustResize"/>

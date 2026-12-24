@@ -46,6 +46,33 @@ final class SharedSecureStore {
             synchronized(VAULT_WRITE){store(name,value);}
         }
     }
+    // Resolve the owner from the active device session, never from an intent, binding or diary.
+    private String cycleSlot() throws Exception {
+        String raw = get("last_session");
+        if (raw == null) return "cycle-v1:device-only";
+        String user = new org.json.JSONObject(raw).getString("name");
+        if (!user.equals(SharedCipher.username(user))) throw new java.io.IOException();
+        return "cycle-v1:" + user;
+    }
+    static final class CycleVersion {
+        final String slot, json;
+        CycleVersion(String slot, String json) { this.slot = slot; this.json = json; }
+    }
+    CycleVersion loadCycle() throws Exception {
+        synchronized (VAULT_WRITE) {
+            String slot = cycleSlot();
+            return new CycleVersion(slot, get(slot));
+        }
+    }
+    CycleVersion replaceCycle(CycleVersion prior, String json) throws Exception {
+        synchronized (VAULT_WRITE) {
+            String slot = cycleSlot();
+            if (!prior.slot.equals(slot) || !java.util.Objects.equals(get(slot), prior.json))
+                throw new java.io.InterruptedIOException();
+            store(slot, json);
+            return new CycleVersion(slot, json);
+        }
+    }
     void putBackup(String expectedSession,String owner,String value)throws Exception{
         synchronized(VAULT_WRITE){
             if(expectedSession==null||!expectedSession.equals(get("last_session"))||

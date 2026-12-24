@@ -37,6 +37,11 @@ struct HomeView: View {
                               icon: "sparkles", color: .indigo, linked: true)
                 }.buttonStyle(DiaryTileStyle())
                     .accessibilityIdentifier("partner.home.ai")
+                NavigationLink { CycleTrackingView() } label: {
+                    highlight(L("经期追踪"), detail: L("记录经期和症状，查看周期变化"),
+                              footnote: L("仅本机可见"), icon: "drop.fill", color: .pink, linked: true)
+                }.buttonStyle(DiaryTileStyle())
+                    .accessibilityIdentifier("partner.home.cycle")
                 section("定位") {
                     NavigationLink { ContactFeatureView(mode: .meetup) } label: {
                         highlight(L("约会碰面"), detail: L("与另一半限时共享位置"),

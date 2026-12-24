@@ -16,7 +16,7 @@
 
 ### 下载或自己构建
 
-**2.7.14 为未发布的真机整合测试版。** [iPhone 53](ios/RELEASE-2.7.14.md) 和 [华为体验版 57](android/RELEASE-2.7.14.md) 同时包含重连修复和本机模拟 AI。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
+**2.7.15 为未发布的真机整合测试版。** [iPhone 54](ios/RELEASE-2.7.15.md) 和 [华为体验版 58](android/RELEASE-2.7.15.md) 同时包含经期追踪、重连修复和本机模拟 AI。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
 
 | 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
@@ -24,6 +24,12 @@
 | Android 8+ · 含可安装 APK 的华为设备 | [未签名 QA 压缩包](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
 
 > 升级前导出本地备份，单独保存恢复密钥。Android 覆盖升级需要原包名和原签名。iPhone 需要在 Mac 上用原 Team 与 Bundle ID 签名。若出现签名冲突或要求卸载，请停止安装并保留旧应用。
+
+### 首页 → 经期追踪
+
+轻扫日期，轻点选中的圆圈记录经期。右上角的月历可补记多天。流量、症状、妊娠测试结果和周期因素仅保存在这台设备，不与伴侣共享，也不进入手帐备份、健康 App 或 AI 服务。卸载可能丢失记录。
+
+记录至少三次经期开始日期后，可查看[本机估算的下次开始范围](docs/testing/cycle-tracking.md)。间隔变化较大或选中周期因素、绝经阶段时会暂停。可在「选项」里关闭预测或清空记录。估算不能用于避孕或诊断。
 
 ### 首页 → AI 灵感（未发布）
 
@@ -44,7 +50,7 @@
 2. 双方同意共享后，先用一条虚构日记验证自动同步。两端保持解锁、应用在前台，等对方收到后再改回一条内容。首次共享前请核对将合并的历史记录。
 3. 若没有收到，在登录页或账号页打开「检查同步连接」。2.7.12 使用系统 DNS，线路变慢时用匿名健康检查选择备用入口。切换网络后会重新检查。系统挂起或强制退出时无法保证实时更新。
 
-### 2.7.14 重连测试
+### 2.7.15 重连测试
 
 Android 手动检查会重新尝试同一网络中暂时失败的线路，工作线程忙时在原超时范围内重试。iPhone 在线路过期后先匿名检查，再发送账号或会话请求。手动诊断会复用检查结果，两端继续遵守服务端限流。[Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时会跳过联网探测。中国广电热点下的登录和双向同步仍待双机验证。
 
@@ -64,9 +70,15 @@ Android 手动检查会重新尝试同一网络中暂时失败的线路，工作
 
 ## 繁體中文
 
-本分支的 2.7.14 為未發行的實機測試版（iPhone 53、Android 57），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
+本分支的 2.7.15 為未發行的實機測試版（iPhone 54、Android 58），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
 
 Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原限時內重試。iPhone 在連線過期後先匿名檢查，再傳送帳號請求。兩端遵守限流。[Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command) 偵測到網路隧道時會略過連線探測。中國廣電熱點下的實機同步仍待驗證。
+
+### 首頁 → 經期追蹤
+
+滑動日期，點一下選取的圓圈記錄經期，也可在月曆補登多天。經血量、症狀、驗孕結果及週期因素只存在這台裝置，不會分享給伴侶、納入手帳備份或傳至健康 App 和 AI 服務。移除 App 可能遺失記錄。
+
+記錄至少三次經期開始日期後，即可查看本機估算的下次開始範圍。間隔差異過大或已選取週期因素、停經階段時會暫停。可在「選項」關閉預測或清除記錄。估算不得用於避孕或診斷。
 
 ### 首頁 → AI 靈感
 
@@ -107,9 +119,15 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 
 ## English
 
-This branch contains the unreleased 2.7.14 device test (iPhone 53 and Android 57). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
+This branch contains the unreleased 2.7.15 device test (iPhone 54 and Android 58). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
 
 Android manual checks reconsider temporary failures and retry busy workers within the original deadline. iPhone renews expired routes with anonymous probes before account or session requests. Both respect rate limits. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when it detects a tunnel. Sync on two phones using a China Broadnet hotspot remains unverified.
+
+### Home → Cycle Tracking
+
+Swipe to select a date. Tap the selected circle to log a period day or use the calendar to log several at once. Flow, symptoms, pregnancy test results and cycle factors stay on this device. They are excluded from partner sharing, diary backups, health integrations and AI requests. Uninstalling can erase these records.
+
+After at least three period starts, the app can estimate the next start window locally. Wide variations, cycle factors or a menopause stage pause estimates. Use Options to disable predictions or clear records. Never use these estimates for contraception or diagnosis.
 
 ### Home → AI ideas
 
@@ -150,9 +168,15 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 ## 日本語
 
-このブランチは実機テスト用の未リリース版 2.7.14（iPhone 53、Android 57）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
+このブランチは実機テスト用の未リリース版 2.7.15（iPhone 54、Android 58）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
 
 Android は手動接続チェック時に経路を再選択し、処理が混み合っても既存の制限時間内で再試行します。iPhone は経路の期限が切れるとアカウント操作の前に匿名で接続を確認します。両端末ともリクエスト制限を守ります。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると通信テストを行いません。中国広電のテザリング環境での同期は未検証です。
+
+### ホーム → 周期記録
+
+日付をスワイプし、選択した丸をタップして月経日を記録します。カレンダーでは複数の日を選べます。経血量、症状、妊娠検査の結果、周期に影響する要因はこの端末にのみ保存されます。パートナーとの共有や手帳のバックアップには含まれず、ヘルスケアや AI にも送信されません。アプリを削除すると記録が失われる場合があります。
+
+月経開始日を3回以上記録すると、次の開始時期の目安を端末上で計算します。間隔のばらつきが大きい場合や、周期に影響する要因や閉経の段階を設定した場合は予測を休止します。「オプション」で予測の停止や記録の削除ができます。避妊や診断には使用できません。
 
 ### ホーム → AI アイデア
 
@@ -193,9 +217,15 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 
 ## 한국어
 
-이 브랜치는 실제 기기 테스트용 2.7.14 버전(iPhone 53, Android 57)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
+이 브랜치는 실제 기기 테스트용 2.7.15 버전(iPhone 54, Android 58)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
 
 Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 확인하고 작업이 몰리면 기존 제한 시간 안에서 재시도해요. iPhone은 경로 유효 기간이 지나면 계정 요청 전에 익명으로 연결을 확인해요. 두 기기 모두 요청 제한을 지켜요. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 검사를 건너뛰어요. 중국 광전 핫스팟에서의 기기 간 동기화는 아직 확인하지 않았어요.
+
+### 홈 → 생리 주기 추적
+
+날짜를 쓸어넘기고 선택한 원을 눌러 생리일을 기록하세요. 달력에서 여러 날을 한 번에 선택할 수도 있어요. 생리량, 증상, 임신 검사 결과와 주기 요인은 이 기기에만 저장돼요. 파트너와 공유하거나 다이어리 백업에 포함하지 않으며 건강 앱이나 AI 서비스로 전송하지 않아요. 앱을 삭제하면 기록을 잃을 수 있어요.
+
+생리 시작일을 세 번 이상 기록하면 다음 시작일 범위를 기기에서 추정해요. 간격 차이가 크거나 주기 요인 또는 폐경 단계를 설정하면 예측을 일시 중지해요. 옵션에서 예측을 끄거나 기록을 지울 수 있어요. 피임이나 진단에 사용할 수 없어요.
 
 ### 홈 → AI 아이디어
 
