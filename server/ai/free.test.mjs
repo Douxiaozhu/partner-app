@@ -131,7 +131,10 @@ test("never forward journal text, history, cycle, custom values, extra propertie
 test("ingress, unavailable quota, upstream throttling, unsafe output and errors fail closed without retries",async()=>{
   const f=fixture();
   f.env.INGRESS.limit=async()=>({success:false});
-  assert.equal((await f.call()).status,429);
+  assert.equal((await f.call({authorization:""})).status,429);
+  assert.equal((await f.call({country:"XX"})).status,429);
+  f.env.INGRESS.limit=async()=>{throw new Error("offline")};
+  assert.equal((await f.call({authorization:""})).status,503);
   f.env.INGRESS.limit=async()=>({success:true});
   for(const status of [429,503]){
     f.env.QUOTA.get=()=>({fetch:async()=>new Response(null,{status})});
@@ -150,21 +153,30 @@ test("ingress, unavailable quota, upstream throttling, unsafe output and errors 
     assert.equal(t.calls.length,1);assert.equal(t.reservations.length,1);
   }
 });
-test("free QA SQLite quotas bound both devices to two per minute and ten per UTC day",()=>{
+test("free QA ignores stale counters, forbids charges, and preserves the regular Worker budget",async t=>{
   const db = new DatabaseSync(":memory:");
+  t.after(()=>db.close());
   const q = new AIQuota({storage:{
     sql:{exec(query,...args){const rows=db.prepare(query).all(...args); return {toArray:()=>rows};}},
     transactionSync:call=>call()
   }});
-  const reserve=(key,minute)=>q.reserve(key,0,0,minute*60000,true);
-  for(let minute=0;minute<5;minute++){
-    assert.equal(reserve("one",minute),200);
-    assert.equal(reserve("two",minute),200);
-    assert.equal(reserve("one",minute),429);
-  }
-  assert.equal(reserve("two",6),429);
-  assert.equal(reserve("one",1440),200);
-  db.close();
+  const now=Date.now(),day=Math.floor(now/86400000),minute=Math.floor(now/60000);
+  const rows=()=>db.prepare("SELECT * FROM usage ORDER BY subject").all();
+  const seed=db.prepare("INSERT INTO usage VALUES (?,?,?,?,?,?)");
+  for(const key of ["global",id]) seed.run(key,day,minute,12,500,0);
+  const before=rows();
+  assert.equal(q.reserve(id,0,0,now),429);
+  assert.equal(q.reserve(id,1,0,now,true),403);
+  assert.equal(q.reserve(id,0,1,now,true),403);
+  assert.equal(q.reserve(id,0,0,now,"true"),403);
+  assert.equal(q.reserve(id,0,0,now,false,{}),403);
+  for(let i=0;i<550;i++)assert.equal(q.reserve(id,0,0,now,true),200);
+  const reply=await q.fetch(new Request("https://quota.internal/reserve",{
+    method:"POST",body:JSON.stringify({subject:id,pilot:true,charge:0,ceiling:0})
+  }));
+  assert.equal(reply.status,200);
+  assert.deepEqual(rows(),before);
+  assert.equal(q.reserve(id,0,0,now),429);
 });
 
 const invitation = {ios:"9".repeat(64),android:"8".repeat(64)};
@@ -200,13 +212,13 @@ test("a private invitation pairs one install, survives restarts and does not req
   assert.equal(f.used()+f.bound().length+f.calls.length,0);
   const approved=await f.request(installAuth("ios",first,invitation.ios));
   assert.equal(approved.status,200);
-  assert.equal(f.used(),1);
+  assert.equal(f.used(),0);
   assert.equal(f.bound().length,1);
   f.reopen();
   assert.equal((await f.request()).status,200);
   assert.equal((await f.request(installAuth("ios",other))).status,403);
   assert.equal((await f.request(installAuth("ios",other,invitation.ios))).status,403);
-  assert.equal(f.used(),2);
+  assert.equal(f.used(),0);
   assert.equal(f.calls.length,2);
   for(const call of f.calls){
     assert.ok(call.url.startsWith("https://generativelanguage.googleapis.com/"));
@@ -221,15 +233,15 @@ test("a private invitation pairs one install, survives restarts and does not req
   f.env.PILOT_INSTALL="";
   assert.equal((await f.request()).status,403);
 });
-test("a race for one ticket admits just one credential, independent platforms share quota",async t=>{
+test("a race for one ticket admits just one credential, both platforms can continue immediately",async t=>{
   const f=await privateBuild(t);
   const claims=await Promise.all([first,other].map(d=>f.request(installAuth("ios",d,invitation.ios))));
   assert.deepEqual(claims.map(r=>r.status).sort(),[200,403]);
   assert.equal(f.bound().length,1);
   assert.equal((await f.request(installAuth("android",other,invitation.android))).status,200);
   assert.equal(f.bound().length,2);assert.equal(f.calls.length,2);
-  assert.equal((await f.request(installAuth("android",other))).status,429);
-  f.now+=60000;
+  assert.equal((await f.request(installAuth("android",other))).status,200);
+  f.reopen();
   assert.equal((await f.request(installAuth("android",other))).status,200);
 });
 test("preflight, cross-platform misuse, login credentials and identity fields cannot bind or call Gemini",async t=>{
@@ -252,22 +264,26 @@ test("preflight, cross-platform misuse, login credentials and identity fields ca
   assert.equal((await f.request(valid)).status,403);
   assert.equal(f.used()+f.bound().length+f.calls.length,0);
 });
-test("exhausted allowance cannot consume the other invitation and a lost reply does not require re-pairing",async t=>{
+test("upstream failures preserve both device bindings and recovery does not need a local reset",async t=>{
   const f=await privateBuild(t);
   f.model=()=>Response.json({},{status:500});
   assert.equal((await f.request(installAuth("ios",first,invitation.ios))).status,502);
   f.model=()=>Response.json(answer);
   assert.equal((await f.request()).status,200);
-  assert.equal((await f.request(installAuth("android",other,invitation.android))).status,429);
-  assert.equal(f.bound().length,1);
-  f.now+=60000;
-  assert.equal((await f.request(installAuth("android",other))).status,428);
+  f.model=()=>Response.json({error:"sensitive upstream details"},{status:429});
+  const limited=await f.request(installAuth("android",other,invitation.android));
+  assert.equal(limited.status,429);
+  assert.deepEqual(await limited.json(),{error:"limited"});
+  assert.equal(f.bound().length,2);
+  assert.equal(f.calls.length,3);
+  f.model=()=>Response.json(answer);
+  assert.equal((await f.request(installAuth("android",other))).status,200);
 });
 
 const question={language:"zh-Hans",tone:"practical",question:"为什么天空是蓝色的？",context:[]};
 const qa = (f,data=question,authorization=installAuth("ios",first,invitation.ios),opt={}) =>
   f.request(authorization,{path:"install/ask",data,...opt});
-test("public questions are a separate private install capability with unchanged auth and quotas",async t=>{
+test("public questions retain private device authorization and use provider quotas",async t=>{
   const f=await privateBuild(t);
   assert.match(readFileSync(new URL("./wrangler.free.toml",import.meta.url),"utf8"),/QUESTIONS_ENABLED = "false"/);
   assert.equal((await qa(f)).status,403);
@@ -292,8 +308,8 @@ test("public questions are a separate private install capability with unchanged 
   for(const marker of [first,invitation.ios,"192.0.2.1","Synthetic reply","PartnerDevice",origin])
     assert.ok(!f.calls[1].options.body.includes(marker));
   assert.equal((await qa(f,more,installAuth("ios",other))).status,403);
-  assert.equal((await f.request()).status,429);
-  assert.equal(f.calls.length,2);
+  assert.equal((await f.request()).status,200);
+  assert.equal(f.calls.length,3);
 });
 test("general questions support five languages and reject private or injected fields before claiming an invite",async t=>{
   const f=await privateBuild(t);
@@ -328,6 +344,36 @@ test("failure stays generic, with no account lookup, reflection, paid or unfilte
   assert.ok(!(await r.text()).includes(question.question));
   f.model=()=>Response.json({promptFeedback:{blockReason:"SAFETY"}});
   assert.equal((await qa(f,question,installAuth())).status,502);
-  assert.equal(f.used(),2);
+  assert.equal(f.used(),0);
   assert.equal(f.calls.length,2);
+});
+
+test("approved questions, topic chat and manual grants never spend the failed-auth IP allowance",async t=>{
+  const f=await privateBuild(t);
+  f.env.QUESTIONS_ENABLED="true";
+  let denied=0;
+  f.env.INGRESS.limit=async()=>{denied++;return {success:false}};
+  assert.equal((await f.request()).status,429);
+  assert.equal(f.calls.length+f.bound().length,0);
+  assert.equal((await qa(f)).status,200);
+  assert.equal((await f.request(installAuth("android",other,invitation.android))).status,200);
+  assert.equal((await f.request(installAuth("ios",other))).status,429);
+  f.env.PILOT_REVIEW=approved;
+  for(let i=0;i<30;i++){
+    assert.equal((await qa(f,question,installAuth())).status,200);
+    assert.equal((await f.request(installAuth("android",other))).status,200);
+    assert.equal((await f.call()).status,200);
+    if(i===12)f.reopen();
+  }
+  assert.equal(denied,2);
+  assert.equal(f.used(),0);
+  assert.equal(f.calls.length,92);
+  assert.equal(f.bound().length,2);
+  f.model=()=>Response.json({error:"provider quota"},{status:429});
+  assert.equal((await qa(f,question,installAuth())).status,429);
+  assert.equal(f.calls.length,93);
+  assert.equal(denied,2);
+  f.model=()=>Response.json(answer);
+  assert.equal((await qa(f,question,installAuth())).status,200);
+  assert.equal(f.calls.length,94);
 });

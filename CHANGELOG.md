@@ -7,9 +7,19 @@
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
+## 2.7.21 · 免费内测服务端更新
+
+[测试 Worker](server/ai/FREE.md) 沿用已有设备绑定，取消已授权聊天的本地次数上限。未授权请求仍受防滥用保护。收到 429 时保留草稿，不自动重试。
+
+- 简体中文　已授权的内测聊天按 Gemini 免费项目的实际配额使用，所有设备共享。不用重新安装。
+- 繁體中文　已授權的內測聊天依 Gemini 免費專案的實際配額使用，所有裝置共用。無須重新安裝。
+- English　Approved chats share the Gemini free project’s current quota across devices. No reinstall is needed.
+- 日本語　承認済みのチャットは Gemini 無料プロジェクトの実際の割り当てを端末間で共有します。再インストールは不要です。
+- 한국어　승인된 채팅은 모든 기기에서 Gemini 무료 프로젝트의 실제 할당량을 공유해요. 다시 설치할 필요가 없어요.
+
 ## 2.7.21 · 未发布的 Gemini 普通问答内测
 
-[iPhone 60](ios/RELEASE-2.7.21.md) 和 [Android 体验版 64](android/RELEASE-2.7.21.md) 沿用[免费内测](server/ai/FREE.md)的美国私人安装授权和总额度。
+[iPhone 60](ios/RELEASE-2.7.21.md) 和 [Android 体验版 64](android/RELEASE-2.7.21.md) 沿用[免费内测](server/ai/FREE.md)的美国私人安装授权。
 
 - 简体中文　私人包可直接提普通问题，最多带上最近两条问题。手帐和私聊不接入。输入框与本机草稿隔离。
 - 繁體中文　私人版可直接提出一般問題，最多附上最近兩個問題。手帳、私聊與本機草稿保持分開。

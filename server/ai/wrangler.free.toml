@@ -16,6 +16,7 @@ QUESTIONS_ENABLED = "false"
 GEMINI_SERVICE_TIER = "free"
 ORIGINAL_TEXT_ENABLED = "false"
 
+# Failed authorization and first-use challenges only. Gemini meters accepted chats.
 [[ratelimits]]
 name = "INGRESS"
 namespace_id = "872017"

@@ -27,7 +27,7 @@
 
 ### 首页 → AI 灵感 → AI 聊天
 
-美国成年开发人员的私人包支持直接向 Gemini 提普通问题，可跨话题提问。点发送后，问题原文和本轮最近两条成功发送的问题会经测试 Worker 发给 Google。用「切换话题」清除后续提问的上下文。不要输入个人、机密或敏感内容。手帐、私聊和本机草稿不接入普通问答。美日手动授权和离线回复保留原有话题。[内测设置](server/ai/FREE.md)
+美国成年开发人员的私人包支持直接向 Gemini 提普通问题，可跨话题提问。点发送后，问题原文和本轮最近两条成功发送的问题会经测试 Worker 发给 Google。用「切换话题」清除后续提问的上下文。不要输入个人、机密或敏感内容。手帐、私聊和本机草稿不接入普通问答。美日手动授权和离线回复保留原有话题。已授权的内测聊天按 Gemini 免费项目的实际配额使用，所有设备共享。不用重新安装。[内测设置](server/ai/FREE.md)
 
 ### 首页 → 经期追踪
 
@@ -80,7 +80,7 @@ Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原
 
 ### 首頁 → AI 靈感 → AI 聊天
 
-美國成年開發人員的私人版可直接向 Gemini 提出各類一般問題。送出時，這次提問與最近兩個成功送出的問題會經測試 Worker 傳給 Google。點「切換話題」即可清除後續提問的上下文。請勿輸入個人、機密或敏感資料。手帳、私聊與本機草稿和一般問答分開。美日手動授權與離線回覆保留原有話題。[內測設定](server/ai/FREE.md)
+美國成年開發人員的私人版可直接向 Gemini 提出各類一般問題。送出時，這次提問與最近兩個成功送出的問題會經測試 Worker 傳給 Google。點「切換話題」即可清除後續提問的上下文。請勿輸入個人、機密或敏感資料。手帳、私聊與本機草稿和一般問答分開。美日手動授權與離線回覆保留原有話題。已授權的內測聊天依 Gemini 免費專案的實際配額使用，所有裝置共用。無須重新安裝。[內測設定](server/ai/FREE.md)
 
 ### 首頁 → 經期追蹤
 
@@ -133,7 +133,7 @@ Android manual checks reconsider temporary failures and retry busy workers withi
 
 ### Home → AI ideas → AI Chat
 
-Private builds for approved adult developers in the US accept general questions beyond the original topics. Tapping Send passes the question and up to two prior successful questions through the test Worker to Google. Switch topics to reset that context. Never enter personal, sensitive or confidential information. Diary entries, private chats and local drafts stay separate. Offline replies and manual enrollment in the US and Japan retain the topic menu. [Pilot setup](server/ai/FREE.md)
+Private builds for approved adult developers in the US accept general questions beyond the original topics. Tapping Send passes the question and up to two prior successful questions through the test Worker to Google. Switch topics to reset that context. Never enter personal, sensitive or confidential information. Diary entries, private chats and local drafts stay separate. Offline replies and manual enrollment in the US and Japan retain the topic menu. Approved chats share the Gemini free project’s current quota across devices. No reinstall is needed. [Pilot setup](server/ai/FREE.md)
 
 ### Home → Cycle Tracking
 
@@ -186,7 +186,7 @@ Android は手動接続チェック時に経路を再選択し、処理が混み
 
 ### ホーム → AI アイデア → AI チャット
 
-米国内の承認済み成人開発者向け限定版では、話題を限定せず一般的な質問ができます。送信時に今回と直近2件までの送信に成功した質問をテスト用 Worker 経由で Google に送ります。話題を切り替えると文脈がリセットされます。個人情報や機密情報を入力しないでください。手帳、個人間の会話、端末内の下書きは質問に含めません。日米の手動承認とオフライン回答では従来の話題を使います。[設定](server/ai/FREE.md)
+米国内の承認済み成人開発者向け限定版では、話題を限定せず一般的な質問ができます。送信時に今回と直近2件までの送信に成功した質問をテスト用 Worker 経由で Google に送ります。話題を切り替えると文脈がリセットされます。個人情報や機密情報を入力しないでください。手帳、個人間の会話、端末内の下書きは質問に含めません。日米の手動承認とオフライン回答では従来の話題を使います。承認済みのチャットは Gemini 無料プロジェクトの実際の割り当てを端末間で共有します。再インストールは不要です。 [設定](server/ai/FREE.md)
 
 ### ホーム → 周期記録
 
@@ -239,7 +239,7 @@ Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 �
 
 ### 홈 → AI 아이디어 → AI 채팅
 
-미국의 승인된 성인 개발자용 비공개 빌드에서 주제에 제한 없이 일반 질문을 할 수 있어요. 보내기를 누르면 현재 질문과 최근 전송에 성공한 질문 최대 2개를 테스트 Worker를 통해 Google로 보내요. 주제를 바꾸면 이전 질문을 제외해요. 개인·민감·기밀 정보는 입력하지 마세요. 일기, 개인 채팅, 기기 내 초안은 별도로 보관해요. 미국과 일본의 수동 승인과 오프라인 답변에는 기존 주제가 유지돼요. [설정](server/ai/FREE.md)
+미국의 승인된 성인 개발자용 비공개 빌드에서 주제에 제한 없이 일반 질문을 할 수 있어요. 보내기를 누르면 현재 질문과 최근 전송에 성공한 질문 최대 2개를 테스트 Worker를 통해 Google로 보내요. 주제를 바꾸면 이전 질문을 제외해요. 개인·민감·기밀 정보는 입력하지 마세요. 일기, 개인 채팅, 기기 내 초안은 별도로 보관해요. 미국과 일본의 수동 승인과 오프라인 답변에는 기존 주제가 유지돼요. 승인된 채팅은 모든 기기에서 Gemini 무료 프로젝트의 실제 할당량을 공유해요. 다시 설치할 필요가 없어요. [설정](server/ai/FREE.md)
 
 ### 홈 → 생리 주기 추적
 

@@ -23,7 +23,7 @@ iPhone 2.7.21（60）与 Android 2.7.21-preview（64）使用独立的 `partner-
 
 - 仓库内 `PartnerQAInvite.txt` 仅为停用标记。常规源码和自动构建不会自动授权。仅在隔离的私有打包副本中，为 iPhone 与 Android 分别生成 32 个随机字节，以 64 位小写十六进制写入 `ios/BetweenUs/PartnerQAInvite.txt` 和 `android/app/src/main/assets/PartnerQAInvite.txt`，无换行。不要修改或提交工作树中的占位文件。没有 Google 密钥或长期设备凭据随包分发。首次激活前，持有私包的人可能抢先绑定。
 - 只在受限的开发测试 Worker 上设 `PILOT_ENABLED` 与 `INSTALL_ENABLED` 为字符串 `true`。启用普通问答还需在同一独立测试 Worker 设置 `QUESTIONS_ENABLED="true"`。该开关在仓库中默认关闭，关闭后旧版通用话题授权仍可使用。保留 `GEMINI_SERVICE_TIER=free` 和 `ORIGINAL_TEXT_ENABLED=false`。审核项目及开发人员后，使用 Workers Secret `PILOT_INSTALL` 保存 `US:签发时的十位Unix秒数:iOS邀请摘要:Android邀请摘要`。摘要为 `digest("invite-v1:" + platform + ":" + invite)`，使用本目录 provider.mjs 的函数，平台为 `ios` 或 `android`。轮换时两个摘要均不能重复使用。保留 `GEMINI_API_KEY`，无需 `PILOT_REVIEW`。
-- 手机独立生成安装凭据并保存在 iOS 本机钥匙串或 Android Keystore 加密存储中。新版 `POST /v1/ai/install/ask` 仅接受 `language`、`tone`、`question` 和字符串数组 `context`。旧版 `POST /v1/ai/install/chat` 只带安装凭据及五项选项。两者共用同一安装授权、次数和限流器。只有服务在调用模型前明确返回 428 和 `invite_required`，客户端才补交一次邀请。Worker 仅向独立的 SQLite Durable Object 发送摘要，首次登记与额度预留在一个事务完成。另一台设备竞争同一张邀请会被拒绝。未激活的邀请到期失效，已激活设备可继续使用，直至撤销。按日清理的是用量计数，绑定摘要独立保留以防再用。没有使用手机硬件标识、账号、原数据库或第三方登录服务。首次绑定不会额外消耗推理次数。
+- 手机独立生成安装凭据并保存在 iOS 本机钥匙串或 Android Keystore 加密存储中。新版 `POST /v1/ai/install/ask` 仅接受 `language`、`tone`、`question` 和字符串数组 `context`。旧版 `POST /v1/ai/install/chat` 只带安装凭据及五项选项。两者共用安装授权和 Gemini 项目配额。只有服务在调用模型前明确返回 428 和 `invite_required`，客户端才补交一次邀请。Worker 仅向独立的 SQLite Durable Object 发送摘要，首次登记在一个事务内完成。另一台设备竞争同一张邀请会被拒绝。未激活的邀请到期失效，已激活设备可继续使用，直至撤销。旧用量计数不再参与判断。绑定摘要独立保留以防再用。没有使用手机硬件标识、账号、原数据库或第三方登录服务。首次绑定不会额外消耗推理次数。
 
 ## 传统设备授权与免费项目设置
 
@@ -49,7 +49,12 @@ iPhone 2.7.21（60）与 Android 2.7.21-preview（64）使用独立的 `partner-
 - 仅对旧包和美日手动授权，手机在本机识别九种话题。匹配后，点发送才会提交五个枚举值 `language`、`topic`、`variant`、`mode`、`tone`。Worker 仅使用预定义词汇拼出提示。这些旧接口不接收问题、历史、日记、双方私聊、照片、经期、位置、账号及礼物开销。手帐辅助限于本机识别话题。
 - 传统手动授权模式把登录会话与目标地址通过 HMAC-SHA256 派生为独立测试凭据。仅将该专用凭据放在请求头中发给测试 Worker。显示的授权行只含管理员核准格式、UTC 日期和凭据摘要，格式为 `adult-pro-unbilled:US:YYYY-MM-DD:32位小写十六进制摘要` 或 `adult-pro-unbilled:JP:YYYY-MM-DD:32位小写十六进制摘要`。客户端不能自行签发服务端许可。此机制不查询原账号服务，不验证长期账号状态，也不绑定物理设备硬件。不要分享授权行或凭据。Worker 不把登录信息、授权、国家或客户端请求头复制到模型请求。
 - 默认采用 [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) 标准免费层，单候选，上限 768 个输出 token、14 秒超时。拒绝被拦截、截断、含链接、工具调用或异常格式的回复。只接受最多 600 个 UTF-16 单元的文本，不重试、不切换付费模型。API 本身无法凭密钥在本 Worker 内验证计费状态，须持续核对[项目结算层级](https://ai.google.dev/gemini-api/docs/billing)。调用次数限制不能替代禁用结算。
-- 入口按 IP 摘要每 60 秒限制 12 次。独立 SQLite Durable Object 对所有测试设备合计每个固定分钟 2 次、每个 UTC 日 10 次，失败也计次。只存限流摘要和计数，按日清理，不记录请求正文。实际 Google 配额可能更低。429 时等待后重试。401 检查登录，403 检查授权、地区、密钥和开关，其他错误可返回本机。Google 或 Cloudflare 不可用时，原账号、同步和本机功能不受影响。
+### 免费项目额度
+
+- 已授权的普通问答、旧版话题和手动授权共用 Google 项目的[实际模型配额](https://ai.google.dev/gemini-api/docs/rate-limits)。测试 Worker 不再给正常聊天另设每分钟或每天的次数限制。无需更新手机或重新激活。旧安装包内的次数说明已过时。
+- 在 [AI Studio 的配额页](https://aistudio.google.com/rate-limit) 选择专用免费项目和当前模型，查看每分钟请求数、每分钟输入 token 数和每日请求数。每日配额按美国太平洋时间午夜重置。同一项目下的设备和其他调用共享配额。
+- Gemini 返回 429 时，Worker 向手机返回 429 和通用提示，不转发 Google 的错误正文，不自动重试、换密钥或切换到付费模型。等额度恢复后，再点重试。Worker 只在免费配置下工作，不能从密钥推断 Google 的计费状态。请保持项目未关联结算。
+- Cloudflare 仅对鉴权失败和首次设备授权挑战按 IP 摘要做防滥用处理，每 60 秒 12 次。正常授权的聊天不会占用这个计数。手机首次激活时如果收到 429，请稍后重试。401 检查登录，403 检查授权、地区和测试开关。未授权请求不会调用模型。保留原安装绑定和隐私校验，Worker 不记录问题、回答或密钥。
 
 ## 维护
 
@@ -69,4 +74,4 @@ node --test server/ai/worker.test.mjs server/ai/free.test.mjs
 wrangler deploy --dry-run --config server/ai/wrangler.free.toml
 ```
 
-匿名健康接口仅返回服务进程状态，不能证明 Gemini 已开通。无凭证的三个 POST 入口均应返回 401，原文与通用生成路径返回 404。真实成功需在实机上看到标注 Gemini 的回答。请勿将密钥、设备授权行、私人记录或日志提交到仓库。
+匿名健康接口仅返回服务进程状态，不能证明 Gemini 已开通。无凭证的三个 POST 入口正常返回 401，重复失败可触发 429，原文与通用生成路径返回 404。真实成功需在实机上看到标注 Gemini 的回答。请勿将密钥、设备授权行、私人记录或日志提交到仓库。

@@ -52,8 +52,6 @@ export function createPilot(send = fetch, clock = Date.now) {
         const deviceChat = ask || url.pathname === "/v1/ai/install/chat";
         if (!deviceChat && url.pathname !== "/v1/ai/chat") fail(404, "not_found");
         if (request.method !== "POST") fail(405, "method_not_allowed");
-        const key = await digest(request.headers.get("CF-Connecting-IP") || "unknown");
-        if (!(await env.INGRESS.limit({key})).success) fail(429,"limited");
         const auth = request.headers.get("Authorization") ?? "";
         if (!deviceChat && !/^PartnerQA [0-9a-f]{64}$/.test(auth)) fail(401,"approval_required");
         if (deviceChat && !auth) fail(401,"approval_required");
@@ -66,13 +64,13 @@ export function createPilot(send = fetch, clock = Date.now) {
         const body = await timed(2500, () => readJSON(request, ask ? 8192 : 512, 400));
         const input = ask ? validateQuestion(body) : validatePilot(body);
         if (!input) fail(400,"invalid_request");
-        const limiter = env.QUOTA.get(env.QUOTA.idFromName("free-qa-v1"));
-        const receipt = await timed(2000, signal => limiter.fetch("https://quota.internal/reserve", {
+        const authorization = env.QUOTA.get(env.QUOTA.idFromName("free-qa-v1"));
+        const receipt = await timed(2000, signal => authorization.fetch("https://quota.internal/reserve", {
           method:"POST", signal, body: JSON.stringify({subject, install, charge:0, ceiling:0, pilot:true})
         }));
         // Only this pre-inference challenge permits a single automatic resubmission.
         if (deviceChat && receipt.status === 428) fail(428,"invite_required");
-        if (deviceChat && receipt.status === 403) fail(403,"local_only");
+        if (receipt.status === 403) fail(403,"local_only");
         if (receipt.status === 429) fail(429,"limited");
         if (receipt.status !== 200) fail(503,"unavailable");
         const project = {GEMINI_MODEL:model,GEMINI_API_KEY:env.GEMINI_API_KEY};
@@ -83,7 +81,18 @@ export function createPilot(send = fetch, clock = Date.now) {
         if (ask) return reply({version:1,kind:"answer",source:"gemini",language:input.language,tone:input.tone,text});
         return reply({version:1,kind:"chat",source:"gemini",...input,text});
       } catch (error) {
-        return error instanceof Failure ? reply({error:error.message}, error.status) : reply({error:"unavailable"},503);
+        if (!(error instanceof Failure)) return reply({error:"unavailable"},503);
+        // Throttle rejected credentials and first-use challenges only. An IP
+        // shared by both phones must never impose a second chat quota.
+        if ([401,403,428].includes(error.status)) {
+          try {
+            const key = await digest(request.headers.get("CF-Connecting-IP") || "unknown");
+            if (!(await env.INGRESS.limit({key})).success) return reply({error:"limited"},429);
+          } catch {
+            return reply({error:"unavailable"},503);
+          }
+        }
+        return reply({error:error.message},error.status);
       }
     }
   };
