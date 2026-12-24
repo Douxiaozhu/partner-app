@@ -47,6 +47,15 @@ enum SyncPilotWire {
     static let titles = ["测试：湖边散步", "测试：周末电影", "测试：下午茶", "测试：时间已调整"]
     static let kinds = ["date", "plan"]
     static let dedicated = "https://partner-sync.shidoudou.ccwu.cc"
+    // A second HTTPS origin must be verified to serve the same production accounts and journals.
+    // Never populate this from a response, user input, an invite or the synthetic test endpoint.
+    static let backupOrigin: String? = "https://partner-shared-space.pages.dev"
+    // The v6 Worker is separate from Pages. It has its own fallback and route preference.
+    static let contactBackupOrigin = "https://sync2.shidoudou.ccwu.cc"
+    private static let serviceRoutes = ServiceRoutes(backup: backupOrigin, preferBackup: true)
+    private static let contactRoutes = ServiceRoutes(backup: contactBackupOrigin, contactOnly: true)
+    static var usingBackup: Bool { serviceRoutes.usingBackup }
+    private static let requestTimeout: TimeInterval = 12
     private static let host = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
     struct Problem: LocalizedError {
         let status: Int
@@ -243,7 +252,14 @@ enum SyncPilotWire {
             guard let read else { return }
             if read.tooLarge { read.continuation.resume(throwing: Problem(status: 0, code: "unexpected_response")) }
             else if read.prefixComplete,let response=task.response {read.continuation.resume(returning:(read.data,response))}
-            else if let error { read.continuation.resume(throwing: error) }
+            else if let error {
+                // A DNS error is only safe to replay for a write if no body was sent,
+                // and no HTTP response has arrived. A later failure is ambiguous.
+                if let urlError = error as? URLError, ServiceRoutes.dnsFailure(urlError),
+                   task.originalRequest?.httpMethod != "GET", task.countOfBytesSent != 0 || task.response != nil {
+                    read.continuation.resume(throwing: URLError(.networkConnectionLost))
+                } else { read.continuation.resume(throwing: error) }
+            }
             else if let response = task.response { read.continuation.resume(returning: (read.data, response)) }
             else { read.continuation.resume(throwing: Problem(status: 0, code: "unexpected_response")) }
         }
@@ -279,7 +295,7 @@ enum SyncPilotWire {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 12
+        configuration.timeoutIntervalForRequest = requestTimeout
         configuration.timeoutIntervalForResource = 20
         return URLSession(configuration: configuration, delegate: transportDelegate, delegateQueue: nil)
     }()
@@ -371,6 +387,158 @@ enum SyncPilotWire {
         },onCancel:{ flight.cancel() })
     }
 
+    /// Route only the fixed Partner APIs. URLSession keeps normal hostname/SNI verification
+    /// on both hosts. Never change the logical origin used by account and journal storage.
+    final class ServiceRoutes: @unchecked Sendable {
+        private let backup: String?
+        private let contactOnly: Bool
+        private let initialBackup: Bool
+        private let lock = NSLock()
+        // The only mutable state is a short-lived routing preference. Store no request data.
+        private var validUntil: ContinuousClock.Instant?
+        private var backupPreferred = false
+        private var issued = 0, settled = 0
+
+        init(backup: String?, preferBackup: Bool = false, contactOnly: Bool = false) {
+            self.contactOnly = contactOnly
+            let pattern = #"\Ahttps://(?:"# + host + #"\.)+[a-z]{2,63}\z"#
+            if let backup, backup != dedicated, backup.utf8.count <= 261,
+               !contactOnly || (backup == contactBackupOrigin && backup != backupOrigin),
+               backup.range(of: pattern, options: .regularExpression) != nil {
+                self.backup = backup
+            } else { self.backup = nil }
+            initialBackup = !contactOnly && preferBackup && self.backup != nil
+        }
+
+        // Read only while holding lock. Return to the configured default after the preference expires.
+        private func preferred(at now: ContinuousClock.Instant) -> Bool {
+            guard let until = validUntil, until > now else { return initialBackup }
+            return backupPreferred
+        }
+        var usingBackup: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return preferred(at: .now)
+        }
+
+        private func needsProbe(at now: ContinuousClock.Instant) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return validUntil.map { $0 <= now } ?? true
+        }
+
+        private func preference(at now: ContinuousClock.Instant) -> (backupFirst: Bool, ticket: Int) {
+            lock.lock(); defer { lock.unlock() }
+            issued &+= 1
+            return (preferred(at: now), issued)
+        }
+
+        private func selected(backup: Bool, at now: ContinuousClock.Instant, ticket: Int, refresh: Bool) {
+            lock.lock(); defer { lock.unlock() }
+            // Ignore a late completion if a concurrent call already changed routes.
+            guard ticket > settled else { return }
+            settled = ticket
+            // Repeated background pulls must not keep an alternate route selected forever.
+            if backup == initialBackup || backup != preferred(at: now) || refresh || validUntil == nil {
+                validUntil = now.advanced(by: .seconds(120))
+            }
+            backupPreferred = backup
+        }
+
+        fileprivate static func dnsFailure(_ error: URLError) -> Bool {
+            error.code == .cannotFindHost || error.code == .dnsLookupFailed
+        }
+
+        private static let contactHealth = "/v6/contact/health"
+
+        private func probePath(for path: String) -> String? {
+            if contactOnly { return Self.contactHealth }
+            switch path {
+            case "/v5/register": return SyncService.account.rawValue
+            case "/v4/register", "/v3/register", "/v3/login": return SyncService.pairing.rawValue
+            default: return nil
+            }
+        }
+
+        private func ready(_ path: String, _ data: Data) throws -> Bool {
+            if let service = SyncService(rawValue: path) { return try service.ready(data) }
+            struct ContactHealth: Decodable { let ok, readReceipts: Bool; let version: Int }
+            guard path == Self.contactHealth,
+                  let reply = try? JSONDecoder().decode(ContactHealth.self, from: data), reply.version == 1
+            else { throw Problem(status: 200, code: "unexpected_response") }
+            return reply.ok
+        }
+
+        func response(for request: URLRequest, limit: Int, isolation: isolated (any Actor)? = #isolation,
+                      now: () -> ContinuousClock.Instant = { .now },
+                      load: (URLRequest, Int) async throws -> (Data, URLResponse)) async throws -> (Data, HTTPURLResponse) {
+            let invalid = Problem(status: 0, code: "endpoint")
+            guard let original = request.url?.absoluteString, original.hasPrefix(dedicated + "/"),
+                  request.value(forHTTPHeaderField: "Host") == nil, request.httpBodyStream == nil else { throw invalid }
+            let suffix = original.dropFirst(dedicated.count)
+            let path = String(suffix.prefix { $0 != "?" })
+            guard ["/v3/", "/v4/", "/v5/", "/v6/contact/"].contains(where: { path.hasPrefix($0) }),
+                  contactOnly == path.hasPrefix("/v6/contact/"),
+                  !path.contains("."), !path.contains("%"), !path.contains("//"), !suffix.contains("#") else { throw invalid }
+            // Password login already performs a salt GET. Registration, recovery and contact can
+            // start with a POST, so choose an origin first without disclosing account information.
+            if backup != nil, request.httpMethod == "POST",
+               let health = probePath(for: path), needsProbe(at: now()) {
+                var probe = try jsonRequest(dedicated, health)
+                probe.httpShouldHandleCookies = false
+                let (data, http) = try await response(for: probe, limit: 8192, isolation: isolation, now: now, load: load)
+                try Task.checkCancellation()
+                if http.statusCode == 429 { throw Problem(status: 429, code: "slow_down") }
+                guard http.statusCode == 200, http.mimeType?.lowercased() == "application/json" else {
+                    throw Problem(status: http.statusCode, code: "unexpected_response")
+                }
+                guard try ready(health, data) else { throw Problem(status: 503, code: "setup_required") }
+            }
+            let plan = backup == nil ? nil : preference(at: now())
+            var attempts = [request]
+            if let backup, let plan {
+                var other = request
+                guard let url = URL(string: backup + suffix) else { throw invalid }
+                other.url = url
+                attempts.insert(other, at: plan.backupFirst ? 0 : 1)
+            }
+            let read = request.httpMethod == "GET" && request.httpBody == nil
+            for (index, candidate) in attempts.enumerated() {
+                try Task.checkCancellation()
+                let start = now()
+                do {
+                    let (data, response) = try await load(candidate, limit)
+                    try Task.checkCancellation()
+                    guard let http = response as? HTTPURLResponse, http.url == candidate.url,
+                          !(300..<400).contains(http.statusCode), data.count <= limit else {
+                        throw Problem(status: (response as? HTTPURLResponse)?.statusCode ?? 0, code: "unexpected_response")
+                    }
+                    if let plan, (200..<300).contains(http.statusCode),
+                       http.mimeType?.lowercased() == request.value(forHTTPHeaderField: "Accept") {
+                        let health = path == Self.contactHealth || SyncService(rawValue: path) != nil
+                        if !health || (http.statusCode == 200 && (try? ready(path, data)) == true) {
+                            selected(backup: candidate.url != request.url, at: now(), ticket: plan.ticket,
+                                     refresh: health || path == "/v5/password/salt")
+                        }
+                    }
+                    return (data,http)
+                } catch let error as URLError {
+                    try Task.checkCancellation()
+                    let interrupted = error.code == .networkConnectionLost && start.duration(to: now()) <= .seconds(3)
+                    let retryRead = read && (interrupted || error.code == .timedOut || error.code == .cannotConnectToHost)
+                    guard index + 1 < attempts.count, Self.dnsFailure(error) || retryRead else { throw error }
+                }
+            }
+            throw invalid
+        }
+    }
+
+    static func routes(for request: URLRequest) -> ServiceRoutes {
+        request.url?.path.hasPrefix("/v6/contact/") == true ? contactRoutes : serviceRoutes
+    }
+
+    static func serviceData(for request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        try await routes(for: request).response(for: request, limit: limit) { try await boundedData(for: $0, limit: $1) }
+    }
+
     /// Explicit sender action only. Fixed public hosts, no cookies/auth/referer, no redirects, bounded HTML.
     static func publicChatLinkHTML(_ url:URL,hosts:Set<String>,limit:Int) async throws -> Data {
         // This helper admits only the app's fixed default set even if a caller passes a broader set.
@@ -406,7 +574,7 @@ enum SyncPilotWire {
         guard let url = URL(string: try endpoint(host) + path) else {
             throw Problem(status: 0, code: "endpoint")
         }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: requestTimeout)
         request.setValue("PartnerSync-iOS/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
@@ -421,7 +589,13 @@ enum SyncPilotWire {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data,response)=try await boundedData(for:request,limit:responseLimit)
+        let (data,response): (Data, URLResponse)
+        if host == dedicated && !path.hasPrefix("/api/") {
+            (data,response) = try await serviceData(for: request, limit: responseLimit)
+        } else {
+            // The synthetic test harness has its own credentials and must never switch hosts.
+            (data,response) = try await boundedData(for: request, limit: responseLimit)
+        }
         let http = response as? HTTPURLResponse
         let code = http?.statusCode ?? 0
         let mime = response.mimeType?.lowercased()
@@ -503,12 +677,11 @@ extension SyncPilotWire {
             update(service, .checking)
             do {
                 var request = try jsonRequest(dedicated, service.rawValue)
-                request.timeoutInterval = 5
                 request.httpShouldHandleCookies = false
-                let (data, response) = try await load(request, 8192)
+                let (data, response) = try await serviceRoutes.response(for: request, limit: 8192, load: load)
                 try Task.checkCancellation()
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard status == 200, response.url == request.url, response.mimeType?.lowercased() == "application/json"
+                let status = response.statusCode
+                guard status == 200, response.mimeType?.lowercased() == "application/json"
                 else { throw Problem(status: status, code: "unexpected_response") }
                 update(service, try service.ready(data) ? .ready : .failed(L("服务未就绪")))
             } catch {

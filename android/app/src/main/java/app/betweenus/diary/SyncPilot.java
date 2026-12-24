@@ -18,8 +18,117 @@ final class SyncPilot {
     static final String[] TITLES = {"测试：湖边散步","测试：周末电影","测试：下午茶","测试：时间已调整"};
     static final String[] KINDS = {"date","plan"};
     static final String DEDICATED = "https://partner-sync.shidoudou.ccwu.cc";
+    // Fixed by the build. Never learned from a login response, redirect or user setting.
+    static final String BACKUP_ORIGIN="https://partner-shared-space.pages.dev";
+    // Contact and attachments have their own Worker and must never go to Pages.
+    static final String CONTACT_BACKUP_ORIGIN="https://sync2.shidoudou.ccwu.cc";
     private static final String HOST = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
     private static final int RESPONSE_MAX = 1024 * 1024;
+    // When configured, prefer the default Pages origin. Keep the original domain
+    // as the recovery route, without changing account or on-disk scope identifiers.
+    private static final Routes ROUTES=new Routes(validBackup(BACKUP_ORIGIN),true,System::nanoTime);
+    private static final Routes CONTACT_ROUTES=new Routes(validBackup(CONTACT_BACKUP_ORIGIN)
+        && !CONTACT_BACKUP_ORIGIN.equals(BACKUP_ORIGIN),false,System::nanoTime,CONTACT_BACKUP_ORIGIN);
+
+    private static boolean validBackup(String origin) {
+        return origin!=null && !origin.equals(DEDICATED) && origin.length()<=261
+            && origin.matches("https://"+HOST+"(?:\\."+HOST+")+");
+    }
+    static boolean usingBackup(){return ROUTES.usingBackup();}
+
+    // All mutable state below belongs to one network attempt. Keep the write boundary
+    // at getOutputStream: even a failed first write may have reached the server.
+    static final class Route {
+        final boolean backup, retry;
+        private final String host;
+        private boolean rejected,refresh;
+        private java.net.UnknownHostException beforeBody;
+        private Route(boolean backup,boolean retry,String alternate){
+            this.backup=backup;this.retry=retry;host=backup?alternate:DEDICATED;
+        }
+        String origin(){return host;}
+        OutputStream output(HttpsURLConnection connection)throws IOException{
+            try{return connection.getOutputStream();}
+            catch(java.net.UnknownHostException dns){beforeBody=dns;throw dns;}
+        }
+        int status(HttpsURLConnection connection)throws IOException{
+            int code=connection.getResponseCode();
+            rejected=code<200||code>=300;
+            return code;
+        }
+    }
+    interface Exchange<T> { T run(Route route) throws Exception; }
+    static final class Routes {
+        private static final long PREFERENCE_NS=120_000_000_000L;
+        private final boolean enabled,preferBackup;
+        private final String alternateOrigin;
+        private final java.util.function.LongSupplier clock;
+        private long issued,settled,chosenAt;
+        private boolean backup;
+        Routes(boolean enabled,java.util.function.LongSupplier clock){this(enabled,false,clock);}
+        Routes(boolean enabled,boolean preferBackup,java.util.function.LongSupplier clock){
+            this(enabled,preferBackup,clock,BACKUP_ORIGIN);
+        }
+        private Routes(boolean enabled,boolean preferBackup,java.util.function.LongSupplier clock,String alternateOrigin){
+            this.enabled=enabled;this.preferBackup=enabled&&preferBackup;this.clock=clock;
+            this.alternateOrigin=alternateOrigin;
+        }
+        synchronized boolean usingBackup(){
+            return enabled&&(needsProbe()?preferBackup:backup);
+        }
+        synchronized boolean needsProbe(){
+            return enabled&&(settled==0||clock.getAsLong()-chosenAt>=PREFERENCE_NS);
+        }
+        private synchronized void selected(long ticket,boolean alternate,boolean refresh){
+            // Old in-flight replies cannot undo a more recent routing decision.
+            if(ticket<settled)return;
+            // Regular polling cannot pin the fallback indefinitely. A deliberate health
+            // check or a fresh salt read can renew it for the immediately following write.
+            if(alternate==preferBackup||refresh||needsProbe()||alternate!=backup)chosenAt=clock.getAsLong();
+            settled=ticket;
+            backup=alternate;
+        }
+        <T> T request(String method,boolean health,Exchange<T> exchange)throws Exception{
+            long ticket,start=clock.getAsLong();
+            boolean preferred;
+            synchronized(this){ticket=++issued;preferred=usingBackup();}
+            for(int attempt=0;attempt<2;attempt++){
+                if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
+                Route route=new Route(attempt==0?preferred:enabled&&!preferred,attempt!=0,alternateOrigin);
+                try{
+                    T value=exchange.run(route);
+                    if(!route.rejected&&!Thread.currentThread().isInterrupted())selected(ticket,route.backup,health||route.refresh);
+                    return value;
+                }catch(IOException e){
+                    if(attempt!=0||route.rejected||Thread.currentThread().isInterrupted()||!canRetryRead(e))throw e;
+                    if(!"GET".equals(method)&&(!enabled||route.beforeBody!=e))throw e;
+                    if(!enabled){
+                        // Preserve the single-origin fast reconnect policy when no alternate is configured.
+                        if((health&&!lostConnection(e))||clock.getAsLong()-start>3_000_000_000L)throw e;
+                        try{Thread.sleep(350);}
+                        catch(InterruptedException stop){Thread.currentThread().interrupt();throw e;}
+                    }
+                }
+            }
+            throw new AssertionError();
+        }
+    }
+    static <T> T routed(String method,boolean health,Exchange<T> exchange)throws Exception{
+        return ROUTES.request(method,health,exchange);
+    }
+    static <T> T contactRequest(String method,Exchange<T> exchange)throws Exception{
+        // Contact status itself is a POST. Resolve a cold route with an anonymous,
+        // idempotent read before sending any chat, location or media request body.
+        if("POST".equals(method)&&CONTACT_ROUTES.needsProbe()){
+            CONTACT_ROUTES.request("GET",true,route->{
+                JSONObject reply=exchange(route,route.origin(),"/v6/contact/health",null,null,"GET");
+                if(!Boolean.TRUE.equals(reply.opt("ok"))||!Integer.valueOf(1).equals(reply.opt("version"))
+                        ||!(reply.opt("readReceipts") instanceof Boolean))throw new Problem(200,"unexpected_response");
+                return reply;
+            });
+        }
+        return CONTACT_ROUTES.request(method,false,exchange);
+    }
 
     static String endpoint(String input) {
         String value = input.trim();
@@ -157,7 +266,22 @@ final class SyncPilot {
         return transport(host,path,request,token,request==null?"GET":"POST");
     }
     private static JSONObject transport(String host,String path,JSONObject request,String token,String method) throws Exception {
-        return send(method,()->exchange(host,path,request,token,method,10000,12000));
+        if(DEDICATED.equals(host)&&path.startsWith("/v6/contact/"))
+            return contactRequest(method,route->exchange(route,route.origin(),path,request,token,method));
+        if(DEDICATED.equals(host)&&(path.startsWith("/v3/")||path.startsWith("/v4/")||path.startsWith("/v5/"))){
+            // Registration and recovery login may start with a write, unlike password
+            // login which always reads its salt first. Choose a route without credentials.
+            if(request!=null&&ROUTES.needsProbe()&&("/v5/register".equals(path)||"/v3/login".equals(path)||"/v3/register".equals(path))){
+                SyncConnection.Service service=path.startsWith("/v5/")?SyncConnection.Service.ACCOUNT:SyncConnection.Service.BINDING;
+                if(!service.ready(checkService(service)))throw new Problem(503,"setup_required");
+            }
+            return routed(method,false,route->{
+                route.refresh=path.startsWith("/v5/password/salt?");
+                return exchange(route,route.origin(),path,request,token,method);
+            });
+        }
+        // The independent synthetic /api pilot retains its explicit origin and retry policy.
+        return send(method,()->exchange(new Route(false,false,null),endpoint(host),path,request,token,method));
     }
     interface Attempt { JSONObject run() throws Exception; }
 
@@ -175,27 +299,46 @@ final class SyncPilot {
         }
     }
     private static boolean canRetryRead(IOException e) {
-        return e instanceof java.net.SocketException || e instanceof java.net.UnknownHostException
-            || e instanceof java.net.SocketTimeoutException || lostConnection(e);
+        if(e instanceof Problem || certificateOrCancellation(e))return false;
+        Throwable cause=transportCause(e);
+        return cause instanceof java.net.SocketException || cause instanceof java.net.UnknownHostException
+            || cause instanceof java.net.SocketTimeoutException || cause instanceof java.io.EOFException;
     }
-    // On some devices a socket reset during the handshake is wrapped in SSLException.
-    // Don't infer a reset from arbitrary messages or treat certificate errors as transient.
+    private static boolean certificateOrCancellation(Throwable error){
+        for(int i=0;i<12&&error!=null;i++,error=error.getCause()){
+            if(error instanceof java.security.GeneralSecurityException||error instanceof javax.net.ssl.SSLPeerUnverifiedException||
+                error instanceof InterruptedException||error instanceof java.util.concurrent.CancellationException||
+                (error instanceof java.io.InterruptedIOException&&!(error instanceof java.net.SocketTimeoutException)))return true;
+        }
+        return error!=null;
+    }
+    // Some Android TLS providers nest socket failures under multiple SSL exceptions.
+    // Only use typed causes, never a fragment of a provider's localized error text.
+    private static Throwable transportCause(Throwable cause){
+        while(cause instanceof javax.net.ssl.SSLException&&cause.getCause()!=null)cause=cause.getCause();
+        return cause;
+    }
     static boolean lostConnection(Exception failure) {
-        Throwable cause=failure instanceof javax.net.ssl.SSLException ? failure.getCause() : failure;
+        if(certificateOrCancellation(failure))return false;
+        Throwable cause=transportCause(failure);
         return cause instanceof java.io.EOFException || (cause instanceof java.net.SocketException
             && !(cause instanceof java.net.ConnectException) && !(cause instanceof java.net.NoRouteToHostException));
     }
-    static JSONObject checkService(SyncConnection.Service service) throws Exception {
-        // Match the real transport's timeouts. This single attempt never attaches a session.
-        return exchange(DEDICATED,service.path,null,null,"GET",10000,12000);
+    static JSONObject checkService(SyncConnection.Service service,Route route) throws Exception {
+        // Match the real transport's timeouts. An anonymous probe never carries a session.
+        JSONObject response=exchange(route,route.origin(),service.path,null,null,"GET");
+        if(!service.ready(response))route.rejected=true;
+        return response;
     }
-    private static JSONObject exchange(String host,String path,JSONObject request,String token,String method,
-                                       int connectTimeout,int readTimeout) throws Exception {
-        HttpsURLConnection c=(HttpsURLConnection)new URL(endpoint(host)+path).openConnection();
+    static JSONObject checkService(SyncConnection.Service service) throws Exception {
+        return routed("GET",true,route->checkService(service,route));
+    }
+    private static JSONObject exchange(Route route,String host,String path,JSONObject request,String token,String method) throws Exception {
+        HttpsURLConnection c=(HttpsURLConnection)new URL(host+path).openConnection();
         c.setInstanceFollowRedirects(false);
         c.setUseCaches(false);
-        c.setConnectTimeout(connectTimeout);
-        c.setReadTimeout(readTimeout);
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(12000);
         c.setRequestProperty("User-Agent","PartnerSync-Android/1.0");
         c.setRequestProperty("Accept","application/json");
         c.setRequestProperty("Cache-Control","no-cache");
@@ -207,9 +350,9 @@ final class SyncPilot {
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type","application/json");
                 c.setFixedLengthStreamingMode(bytes.length);
-                try(OutputStream out=c.getOutputStream()){out.write(bytes);}
+                try(OutputStream out=route.output(c)){out.write(bytes);}
             }
-            int status=c.getResponseCode();
+            int status=route.status(c);
             if(status>=300&&status<400) throw unexpected(c,status,null);
             InputStream stream=status>=400?c.getErrorStream():c.getInputStream();
             ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -243,8 +386,9 @@ final class SyncPilot {
     }
     /** Display categories only: never pass through network exception text. */
     static String connectionMessage(Exception error) {
-        if(error instanceof java.net.UnknownHostException)return "找不到同步服务器的地址。";
-        if(error instanceof java.net.SocketTimeoutException)return "连接同步服务器超时。";
+        Throwable cause=certificateOrCancellation(error)?error:transportCause(error);
+        if(cause instanceof java.net.UnknownHostException)return "找不到同步服务器的地址。";
+        if(cause instanceof java.net.SocketTimeoutException)return "连接同步服务器超时。";
         if(lostConnection(error))return "连接中断，请切换网络后重试。";
         if(error instanceof javax.net.ssl.SSLException)return "无法验证同步服务器的安全连接。";
         if(error instanceof java.net.SocketException||error instanceof java.io.EOFException)return "当前网络无法连接同步服务器。";

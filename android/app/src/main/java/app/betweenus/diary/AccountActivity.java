@@ -427,7 +427,8 @@ public final class AccountActivity extends PrivatePartnerActivity {
         hideKeyboard();
         run("正在检查连接…",()->{
             String network=networkLabel();
-            String report=network+SyncConnection.report(language,SyncPilot::checkService);
+            String report=network+SyncConnection.report(language,SyncPilot::checkService)
+                +"\n\n"+(SyncPilot.usingBackup()?t("账号与手帐优先线路 · Pages"):t("账号与手帐优先线路 · 原域名"));
             return ()->privateDialog().setTitle(t("检查同步连接")).setMessage(report)
                 .setNeutralButton(t("重新检查"),(dialog,which)->checkConnection())
                 .setPositiveButton(t("关闭"),null).show();

@@ -1,10 +1,10 @@
-# 伴侣 · iPhone 2.7.9（48）
+# 伴侣 · iPhone 2.7.10（49）
 
-[本版说明 / Release notes](RELEASE-2.7.9.md) · [双端源码与构建 / Both clients and build steps](../README.md)
+[本版说明 / Release notes](RELEASE-2.7.10.md) · [双端源码与构建 / Both clients and build steps](../README.md)
 
-登录前可以检查连接，回到首页可手动同步。切换网络后重试待发手帐，日历和照片加载更顺畅。
+账号、配对和手帐共用优先线路，聊天独立选择线路。写入超时且结果不明时，先保留原请求，避免换线后重复提交。
 
-Check connectivity before signing in or sync from Home. Pending journal edits retry after a network change. The calendar and photos load more smoothly.
+Accounts, pairing and the journal share a preferred route. Chat selects its own route. A timeout with an uncertain result no longer triggers an immediate write on another route.
 
 <details>
 <summary>早期说明存档 · Earlier documentation (2.5.2 and older)</summary>

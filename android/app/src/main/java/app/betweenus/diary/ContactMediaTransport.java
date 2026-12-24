@@ -7,7 +7,7 @@ import java.io.OutputStream;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Fixed contact origin; no redirect, vendor URL, filename, or plaintext attachment bytes. */
+/** Fixed app origins; no redirect, vendor URL, filename, or plaintext attachment bytes. */
 final class ContactMediaTransport implements ContactMedia.Transport {
     interface Gate{void check()throws Exception;}
     private final String space,token;
@@ -24,7 +24,17 @@ final class ContactMediaTransport implements ContactMedia.Transport {
             !("media/capabilities".equals(path)&&!upload||path.startsWith("media/")&&SharedCipher.isID(path.substring(6)))||
             upload&&(ciphertext.length<=ContactMedia.OVERHEAD||ciphertext.length>ContactMedia.MAX_PACKET))throw new IllegalArgumentException();
         alive();gate.check();
-        HttpsURLConnection c=(HttpsURLConnection)new URL(SyncPilot.DEDICATED+"/v6/contact/"+path).openConnection();
+        ContactMedia.Reply reply=SyncPilot.contactRequest(method,route->{
+            // An upload may have awaited the anonymous contact probe before reaching us.
+            if(upload||route.retry){alive();gate.check();}
+            return exchange(route,method,path,ciphertext,responseLimit);
+        });
+        alive();gate.check();
+        return reply;
+    }
+    private ContactMedia.Reply exchange(SyncPilot.Route route,String method,String path,byte[] ciphertext,int responseLimit)throws Exception{
+        boolean upload=ciphertext!=null;
+        HttpsURLConnection c=(HttpsURLConnection)new URL(route.origin()+"/v6/contact/"+path).openConnection();
         c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(10_000);c.setReadTimeout(15_000);
         c.setRequestMethod(method);c.setRequestProperty("Authorization","Bearer "+token);
         c.setRequestProperty("X-Partner-Space",space);
@@ -35,11 +45,11 @@ final class ContactMediaTransport implements ContactMedia.Transport {
             if(upload){
                 c.setDoOutput(true);c.setRequestProperty("Content-Type","application/octet-stream");
                 c.setFixedLengthStreamingMode(ciphertext.length);
-                try(OutputStream out=c.getOutputStream()){
+                try(OutputStream out=route.output(c)){
                     for(int pos=0;pos<ciphertext.length;pos+=64*1024){alive();out.write(ciphertext,pos,Math.min(64*1024,ciphertext.length-pos));}
                 }
             }
-            int status=c.getResponseCode();
+            int status=route.status(c);
             if(status>=300&&status<400)throw new SyncPilot.Problem(status,"media_unavailable");
             int limit=status>=400?8192:responseLimit;
             long expected=c.getContentLengthLong();
@@ -54,7 +64,7 @@ final class ContactMediaTransport implements ContactMedia.Transport {
                         result.write(bytes,0,n);
                     }
                 }
-                alive();gate.check();
+                alive();
                 return new ContactMedia.Reply(status,result.toByteArray(),c.getContentType(),c.getHeaderField("X-Partner-Cipher-SHA256"));
             }
         }finally{c.disconnect();}

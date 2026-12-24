@@ -18,8 +18,8 @@ fi
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir "$1"
 out="$(cd "$1" && pwd)"
-version=2.7.9
-build=48
+version=2.7.10
+build=49
 if $upgrade; then
     name="Partner-iPhone-$version-upgrade"
     identifier=app.betweenus.offlinediary

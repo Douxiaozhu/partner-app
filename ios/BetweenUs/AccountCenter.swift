@@ -769,6 +769,8 @@ private struct SyncConnectionPanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var states: [Service: Status] = [:]
+    @State private var elapsed: [Service: Int] = [:]
+    @State private var prefersPages: Bool?
     @State private var operation: Task<Void, Never>?
 
     private var summary: String {
@@ -787,7 +789,14 @@ private struct SyncConnectionPanel: View {
                     ForEach(Service.allCases, id: \.self) { service in
                         row(service, states[service])
                     }
-                } footer: { Text(summary) }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if let prefersPages {
+                            Text(prefersPages ? L("账号与手帐优先线路 · Pages") : L("账号与手帐优先线路 · 原域名"))
+                        }
+                        Text(summary)
+                    }
+                }
                 if operation == nil && !states.isEmpty && !states.values.contains(.limited) {
                     Button(L("重试"), systemImage: "arrow.clockwise", action: check)
                 }
@@ -827,6 +836,10 @@ private struct SyncConnectionPanel: View {
                     }
                 }.font(.subheadline).foregroundStyle(.secondary)
             }
+            if let ms = elapsed[service] {
+                Spacer(minLength: 0)
+                Text(verbatim: "\(ms) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
         .animation(reduced ? nil : .smooth(duration: 0.2), value: status)
@@ -835,9 +848,25 @@ private struct SyncConnectionPanel: View {
     private func check() {
         guard operation == nil else { return }
         states = [:]
+        elapsed = [:]
+        prefersPages = nil
         operation = Task { @MainActor in
-            await SyncPilotWire.checkServices(update: { service, result in states[service] = result })
-            if !Task.isCancelled { operation = nil }
+            var start = ContinuousClock.now
+            await SyncPilotWire.checkServices(update: { service, result in
+                let now = ContinuousClock.now
+                switch result {
+                case .checking: start = now
+                case .skipped: break
+                default:
+                    let delta = start.duration(to: now).components
+                    elapsed[service] = max(1, Int(delta.seconds * 1000 + delta.attoseconds / 1_000_000_000_000_000))
+                }
+                states[service] = result
+            })
+            if !Task.isCancelled {
+                prefersPages = SyncPilotWire.usingBackup
+                operation = nil
+            }
         }
     }
 

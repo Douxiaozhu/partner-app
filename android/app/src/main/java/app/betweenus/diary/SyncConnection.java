@@ -24,7 +24,7 @@ final class SyncConnection {
         }
     }
 
-    interface Probe { JSONObject get(Service service) throws Exception; }
+    interface Probe { JSONObject get(Service service,SyncPilot.Route route) throws Exception; }
 
     static String report(String language,Probe probe) {
         StringBuilder text=new StringBuilder();
@@ -33,20 +33,15 @@ final class SyncConnection {
         for(Service service:Service.values()){
             String result;
             long start=System.nanoTime();
-            boolean skip=stop||start-began>25_000_000_000L;
-            boolean retried=false;
+            boolean skip=stop||Thread.currentThread().isInterrupted()||start-began>25_000_000_000L;
+            boolean[] retried={false};
             if(skip){result=LocalCopy.text(language,"未检查");allReady=false;}
             else try{
-                JSONObject json;
-                try{json=probe.get(service);}
-                catch(Exception interrupted){
-                    if(!SyncPilot.lostConnection(interrupted)||System.nanoTime()-start>3_000_000_000L||
-                       Thread.currentThread().isInterrupted())throw interrupted;
-                    try{Thread.sleep(350);}
-                    catch(InterruptedException cancel){Thread.currentThread().interrupt();throw interrupted;}
-                    retried=true;
-                    json=probe.get(service);
-                }
+                // The shared transport owns the entire retry budget, including a change of origin.
+                JSONObject json=SyncPilot.routed("GET",true,route->{
+                    retried[0]=route.retry;
+                    return probe.get(service,route);
+                });
                 boolean ready=service.ready(json);
                 allReady&=ready;
                 result=LocalCopy.text(language,ready?"连接正常":"服务未就绪");
@@ -57,7 +52,7 @@ final class SyncConnection {
                     stop=p.status==429;
                     result=stop?LocalCopy.text(language,"操作太频繁，请稍等片刻。"):SyncPilot.explain(language,p);
                 }else{
-                    // All three routes use one host. Do not wait for two more timeouts.
+                    // All three services share the same origins. Stop after a transport failure.
                     stop=true;
                     String key=SyncPilot.connectionMessage(error);
                     result=LocalCopy.text(language,key==null?"当前网络无法连接同步服务器。":key);
@@ -65,7 +60,7 @@ final class SyncConnection {
             }
             text.append(LocalCopy.text(language,service.title)).append(" · ").append(result);
             if(!skip)text.append("  ").append(Math.max(1L,(System.nanoTime()-start)/1_000_000L)).append(" ms");
-            if(retried)text.append(" · ").append(LocalCopy.text(language,"已重试一次"));
+            if(retried[0])text.append(" · ").append(LocalCopy.text(language,"已重试一次"));
             text.append("\n");
         }
         text.append("\n").append(LocalCopy.text(language,allReady?

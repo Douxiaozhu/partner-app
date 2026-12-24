@@ -1,6 +1,6 @@
 import Foundation
 
-/// Same pinned Partner HTTPS origin/bearer credentials as chat; no alternate hosting or fallback.
+/// Same fixed Partner service origins and bearer credentials as chat. Never use a media-supplied URL.
 struct ChatMediaTransport: Sendable {
     enum Route: Sendable {
         case capabilities
@@ -50,8 +50,7 @@ struct ChatMediaTransport: Sendable {
                 request.setValue("application/octet-stream",forHTTPHeaderField:"Content-Type")
                 request.httpBody=body
             }
-            let (bytes,response)=try await SyncPilotWire.boundedData(for:request,limit:cap)
-            guard let http=response as? HTTPURLResponse,http.url==url else {throw ChatMediaCodec.Failure.unavailable}
+            let (bytes,http)=try await SyncPilotWire.serviceData(for:request,limit:cap)
             return Reply(status:http.statusCode,contentType:http.mimeType?.lowercased(),
                          digest:http.value(forHTTPHeaderField:"X-Partner-Cipher-SHA256"),body:bytes)
         })
