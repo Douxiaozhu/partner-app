@@ -80,7 +80,7 @@ test("no account bearer, self-enrolment, stale approvals, disallowed territory o
     f.env.PILOT_REVIEW=grant;
     assert.equal((await f.call()).status,403);
   }
-  for(const country of ["US","CA","TW","SG","KR","CN","HK","RU","GB","CH","FR","DE","IS","NO","XX","T1",null]){
+  for(const country of ["CA","TW","SG","KR","CN","HK","RU","GB","CH","FR","DE","IS","NO","XX","T1",null]){
     f.env.PILOT_REVIEW=approved.replace("JP",country);
     assert.equal((await f.call({country})).status,403);
   }
@@ -95,6 +95,24 @@ test("no account bearer, self-enrolment, stale approvals, disallowed territory o
   assert.equal(f.reservations.length+f.calls.length,0);
   f.now--;
   assert.equal((await f.call()).status,200);
+});
+test("Japan and US require independent matching country reviews and ignore client country headers", async () => {
+  const f=fixture();
+  const usa=approved.replace(":JP:",":US:");
+  assert.equal((await f.call({country:"US"})).status,403);
+  f.env.PILOT_REVIEW=usa;
+  assert.equal((await f.call({country:"JP"})).status,403);
+  assert.equal((await f.call({country:"US",data:{...body,country:"US"}})).status,400);
+  assert.equal((await f.call({country:"US"})).status,200);
+  assert.equal(f.calls.length,1);
+  assert.ok(!f.calls[0].options.body.includes("adult-pro-unbilled"));
+  f.env.PILOT_REVIEW=approved+","+usa;
+  assert.equal((await f.call({country:"US"})).status,200);
+  assert.equal((await f.call({country:"JP"})).status,200);
+  assert.equal((await f.call({country:"CN"})).status,403);
+  assert.equal((await f.call({country:"GB"})).status,403);
+  assert.equal((await f.call({country:"us"})).status,403);
+  assert.equal(f.calls.length,3);
 });
 test("never forward journal text, history, cycle, custom values, extra properties or wrong content type",async()=>{
   const f=fixture();

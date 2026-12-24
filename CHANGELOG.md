@@ -7,6 +7,16 @@
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
+## 2.7.18 · 未发布的美国与日本内测
+
+[iPhone 57](ios/RELEASE-2.7.18.md) 和 [Android 体验版 61](android/RELEASE-2.7.18.md) 更新了[独立 Worker 授权步骤](server/ai/FREE.md)。原有账号、同步、备份、签名流程和日本授权保持兼容。
+
+- 简体中文　授权行按实际所在地生成。美国与日本分别审核，服务端每次核对网络来源，地区不符时保留本机回复。
+- 繁體中文　依實際所在地產生授權列，美國與日本分別審核。伺服器逐次核對連線地區。
+- English　The private developer pilot now supports separate approvals for the US and Japan. The Worker checks the network region on every call.
+- 日本語　米国と日本の開発者テストを地域別に承認し、接続元の地域を毎回確認します。
+- 한국어　미국과 일본의 개발자 테스트를 지역별로 승인하고 요청마다 접속 지역을 확인합니다.
+
 ## 2.7.17 · 未发布的免费话题内测
 
 [iPhone 56](ios/RELEASE-2.7.17.md) 和 [Android 体验版 60](android/RELEASE-2.7.17.md) 保留原应用标识、签名流程和本机回复。

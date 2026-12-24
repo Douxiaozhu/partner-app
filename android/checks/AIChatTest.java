@@ -23,7 +23,9 @@ public final class AIChatTest {
         }
         AIChat.Pilot pilot=new AIChat.Pilot("example",localToken);
         check(pilot.reviewID.equals("da8cff6a639f929f968f6f8710d9285f"));
-        check(pilot.approvalLine(java.time.LocalDate.of(2026,12,1)).equals("adult-pro-unbilled:JP:2026-12-01:"+pilot.reviewID));
+        check(pilot.approvalLine(AIChat.Pilot.Country.JP,java.time.LocalDate.of(2026,12,1)).equals("adult-pro-unbilled:JP:2026-12-01:"+pilot.reviewID));
+        check(pilot.approvalLine(AIChat.Pilot.Country.US,java.time.LocalDate.of(2026,12,1)).equals("adult-pro-unbilled:US:2026-12-01:"+pilot.reviewID));
+        check(AIChat.Pilot.Country.values().length==2);
         check(!new AIChat.Pilot("different",localToken).reviewID.equals(pilot.reviewID));
         AIChat.Selection picked=AIChat.select("zh-Hans","SYNTHETIC_DIARY private@example.invalid 约会",null);
         for(String tone:AIChat.TONES){

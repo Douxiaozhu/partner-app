@@ -35,14 +35,19 @@ enum AIChat {
         }
     }
 
+    enum PilotCountry: String, CaseIterable {
+        case usa = "US", japan = "JP"
+        var title: String { self == .usa ? L("美国（US）") : L("日本（JP）") }
+    }
+
     /// A private QA capability scoped to one login and one Workers subdomain.
     /// Only the approval fingerprint is displayed. Never forward a Partner session.
     struct Pilot {
         let origin, reviewID: String
         static let qaSubdomain = "douxiaozhudehao"
-        func approvalLine(on now:Date = Date()) -> String {
+        func approvalLine(for country:PilotCountry, on now:Date = Date()) -> String {
             let utc = ISO8601DateFormatter().string(from:now).prefix(10)
-            return "adult-pro-unbilled:JP:" + String(utc) + ":" + reviewID
+            return "adult-pro-unbilled:" + country.rawValue + ":" + String(utc) + ":" + reviewID
         }
         init?(slug:String, token:String?) {
             guard slug.range(of:#"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z"#,options:.regularExpression) != nil,

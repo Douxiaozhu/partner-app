@@ -29,8 +29,9 @@ final class AIChat {
     static final class Pilot {
         static final String QA_SUBDOMAIN="douxiaozhudehao";
         final String origin, reviewID;
-        String approvalLine(java.time.LocalDate day) {
-            return "adult-pro-unbilled:JP:"+day+":"+reviewID;
+        enum Country { US, JP }
+        String approvalLine(Country country,java.time.LocalDate day) {
+            return "adult-pro-unbilled:"+country.name()+":"+day+":"+reviewID;
         }
         Pilot(String slug,String token) throws Exception {
             if (slug==null || !slug.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"))

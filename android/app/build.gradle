@@ -7,8 +7,8 @@ android {
         applicationId 'app.betweenus.diary'
         minSdk 26
         targetSdk 36
-        versionCode 60
-        versionName '2.7.17-preview'
+        versionCode 61
+        versionName '2.7.18-preview'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8

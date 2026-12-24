@@ -8,6 +8,7 @@ struct AIChatView: View {
     @FocusState private var writing: Bool
     @State private var channel = AIChat.Channel.local
     @State private var setup = false
+    @State private var country: AIChat.PilotCountry?
     @State private var pilot: AIChat.Pilot?
     @State private var review: AIChat.Selection?
     @State private var tone = AIChat.Tone.warm
@@ -94,6 +95,7 @@ struct AIChatView: View {
                     }
                     Button {
                         writing = false
+                        country = nil
                         setup = true
                     } label: {
                         Label(L("Gemini 免费内测"),systemImage:pilot == nil ? "lock.shield" : "checkmark")
@@ -157,16 +159,34 @@ struct AIChatView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(L("仅限身在日本、年满 18 岁的开发人员内测。请勿在手机中填写 API 密钥。"))
+                    Text(L("仅限身在美国或日本、年满 18 岁的开发人员。请按实际所在地获取授权行，请勿输入 API 密钥。"))
                 }
                 if account.session == nil {
                     Text(L("请登录后重试，或使用本机模拟。"))
                 } else if let access = AIChat.Pilot(slug:AIChat.Pilot.qaSubdomain,token:account.session?.token) {
                     Section {
-                        Text(verbatim:access.origin).font(.footnote.monospaced())
-                        Text(verbatim:access.approvalLine()).font(.callout.monospaced()).textSelection(.enabled)
-                    } header: { Text(verbatim:"PILOT_REVIEW") }
-                      footer: { Text(L("管理员核实后可复制整行到 Cloudflare，授权自当天起有效七个 UTC 日。切换模式不会发送数据。")) }
+                        ForEach(AIChat.PilotCountry.allCases,id:\.self) { option in
+                            Button {
+                                country = option
+                            } label: {
+                                HStack {
+                                    Text(option.title)
+                                    Spacer()
+                                    Image(systemName:country == option ? "checkmark.circle.fill" : "circle")
+                                }
+                            }
+                            .accessibilityAddTraits(country == option ? .isSelected : [])
+                        }
+                    } header: { Text(L("实际测试地区")) }
+                      footer: { Text(L("服务器会核对网络所在地区。更换地区后需要重新授权。")) }
+                    if let country {
+                        Section {
+                            Text(verbatim:access.approvalLine(for:country)).font(.callout.monospaced())
+                                .textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                            Text(verbatim:access.origin).font(.footnote.monospaced()).foregroundStyle(.secondary)
+                        } header: { Text(verbatim:"PILOT_REVIEW") }
+                          footer: { Text(L("管理员核实后可复制整行到 Cloudflare，授权自当天起有效七个 UTC 日。切换模式不会发送数据。")) }
+                    }
                     Button(L("使用话题模式")) {
                         guard scene == .active, job == nil else { return }
                         pilot = access
@@ -176,7 +196,7 @@ struct AIChatView: View {
                         issue = nil
                         topicsVisible = true
                         setup = false
-                    }
+                    }.disabled(country == nil)
                 }
             }.navigationTitle(L("Gemini 免费内测")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.cancellationAction) { Button(L("取消")) { setup = false } } }

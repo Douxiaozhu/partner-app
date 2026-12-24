@@ -1475,21 +1475,29 @@ public final class MainActivity extends Activity {
                 String session=new SharedSecureStore(getApplicationContext()).get("last_session");
                 if(session==null)throw new PartnerAI.Problem(401);
                 AIChat.Pilot access=new AIChat.Pilot(AIChat.Pilot.QA_SUBDOMAIN,new JSONObject(session).optString("token"));
-                LinearLayout info=column();info.setPadding(dp(22),dp(12),dp(22),0);
-                hint(info,t("仅限身在日本、年满 18 岁的开发人员内测。请勿在手机中填写 API 密钥。"));
-                hint(info,access.origin);
-                info.addView(label("PILOT_REVIEW",13,muted,true));
-                TextView id=label(access.approvalLine(java.time.LocalDate.now(java.time.ZoneOffset.UTC)),15,ink,true);
-                id.setTextIsSelectable(true);id.setSaveEnabled(false);info.addView(id);
-                hint(info,t("管理员核实后可复制整行到 Cloudflare，授权自当天起有效七个 UTC 日。切换模式不会发送数据。"));
-                ScrollView sheet=new ScrollView(MainActivity.this);sheet.addView(info);
-                show(new PrivateBuilder().setTitle(t("Gemini 免费内测")).setView(sheet)
-                    .setNegativeButton(t("取消"),null).setPositiveButton(t("使用话题模式"),(a,b)->{
+                show(new PrivateBuilder().setTitle(t("实际测试地区"))
+                    .setItems(new String[]{t("美国（US）"), t("日本（JP）")},(dialog,n)->{
                         if(!ready() || pending!=null)return;
-                        pilot=access;channel=AIChat.Channel.GUIDED;
-                        choice=null;history.clear();issue=null;showTopics=true;refresh();
-                    }));
+                        showPilotLine(access,n==0 ? AIChat.Pilot.Country.US : AIChat.Pilot.Country.JP);
+                    }).setNegativeButton(t("取消"),null));
             } catch(Exception error){toast(t("请登录后重试，或使用本机模拟。"));}
+        }
+        void showPilotLine(AIChat.Pilot access,AIChat.Pilot.Country country) {
+            LinearLayout info=column();info.setPadding(dp(22),dp(12),dp(22),0);
+            hint(info,t("仅限身在美国或日本、年满 18 岁的开发人员。请按实际所在地获取授权行，请勿输入 API 密钥。"));
+            hint(info,t("服务器会核对网络所在地区。更换地区后需要重新授权。"));
+            hint(info,access.origin);
+            info.addView(label("PILOT_REVIEW",13,muted,true));
+            TextView id=label(access.approvalLine(country,java.time.LocalDate.now(java.time.ZoneOffset.UTC)),15,ink,true);
+            id.setTextIsSelectable(true);id.setSaveEnabled(false);info.addView(id);
+            hint(info,t("管理员核实后可复制整行到 Cloudflare，授权自当天起有效七个 UTC 日。切换模式不会发送数据。"));
+            ScrollView sheet=new ScrollView(MainActivity.this);sheet.addView(info);
+            show(new PrivateBuilder().setTitle(t("Gemini 免费内测")).setView(sheet)
+                .setNegativeButton(t("取消"),null).setPositiveButton(t("使用话题模式"),(a,b)->{
+                    if(!ready() || pending!=null)return;
+                    pilot=access;channel=AIChat.Channel.GUIDED;
+                    choice=null;history.clear();issue=null;showTopics=true;refresh();
+                }));
         }
         void reviewPilot(String question,AIChat.Selection next) {
             AIChat.Pilot access=pilot;

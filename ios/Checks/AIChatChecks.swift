@@ -11,7 +11,9 @@ enum AIChatChecks {
         }
         let pilot = AIChat.Pilot(slug:"example",token:localToken)!
         precondition(pilot.reviewID == "da8cff6a639f929f968f6f8710d9285f")
-        precondition(pilot.approvalLine(on:Date(timeIntervalSince1970:0)) == "adult-pro-unbilled:JP:1970-01-01:" + pilot.reviewID)
+        precondition(pilot.approvalLine(for:.japan,on:Date(timeIntervalSince1970:0)) == "adult-pro-unbilled:JP:1970-01-01:" + pilot.reviewID)
+        precondition(pilot.approvalLine(for:.usa,on:Date(timeIntervalSince1970:0)) == "adult-pro-unbilled:US:1970-01-01:" + pilot.reviewID)
+        precondition(AIChat.PilotCountry(rawValue:"GB") == nil && AIChat.PilotCountry(rawValue:"CN") == nil)
         precondition(AIChat.Pilot(slug:"different",token:localToken)!.reviewID != pilot.reviewID)
         let picked = AIChat.select("SYNTHETIC_DIARY private@example.invalid 约会",after:nil)!
         let task = AIChat.Request.guided(picked,.simplified)

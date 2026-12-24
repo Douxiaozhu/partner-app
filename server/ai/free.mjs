@@ -4,10 +4,10 @@ import { validatePilot, chatPrompt, chatText } from "./chat.mjs";
 export { AIQuota } from "./quota.mjs";
 
 const model = "gemini-3.1-flash-lite";
-// This private pilot is limited to reviewed adult developers physically in Japan.
+// This private pilot is limited to reviewed adult developers physically in Japan or the United States. Each approval is for one country.
 const week = 7 * 86400000;
 function reviewed(value, country, subject, now) {
-  if (country !== 'JP' || typeof value !== "string" || value.length > 160) return false;
+  if ((country !== "JP" && country !== "US") || typeof value !== "string" || value.length > 160) return false;
   const grants = value.split(",");
   if (grants.length > 2) return false;
   return grants.some(grant => {
