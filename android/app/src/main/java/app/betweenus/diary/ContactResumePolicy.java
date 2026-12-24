@@ -4,6 +4,52 @@ import java.io.IOException;
 
 /** Local state policies. No storage, transport, or Android lifecycle dependencies. */
 final class ContactResumePolicy {
+    static boolean limited(Exception failure){
+        return failure instanceof SyncPilot.Problem&&((SyncPilot.Problem)failure).status==429||
+            failure instanceof ContactChat.Problem&&((ContactChat.Problem)failure).status==429;
+    }
+    static final class RecheckingAccess extends IOException {}
+    static boolean recoverable(Exception failure){
+        if(failure instanceof RecheckingAccess)return true;
+        if(failure instanceof SyncPilot.Problem){
+            SyncPilot.Problem p=(SyncPilot.Problem)failure;
+            return p.status==408||p.status==429||p.status>=500&&p.status<=599||
+                p.status==409&&"upload_pending".equals(p.code);
+        }
+        if(failure instanceof ContactChat.Problem){
+            ContactChat.Problem p=(ContactChat.Problem)failure;
+            return p.status==408||p.status==429||p.status>=500&&p.status<=599;
+        }
+        return failure instanceof IOException&&SyncPilot.canRetryRead((IOException)failure);
+    }
+    /** One object per explicitly submitted, immutable operation. Never arm a plain draft. */
+    static final class Retry {
+        private final long created;
+        private long next=Long.MAX_VALUE;
+        private int retries;
+        private boolean limited;
+        Retry(long now){created=now;}
+        void failed(Exception error,long now){
+            if(!recoverable(error)){next=Long.MAX_VALUE;return;}
+            limited=limited(error);
+            next=now+(limited?70_000L:2_000L<<retries);
+        }
+        void interrupted(long now){if(!limited)next=now;}
+        void connected(long now){if(!limited&&next!=Long.MAX_VALUE)next=now;}
+        boolean take(long now){
+            if(retries>=4||now<created||now-created>=OneDraft.TTL||now<next)return false;
+            retries++;next=Long.MAX_VALUE;limited=false;return true;
+        }
+    }
+    static final class Network {
+        private Object current;
+        private boolean validated;
+        boolean observe(Object link,boolean internet,boolean verified){
+            if(!internet){if(link.equals(current))current=null;return false;}
+            boolean changed=!link.equals(current)||verified&&!validated;
+            current=link;validated=verified;return changed;
+        }
+    }
     static final class OneDraft<T>{
         static final long TTL=15L*60*1000;
         private String scope;

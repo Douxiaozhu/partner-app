@@ -85,7 +85,18 @@ final class DiaryStore {
         }
     }
 
-    DiaryModel load() throws Exception {
+    DiaryModel load() throws Exception {return load(false);}
+
+    /** Read only the original, atomically committed local book. Photo IDs are
+     * immutable. Do the expensive encoding outside IO and recheck the revision
+     * before uploading, so an edit never waits for the network or the KDF. */
+    void writePrivateStream(OutputStream stream)throws Exception{
+        if(isMirror())throw new IOException("paired book");
+        DiaryModel snapshot=load(true);
+        DiaryBackup.write(snapshot,stream,key->new FileInputStream(photo(key)));
+    }
+
+    private DiaryModel load(boolean snapshot) throws Exception {
         synchronized(IO){
             ensureMirrorRoot();
             DiaryModel result;
@@ -96,9 +107,10 @@ final class DiaryStore {
                     put(json,"format",FORMAT);
                     result=DiaryModel.readModel(json,false);
                     result.validateReferences();
-                    migrateLegacyMedia(result.usedMedia());
+                    if(!snapshot)migrateLegacyMedia(result.usedMedia());
                     requireFiles(result.usedMedia());
                 }else{
+                    if(snapshot)throw new IOException("not migrated");
                     try(Imported converted=readBackup(in,null)){
                         converted.apply();
                         result=converted.model;
@@ -109,6 +121,7 @@ final class DiaryStore {
                 if(base.exists() || new File(base.getPath()+".bak").exists())throw e;
                 result=new DiaryModel();
             }
+            if(snapshot)return result;
             previousPhotos=result.usedMedia();
             cleanOldOrphans(previousPhotos);
             if(!migrated) ReminderReceiver.refresh(app,this,result);

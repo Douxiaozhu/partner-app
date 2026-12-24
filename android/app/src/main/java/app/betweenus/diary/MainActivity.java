@@ -331,7 +331,7 @@ public final class MainActivity extends Activity {
             private void changed(android.net.Network net,boolean internet,boolean validated){
                 journalHandler.post(()->{
                     if(journalConnection!=this||!alive()||!started)return;
-                    if(journalSchedule.networkChanged(net,internet,validated))queueJournal(0);
+                    if(journalSchedule.networkChanged(net,internet,validated)){queueJournal(0);schedulePrivateBackup(1200);}
                 });
             }
             @Override public void onCapabilitiesChanged(android.net.Network net,android.net.NetworkCapabilities flags){
@@ -3211,6 +3211,7 @@ public final class MainActivity extends Activity {
                 usage.setText(tf("照片占用 %1$s",android.text.format.Formatter.formatShortFileSize(this,bytes)));});
         });
         backupPrompt(content,System.currentTimeMillis());
+        entry(content,t("个人加密云备份"),cloudConfigured()?t("私人手帐与轨迹 · 仅本人可恢复"):t("此版本尚未接入个人云备份。"),this::openPrivateBackup);
         entry(content,t("导出本地备份"),tf("%1$d 张照片 · 保存到你选择的文件位置",model.usedMedia().size()),this::exportPicker);
         entry(content,t("从备份恢复"),t("支持 Android v1–v3 与 iPhone v1–v5"),this::importPicker);
         hint(content,t("可选择导出普通备份或口令加密备份。只想留在本机时，请选择设备文件夹。"));
@@ -3803,6 +3804,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop(){
         journalVisible.set(false);journalSchedule.stopped();endJournalTap();journalHandler.removeCallbacks(journalTick);stopJournalConnectionWatcher();
+        privateEpoch++;journalHandler.removeCallbacks(privateBackupTick);
+        if(backupSheet!=null){backupSheet.dismiss();backupSheet=null;}
         started=false;stoppedAt=SystemClock.elapsedRealtime();
         if(lockEnabled()){
             privacyCover=true;
@@ -3855,6 +3858,7 @@ public final class MainActivity extends Activity {
     }
     private void runAfterUnlock(){
         if(!started||isLocked()||!alive())return;
+        schedulePrivateBackup(1200);
         restoreExternalWindows();
         Runnable pending=afterUnlock;afterUnlock=null;
         if(pending!=null)pending.run();
@@ -4163,10 +4167,235 @@ public final class MainActivity extends Activity {
             imageGroup="";imageRecord="";openPhotoRecord(section,record);error(t("这个设备没有可用的文件选择器。"));
         }
     }
+    // Runs independently of paired-journal delivery and chat. Neither the
+    // encryption pass nor a network timeout occupies the local editor queue.
+    private static final java.util.concurrent.ExecutorService PRIVATE_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile long privateEpoch;
+    private long nextBackup,privateLimited;
+    private boolean privateRunning,privateDirty;
+    private Dialog backupSheet;
+    private static boolean cloudConfigured(){
+        String origin=SyncPilot.CONTACT_PREFERRED_ORIGIN;
+        return origin!=null&&origin.matches("https://partner-contact-direct(?:-[a-z0-9]+)?[.]pages[.]dev");
+    }
+    private void showBackupSheet(SheetDialog sheet,Runnable clear){
+        sheet.setOnDismissListener(d->{
+            if(backupSheet==sheet)backupSheet=null;
+            if(clear!=null)clear.run();
+        });
+        backupSheet=sheet;sheet.show();
+    }
+    private boolean privateReady(){return alive()&&started&&journalVisible.get()&&!isLocked()&&model!=null;}
+    private void schedulePrivateBackup(long delay){
+        if(!cloudConfigured()||!privateReady())return;
+        if(privateRunning){privateDirty=true;return;}
+        long earliest=Math.max(privateLimited,nextBackup)-SystemClock.elapsedRealtime();
+        journalHandler.removeCallbacks(privateBackupTick);
+        journalHandler.postDelayed(privateBackupTick,Math.max(delay,earliest));
+    }
+    private final Runnable privateBackupTick=()->sendPrivateBackup(false);
+    private PrivateCloud cloudSession(long epoch)throws Exception{
+        return new PrivateCloud(getApplicationContext(),()->epoch==privateEpoch&&journalVisible.get());
+    }
+    private void sendPrivateBackup(boolean manual){
+        if(!cloudConfigured()||!privateReady()||privateRunning)return;
+        if(SystemClock.elapsedRealtime()<privateLimited){
+            if(manual)toast(privateError(429));
+            schedulePrivateBackup(1500);return;
+        }
+        if(busy||waitingForWrite||receivingMirror||backupSheet!=null&&backupSheet.isShowing()){
+            schedulePrivateBackup(4000);return;
+        }
+        long epoch=privateEpoch;
+        privateRunning=true;privateDirty=false;
+        if(manual)toast(t("正在准备备份…"));
+        PRIVATE_IO.execute(()->{
+            int status=0;
+            try{
+                PrivateCloud session=cloudSession(epoch);
+                if(session.active())session.upload();
+            }catch(Exception failure){status=PrivateCloud.issue(failure);}
+            catch(OutOfMemoryError large){status=413;}
+            final int result=status;
+            runOnUiThread(()->{
+                privateRunning=false;
+                long now=SystemClock.elapsedRealtime();
+                if(result==429)privateLimited=now+90_000;
+                nextBackup=now+20_000;
+                if(!privateReady())return;
+                if(privateDirty||result==409)schedulePrivateBackup(5000);
+                else if(result<0||result==429||result>=500)schedulePrivateBackup(90_000);
+                if(manual&&epoch==privateEpoch){
+                    if(result==0)openPrivateBackup();else error(privateError(result));
+                }
+            });
+        });
+    }
+    private String privateError(int issue){
+        switch(issue){
+            case 401:case 403:return t("请先登录本人账号并完善资料。");
+            case 404:return t("未找到匹配的备份，请核对账号和恢复密钥。");
+            case 409:return t("本机数据或账号已改变，请重新操作。");
+            case 412:return t("云端备份已变化，已停止上传。请先导出本机备份，再用原密钥恢复。");
+            case 413:return t("个人备份过大，请先导出本地备份。云端上限为 64 MiB。");
+            case 429:return t("操作过于频繁，请稍后再试。");
+            default:return t("个人备份未完成，请检查网络、恢复密钥和本机空间。");
+        }
+    }
+    private void openPrivateBackup(){
+        if(!cloudConfigured()){toast(t("此版本尚未接入个人云备份。"));return;}
+        if(!privateReady())return;
+        if(privateRunning){toast(t("正在处理文件。"));return;}
+        long epoch=privateEpoch;
+        privateRunning=true;
+        PRIVATE_IO.execute(()->{
+            try{
+                PrivateCloud session=cloudSession(epoch);
+                runOnUiThread(()->{endPrivateWork();if(epoch==privateEpoch&&privateReady())showPrivateBackup(session);});
+            }catch(Exception e){privateFailure(epoch,e);}
+        });
+    }
+    private void endPrivateWork(){
+        privateRunning=false;
+        if(privateDirty){privateDirty=false;schedulePrivateBackup(2500);}
+    }
+    private void privateFailure(long epoch,Exception failure){
+        int status=PrivateCloud.issue(failure);
+        runOnUiThread(()->{
+            if(status==429)privateLimited=SystemClock.elapsedRealtime()+90_000;
+            endPrivateWork();
+            if(epoch==privateEpoch&&privateReady())error(privateError(status));
+        });
+    }
+    private String privateScope(){
+        return t("开启后，回到应用或网络恢复时会自动加密备份本机私人手帐、礼物、胶囊、照片和此账号的历史轨迹。不会发送给伴侣。");
+    }
+    private void showPrivateBackup(PrivateCloud session){
+        PrivateBackup.State state=session.state;
+        LinearLayout area=dialogBody();
+        SheetDialog sheet=new SheetDialog(t("个人加密云备份"),area,null,null,true);
+        section(area,tf("伴侣 ID · %1$s",session.number));
+        hint(area,privateScope());
+        hint(area,t("恢复需要本人登录和独立恢复密钥。密钥丢失后无法找回。"));
+        hint(area,t("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"));
+        section(area,t(session.active()&&state!=null&&!state.conflict?"自动云备份已开启":"自动云备份已暂停"));
+        if(state!=null&&state.saved>0)
+            hint(area,tf("最近的备份版本 · %1$s",java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(state.saved))));
+        if(state!=null&&state.issue!=0)hint(area,privateError(state.issue));
+        if(session.active()){
+            if(!state.conflict)action(area,t("立即云备份"),()->{sheet.dismiss();sendPrivateBackup(true);},true);
+            action(area,t("暂停自动云备份"),()->{sheet.dismiss();setPrivateConsent(session,false,null);},false);
+        }else if(state==null||!state.conflict){
+            action(area,t("开启个人云备份"),()->{sheet.dismiss();confirmPrivateConsent(session);},true);
+        }
+        action(area,t("用恢复密钥下载"),()->{sheet.dismiss();askPrivateKey(session);},false);
+        showBackupSheet(sheet,null);
+    }
+    private void confirmPrivateConsent(PrivateCloud session){
+        String generated=session.state==null?PrivateBackup.generate():null;
+        LinearLayout area=dialogBody();
+        section(area,tf("伴侣 ID · %1$s",session.number));hint(area,privateScope());
+        if(generated!=null){
+            hint(area,t("请单独抄存以下 64 位密钥，不要发给任何人。丢失后无法找回。"));
+            TextView key=label(generated.replaceAll("(.{16})(?!$)","$1\n"),17,ink,true);
+            key.setTypeface(Typeface.MONOSPACE);key.setSaveEnabled(false);
+            key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            area.addView(key,-1,-2);
+        }
+        android.widget.CheckBox saved=new android.widget.CheckBox(this);
+        saved.setText(t("我已保存恢复密钥，并同意备份上述内容"));
+        saved.setTextColor(ink);saved.setSaveEnabled(false);area.addView(saved,-1,-2);
+        SheetDialog sheet=new SheetDialog(t("个人加密云备份"),area,t("开启"),(dialog,v)->{
+            if(!saved.isChecked()){saved.setError(t("请先确认已保存密钥。"));return;}
+            dialog.dismiss();setPrivateConsent(session,true,generated);
+        },true);
+        showBackupSheet(sheet,area::removeAllViews);
+    }
+    private void setPrivateConsent(PrivateCloud session,boolean enabled,String generated){
+        if(!privateReady()||privateRunning)return;
+        long epoch=privateEpoch;
+        privateRunning=true;
+        PRIVATE_IO.execute(()->{
+            try{
+                session.consent(enabled,generated);
+                runOnUiThread(()->{
+                    endPrivateWork();
+                    if(epoch!=privateEpoch||!privateReady())return;
+                    if(enabled)sendPrivateBackup(true);else toast(t("自动云备份已暂停"));
+                });
+            }catch(Exception e){privateFailure(epoch,e);}
+        });
+    }
+    private void askPrivateKey(PrivateCloud session){
+        if(SystemClock.elapsedRealtime()<privateLimited){toast(privateError(429));return;}
+        LinearLayout area=dialogBody();
+        section(area,tf("伴侣 ID · %1$s",session.number));
+        hint(area,t("下载并核对后，还需确认才会替换本机私人手帐。"));
+        EditText input=field(area,t("64 位恢复密钥"),"",false);
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setSaveEnabled(false);input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        SheetDialog sheet=new SheetDialog(t("用恢复密钥下载"),area,t("读取"),(dialog,v)->{
+            String recovery=input.getText().toString().trim().replaceAll("\\s+","");
+            if(!PrivateBackup.validKey(recovery)){input.setError(t("请输入 64 位小写十六进制密钥。"));return;}
+            if(!privateReady()||privateRunning)return;
+            dialog.dismiss();privateRunning=true;
+            long epoch=privateEpoch;
+            toast(t("正在核对个人备份…"));
+            PRIVATE_IO.execute(()->{
+                try{
+                    PrivateCloud.Prepared ready=session.download(recovery);
+                    runOnUiThread(()->{
+                        endPrivateWork();
+                        if(epoch!=privateEpoch||!privateReady()){PRIVATE_IO.execute(ready::close);return;}
+                        confirmPrivateRestore(ready);
+                    });
+                }catch(Exception e){privateFailure(epoch,e);}
+                catch(OutOfMemoryError large){privateFailure(epoch,new PrivateBackup.TooLarge());}
+            });
+        },true);
+        showBackupSheet(sheet,()->input.getText().clear());
+    }
+    private void confirmPrivateRestore(PrivateCloud.Prepared ready){
+        long epoch=privateEpoch;
+        boolean[] accepted={false};
+        AlertDialog dialog=new PrivateBuilder().setTitle(t("确认替换本机私人手帐？"))
+            .setMessage(tf("备份中有 %1$d 次约会、%2$d 张照片和 %3$d 条轨迹。将替换私人手帐及同一约会的轨迹。共同手帐不变，自动云备份将暂停。",
+                ready.staged.model.list("dates").size(),ready.staged.model.usedMedia().size(),ready.tracks.size()))
+            .setNegativeButton(t("取消"),null).setPositiveButton(t("确认替换"),(d,w)->{
+                DiaryModel local=disk.isMirror()?personalExpenses:model;
+                if(!privateReady()||epoch!=privateEpoch||busy||privateRunning||waitingForWrite||receivingMirror||
+                    local==null||local.archived()||editorOwner!=null||pages.top()!=null){
+                    error(t("现在无法替换手帐。"));return;
+                }
+                accepted[0]=true;privateRunning=true;busy=true;showBackupProgress(t("正在恢复备份…"));
+                PRIVATE_IO.execute(()->{
+                    boolean done=false;
+                    try{ready.apply();done=true;rememberBackupBaseline(ready.staged.model);}
+                    catch(Exception | OutOfMemoryError failure){/* Show only a generic, localized error. */}
+                    finally{ready.close();}
+                    final boolean restored=done;
+                    runOnUiThread(()->{
+                        if(!alive())return;
+                        busy=false;endPrivateWork();closeBackupProgress();
+                        if(restored){
+                            if(disk.isMirror())personalExpenses=ready.staged.model;
+                            else{disk=ready.disk;model=ready.staged.model;}
+                            photoCache.evictAll();redraw();showWhenUnlocked(()->toast(t("备份已恢复。")));
+                        }else showWhenUnlocked(()->error(t("现在无法替换手帐。")));
+                    });
+                });
+            }).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d->{if(backupSheet==dialog)backupSheet=null;if(!accepted[0])PRIVATE_IO.execute(ready::close);});
+        backupSheet=dialog;showDangerConfirmation(dialog);
+    }
+
     private SharedPreferences backupPrefs(){return getSharedPreferences("backupNudge",MODE_PRIVATE);}
     private int backupInterval(){return BackupNudge.interval(backupPrefs().getInt("days",BackupNudge.DEFAULT_DAYS));}
     /** Set only on the serial worker after a successful load or durable change. */
     private void rememberBackupBaseline(DiaryModel source){
+        journalHandler.post(()->schedulePrivateBackup(6000));
         SharedPreferences p=backupPrefs();
         long first=p.getLong("firstContentAt",0);
         if(BackupNudge.hasContent(source)){

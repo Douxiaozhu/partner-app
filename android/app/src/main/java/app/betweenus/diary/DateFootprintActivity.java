@@ -57,7 +57,7 @@ public final class DateFootprintActivity extends PrivatePartnerActivity {
         }catch(IllegalArgumentException invalid){finish();return;}
         LinearLayout main=PartnerContactActivity.secureColumn(this,"约会足迹采样");
         PartnerContactActivity.label(main,"默认不采集。主动开启后，仅本页在前台时采第一笔，随后每隔 5 分钟尝试采一笔；退出、锁屏或停止后不补记。");
-        PartnerContactActivity.label(main,"原始点位加密留在手机，不同步、不备份。只有你选中的地点，在确认后才写入约会。");
+        PartnerContactActivity.label(main,"原始点位在本机加密。仅开启个人云备份时，当前账号的历史轨迹会加密备份。只有确认的地点会写入约会。");
         status=PartnerContactActivity.label(main,"正在读取本机采样…");
         start=PartnerContactActivity.button(main,"开始五分钟采样…",this::confirmStart);start.setEnabled(false);
         end=PartnerContactActivity.button(main,"停止采样",()->stop("已停止采样。"));end.setVisibility(View.GONE);

@@ -20,21 +20,54 @@ final class SyncPilot {
     static final String DEDICATED = "https://partner-sync.shidoudou.ccwu.cc";
     // Fixed by the build. Never learned from a login response, redirect or user setting.
     static final String BACKUP_ORIGIN="https://partner-shared-space.pages.dev";
-    // Contact and attachments have their own Worker and must never go to Pages.
-    static final String CONTACT_BACKUP_ORIGIN="https://sync2.shidoudou.ccwu.cc";
+    // The nested class can initialize before SyncPilot. Early access without
+    // an installed asset freezes the original routes for this whole process.
+    static final class Installation {
+        interface Assets { InputStream open(String name) throws IOException; }
+        private static boolean frozen;
+        private static String preferred;
+        private Installation(){}
+
+        static String read(Assets assets) {
+            try(InputStream stream=assets.open("partner-contact-production.txt")){
+                // The DNS label has a 22-byte prefix, optional dash and up to
+                // 40 suffix bytes. Reject every extra byte, including a newline.
+                int max="https://".length()+63+".pages.dev".length();
+                StringBuilder text=new StringBuilder(max);
+                int next;
+                while((next=stream.read())!=-1){
+                    if(next<33||next>126||text.length()==max)return null;
+                    text.append((char)next);
+                }
+                String origin=text.toString();
+                return origin.matches("https://partner-contact-direct(?:-[a-z0-9]{1,40})?[.]pages[.]dev")?origin:null;
+            }catch(IOException|RuntimeException missing){return null;}
+        }
+        static synchronized void load(Assets assets){
+            if(frozen)return;
+            frozen=true;
+            preferred=read(assets);
+        }
+        private static synchronized String freeze(){frozen=true;return preferred;}
+    }
+    static final String CONTACT_PREFERRED_ORIGIN=Installation.freeze();
     private static final String HOST = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
     private static final int RESPONSE_MAX = 1024 * 1024;
     // When configured, prefer the default Pages origin. Keep the original domain
     // as the recovery route, without changing account or on-disk scope identifiers.
     private static final Routes ROUTES=new Routes(validBackup(BACKUP_ORIGIN),true,System::nanoTime);
-    private static final Routes CONTACT_ROUTES=new Routes(validBackup(CONTACT_BACKUP_ORIGIN)
-        && !CONTACT_BACKUP_ORIGIN.equals(BACKUP_ORIGIN),false,System::nanoTime,CONTACT_BACKUP_ORIGIN);
+    private static final String CONTACT_SECONDARY="https://sync2.shidoudou.ccwu.cc";
+    private static final boolean CONTACT_DIRECT=validBackup(CONTACT_PREFERRED_ORIGIN)
+        && !CONTACT_PREFERRED_ORIGIN.equals(BACKUP_ORIGIN);
+    private static final Routes CONTACT_ROUTES=new Routes(true,CONTACT_DIRECT,System::nanoTime,
+        CONTACT_DIRECT?CONTACT_PREFERRED_ORIGIN:CONTACT_SECONDARY);
 
     private static boolean validBackup(String origin) {
         return origin!=null && !origin.equals(DEDICATED) && origin.length()<=261
             && origin.matches("https://"+HOST+"(?:\\."+HOST+")+");
     }
     static boolean usingBackup(){return ROUTES.usingBackup();}
+    static void contactNetworkChanged(){CONTACT_ROUTES.recheck();}
 
     // All mutable state below belongs to one network attempt. Keep the write boundary
     // at getOutputStream: even a failed first write may have reached the server.
@@ -79,6 +112,10 @@ final class SyncPilot {
         synchronized boolean needsProbe(){
             return enabled&&(settled==0||clock.getAsLong()-chosenAt>=PREFERENCE_NS);
         }
+        synchronized void recheck(){
+            settled=++issued;
+            chosenAt=clock.getAsLong()-PREFERENCE_NS;
+        }
         private synchronized void selected(long ticket,boolean alternate,boolean refresh){
             // Old in-flight replies cannot undo a more recent routing decision.
             if(ticket<settled)return;
@@ -119,15 +156,17 @@ final class SyncPilot {
     static <T> T contactRequest(String method,Exchange<T> exchange)throws Exception{
         // Contact status itself is a POST. Resolve a cold route with an anonymous,
         // idempotent read before sending any chat, location or media request body.
-        if("POST".equals(method)&&CONTACT_ROUTES.needsProbe()){
-            CONTACT_ROUTES.request("GET",true,route->{
-                JSONObject reply=exchange(route,route.origin(),"/v6/contact/health",null,null,"GET");
-                if(!Boolean.TRUE.equals(reply.opt("ok"))||!Integer.valueOf(1).equals(reply.opt("version"))
-                        ||!(reply.opt("readReceipts") instanceof Boolean))throw new Problem(200,"unexpected_response");
-                return reply;
-            });
-        }
+        if("POST".equals(method)&&CONTACT_ROUTES.needsProbe())checkContactService();
         return CONTACT_ROUTES.request(method,false,exchange);
+    }
+
+    static void checkContactService() throws Exception {
+        CONTACT_ROUTES.request("GET",true,route->{
+            JSONObject reply=exchange(route,route.origin(),"/v6/contact/health",null,null,"GET");
+            if(!Boolean.TRUE.equals(reply.opt("ok"))||!Integer.valueOf(1).equals(reply.opt("version"))
+                    ||!(reply.opt("readReceipts") instanceof Boolean))throw new Problem(200,"unexpected_response");
+            return reply;
+        });
     }
 
     static String endpoint(String input) {
@@ -298,7 +337,7 @@ final class SyncPilot {
             return attempt.run();
         }
     }
-    private static boolean canRetryRead(IOException e) {
+    static boolean canRetryRead(IOException e) {
         if(e instanceof Problem || certificateOrCancellation(e))return false;
         Throwable cause=transportCause(e);
         return cause instanceof java.net.SocketException || cause instanceof java.net.UnknownHostException

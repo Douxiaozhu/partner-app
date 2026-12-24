@@ -293,6 +293,13 @@ struct RootView: View {
             guard scene == .active, !isLocked || unlocked else {return}
             await journal.foreground(workspace:workspace,account:account)
         }
+        .background {
+            if scene == .active,!isLocked || unlocked,let session=account.session,
+               SyncPilotWire.contactPreferredOrigin != nil {
+                PrivateBackupRunner(session:session,cloud:workspace.privateCloud)
+                    .id(PrivateArchive.digest(Data(session.token.utf8)))
+            }
+        }
         .onChange(of: store.nativeRevision) { _, _ in journal.revisionChanged(in:store);openExpenseAlert() }
         .onChange(of:ObjectIdentifier(store)) { _,_ in openExpenseAlert() }
         .onChange(of: alerts.pendingDateID) { _, _ in openExpenseAlert() }
@@ -921,3 +928,30 @@ struct EditorActions: ToolbarContent {
     }
 }
 
+
+/// Kept separate from the shared diary lifecycle. Backgrounding or locking
+/// destroys this task and cancels file preparation and any network request.
+private struct PrivateBackupRunner:View {
+    let session:PartnerAccount.Session
+    let cloud:PrivateCloudBackup
+    @Environment(DiaryWorkspace.self) private var workspace
+    @EnvironmentObject private var account:PartnerAccount
+
+    var body:some View {
+        Color.clear.frame(width:0,height:0)
+            .accessibilityHidden(true)
+            .task(id:cloud.revision) {await cloud.foreground(session,account:account,workspace:workspace)}
+            .task(id:cloud.enabled) {
+                guard cloud.enabled else {return}
+                var signal=SyncPilotWire.JournalRetry()
+                for await link in SyncPilotWire.pathChanges() where signal.changed(to:link) {
+                    guard !Task.isCancelled,account.session==session else {return}
+                    cloud.request()
+                }
+            }
+            .onChange(of:workspace.original.nativeRevision) { _,_ in cloud.changed() }
+            .onReceive(NotificationCenter.default.publisher(for:PrivateTracks.changed)) { _ in
+                cloud.changed(tracksChanged:true)
+            }
+    }
+}

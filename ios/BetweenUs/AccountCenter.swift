@@ -770,13 +770,15 @@ private struct SyncConnectionPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var states: [Service: Status] = [:]
     @State private var elapsed: [Service: Int] = [:]
+    @State private var contactStatus: Status?
+    @State private var contactElapsed: Int?
     @State private var prefersPages: Bool?
     @State private var operation: Task<Void, Never>?
 
     private var summary: String {
         if operation != nil || states.isEmpty { return L("正在检查连接…") }
-        if states.values.contains(.limited) { return L("操作太频繁，请稍后再试。") }
-        if Service.allCases.allSatisfy({ states[$0] == .ready }) {
+        if states.values.contains(.limited) || contactStatus == .limited { return L("操作太频繁，请稍后再试。") }
+        if contactStatus == .ready && Service.allCases.allSatisfy({ states[$0] == .ready }) {
             return L("服务可达。此次检查未登录账号，也未收发手帐记录。")
         }
         return L("本次检查未使用账号或手帐数据。可切换无线局域网和移动数据后再试。")
@@ -787,8 +789,9 @@ private struct SyncConnectionPanel: View {
             List {
                 Section {
                     ForEach(Service.allCases, id: \.self) { service in
-                        row(service, states[service])
+                        row(service.title, states[service], elapsed[service])
                     }
+                    row(L("聊天"), contactStatus, contactElapsed)
                 } footer: {
                     VStack(alignment: .leading, spacing: 5) {
                         if let prefersPages {
@@ -797,7 +800,7 @@ private struct SyncConnectionPanel: View {
                         Text(summary)
                     }
                 }
-                if operation == nil && !states.isEmpty && !states.values.contains(.limited) {
+                if operation == nil && !states.isEmpty && !states.values.contains(.limited) && contactStatus != .limited {
                     Button(L("重试"), systemImage: "arrow.clockwise", action: check)
                 }
             }
@@ -813,7 +816,7 @@ private struct SyncConnectionPanel: View {
         .onDisappear { stop() }
     }
 
-    private func row(_ service: Service, _ status: Status?) -> some View {
+    private func row(_ title: String, _ status: Status?, _ milliseconds: Int?) -> some View {
         HStack(spacing: 14) {
             Group {
                 switch status {
@@ -824,7 +827,7 @@ private struct SyncConnectionPanel: View {
                 }
             }.frame(width: 24).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(service.title).font(.body.weight(.medium))
+                Text(title).font(.body.weight(.medium))
                 Group {
                     switch status {
                     case .checking: Text(L("正在检查连接…"))
@@ -836,7 +839,7 @@ private struct SyncConnectionPanel: View {
                     }
                 }.font(.subheadline).foregroundStyle(.secondary)
             }
-            if let ms = elapsed[service] {
+            if let ms = milliseconds {
                 Spacer(minLength: 0)
                 Text(verbatim: "\(ms) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -849,9 +852,12 @@ private struct SyncConnectionPanel: View {
         guard operation == nil else { return }
         states = [:]
         elapsed = [:]
+        contactStatus = nil
+        contactElapsed = nil
         prefersPages = nil
         operation = Task { @MainActor in
-            var start = ContinuousClock.now
+            let began = ContinuousClock.now
+            var start = began
             await SyncPilotWire.checkServices(update: { service, result in
                 let now = ContinuousClock.now
                 switch result {
@@ -863,6 +869,18 @@ private struct SyncConnectionPanel: View {
                 }
                 states[service] = result
             })
+            guard !Task.isCancelled else { return }
+            if states.values.contains(.limited) || began.duration(to: .now) > .seconds(25) {
+                contactStatus = .skipped
+            } else {
+                contactStatus = .checking
+                let contactStart = ContinuousClock.now
+                let status = await SyncPilotWire.checkContactService()
+                guard !Task.isCancelled else { return }
+                let delta = contactStart.duration(to: .now).components
+                contactElapsed = max(1, Int(delta.seconds * 1000 + delta.attoseconds / 1_000_000_000_000_000))
+                contactStatus = status
+            }
             if !Task.isCancelled {
                 prefersPages = SyncPilotWire.usingBackup
                 operation = nil

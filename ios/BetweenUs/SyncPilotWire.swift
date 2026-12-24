@@ -50,10 +50,13 @@ enum SyncPilotWire {
     // A second HTTPS origin must be verified to serve the same production accounts and journals.
     // Never populate this from a response, user input, an invite or the synthetic test endpoint.
     static let backupOrigin: String? = "https://partner-shared-space.pages.dev"
-    // The v6 Worker is separate from Pages. It has its own fallback and route preference.
-    static let contactBackupOrigin = "https://sync2.shidoudou.ccwu.cc"
+    // Only a verified v6 relay may receive chat, media or the contact health check.
+    // Keep the existing production Worker and fallback until a relay is verified.
+    static let contactPreferredOrigin: String? = nil
+    private static let legacyContactFallback = "https://sync2.shidoudou.ccwu.cc"
+    static let contactAlternate = contactPreferredOrigin ?? legacyContactFallback
     private static let serviceRoutes = ServiceRoutes(backup: backupOrigin, preferBackup: true)
-    private static let contactRoutes = ServiceRoutes(backup: contactBackupOrigin, contactOnly: true)
+    private static let contactRoutes = ServiceRoutes(backup:contactAlternate,preferBackup:contactPreferredOrigin != nil,contactOnly:true)
     static var usingBackup: Bool { serviceRoutes.usingBackup }
     private static let requestTimeout: TimeInterval = 12
     private static let host = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -299,6 +302,19 @@ enum SyncPilotWire {
         configuration.timeoutIntervalForResource = 20
         return URLSession(configuration: configuration, delegate: transportDelegate, delegateQueue: nil)
     }()
+    // Delegate reads are indexed by session-local task id. Do not share the delegate
+    // with the short-lived journal and chat requests.
+    private static let vaultDelegate=Transport()
+    private static let vaultSession:URLSession = {
+        let config=URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies=false
+        config.httpCookieStorage=nil
+        config.urlCredentialStorage=nil
+        config.urlCache=nil
+        config.timeoutIntervalForRequest=120
+        config.timeoutIntervalForResource=120
+        return URLSession(configuration:config,delegate:vaultDelegate,delegateQueue:nil)
+    }()
     static func diagnostic(_ status: Int, ray: String?, type: String?, origin: String?, mitigated: String?,
                            contentType: String?, body: String?) -> String {
         let validRay = ray.flatMap { $0.range(of: #"\A[a-fA-F0-9]{8,40}-[A-Z]{3}\z"#, options: .regularExpression) == nil ? nil : $0 }
@@ -376,15 +392,73 @@ enum SyncPilotWire {
         return try JSONDecoder().decode(Reply.self, from: result)
     }
     static func boundedData(for request:URLRequest,limit:Int,acceptPrefix:Bool=false) async throws -> (Data,URLResponse) {
+        try await boundedData(for:request,limit:limit,acceptPrefix:acceptPrefix,session:session,delegate:transportDelegate)
+    }
+    private static func boundedData(for request:URLRequest,limit:Int,acceptPrefix:Bool,session:URLSession,
+                                    delegate:Transport) async throws -> (Data,URLResponse) {
         let flight=InFlight()
         return try await withTaskCancellationHandler(operation:{
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation {continuation in
                 let task=session.dataTask(with:request)
-                transportDelegate.begin(task,limit:limit,acceptPrefix:acceptPrefix,continuation:continuation)
+                delegate.begin(task,limit:limit,acceptPrefix:acceptPrefix,continuation:continuation)
                 flight.start(task)
             }
         },onCancel:{ flight.cancel() })
+    }
+
+    struct VaultReply:Sendable {
+        let packet:Data
+        let etag:String
+    }
+    static let vaultLimit=64*1024*1024
+    private static func vaultTag(_ value:String) -> Bool {
+        value.range(of:#"\A"[A-Za-z0-9._-]{1,128}"\z"#,options:.regularExpression) != nil
+    }
+
+    /// The private vault lives only on the compiled-in relay. It is never routed
+    /// through the shared diary, contact Worker, or a backup-supplied endpoint.
+    static func vault(account:String,token:String,digest:String,packet:Data?=nil,etag:String?=nil,
+                      load: (@Sendable (URLRequest,Int) async throws -> (Data,URLResponse))?=nil) async throws -> VaultReply {
+        try Task.checkCancellation()
+        let invalid=Problem(status:0,code:"unexpected_response")
+        let pattern = #"\Ahttps://(?:"# + host + #"\.)+[a-z]{2,63}\z"#
+        guard let origin=contactPreferredOrigin,origin != dedicated,origin != backupOrigin,origin != legacyContactFallback,
+              origin.utf8.count<=261,
+              origin.range(of:pattern,options:.regularExpression) != nil,
+              let url=URL(string:origin+"/v1/private/ios"),try accountNumber(account)==account,
+              try key(token)==token,digest.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil,
+              etag.map(vaultTag) != false,packet != nil || etag==nil else {throw invalid}
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:120)
+        request.httpShouldHandleCookies=false
+        request.setValue("no-store",forHTTPHeaderField:"Cache-Control")
+        request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
+        request.setValue(account,forHTTPHeaderField:"X-Partner-Account")
+        request.setValue(digest,forHTTPHeaderField:"X-Partner-Vault")
+        request.setValue("application/octet-stream",forHTTPHeaderField:"Accept")
+        if let packet {
+            guard (32...vaultLimit).contains(packet.count) else {throw Problem(status:413,code:"too_large")}
+            request.httpMethod="PUT"
+            request.httpBody=packet
+            request.setValue(String(packet.count),forHTTPHeaderField:"Content-Length")
+            request.setValue(String(packet.count),forHTTPHeaderField:"X-Partner-Bytes")
+            request.setValue("application/octet-stream",forHTTPHeaderField:"Content-Type")
+            request.setValue(etag ?? "*",forHTTPHeaderField:etag==nil ? "If-None-Match":"If-Match")
+        }
+        let limit=packet==nil ? vaultLimit : 16_384
+        let result:(Data,URLResponse)
+        if let load {result=try await load(request,limit)}
+        else {result=try await boundedData(for:request,limit:limit,acceptPrefix:false,session:vaultSession,delegate:vaultDelegate)}
+        try Task.checkCancellation()
+        guard let http=result.1 as? HTTPURLResponse,http.url==url,result.0.count<=limit else {throw invalid}
+        guard http.statusCode==200 || (packet != nil && http.statusCode==201) else {
+            throw Problem(status:http.statusCode,code:"vault")
+        }
+        guard let tag=http.value(forHTTPHeaderField:"ETag"),vaultTag(tag) else {throw invalid}
+        if packet==nil {
+            guard http.mimeType?.lowercased()=="application/octet-stream",result.0.count>=32 else {throw invalid}
+        }
+        return VaultReply(packet:result.0,etag:tag)
     }
 
     /// Route only the fixed Partner APIs. URLSession keeps normal hostname/SNI verification
@@ -403,11 +477,11 @@ enum SyncPilotWire {
             self.contactOnly = contactOnly
             let pattern = #"\Ahttps://(?:"# + host + #"\.)+[a-z]{2,63}\z"#
             if let backup, backup != dedicated, backup.utf8.count <= 261,
-               !contactOnly || (backup == contactBackupOrigin && backup != backupOrigin),
+               !contactOnly || (backup == contactAlternate && backup != backupOrigin),
                backup.range(of: pattern, options: .regularExpression) != nil {
                 self.backup = backup
             } else { self.backup = nil }
-            initialBackup = !contactOnly && preferBackup && self.backup != nil
+            initialBackup = preferBackup && self.backup != nil
         }
 
         // Read only while holding lock. Return to the configured default after the preference expires.
@@ -447,6 +521,13 @@ enum SyncPilotWire {
             error.code == .cannotFindHost || error.code == .dnsLookupFailed
         }
 
+        private func forgetContactRoute(ticket:Int) {
+            lock.lock(); defer {lock.unlock()}
+            guard ticket>settled else {return}
+            settled=ticket
+            validUntil=nil
+        }
+
         private static let contactHealth = "/v6/contact/health"
 
         private func probePath(for path: String) -> String? {
@@ -458,7 +539,7 @@ enum SyncPilotWire {
             }
         }
 
-        private func ready(_ path: String, _ data: Data) throws -> Bool {
+        fileprivate func ready(_ path: String, _ data: Data) throws -> Bool {
             if let service = SyncService(rawValue: path) { return try service.ready(data) }
             struct ContactHealth: Decodable { let ok, readReceipts: Bool; let version: Int }
             guard path == Self.contactHealth,
@@ -524,6 +605,12 @@ enum SyncPilotWire {
                     try Task.checkCancellation()
                     let interrupted = error.code == .networkConnectionLost && start.duration(to: now()) <= .seconds(3)
                     let retryRead = read && (interrupted || error.code == .timedOut || error.code == .cannotConnectToHost)
+                    // Never replay an ambiguous POST. The next independent operation
+                    // selects a working route using an anonymous GET before sending.
+                    if contactOnly,!read,let plan,
+                       [.networkConnectionLost,.cannotConnectToHost,.timedOut,.notConnectedToInternet].contains(error.code) {
+                        forgetContactRoute(ticket:plan.ticket)
+                    }
                     guard index + 1 < attempts.count, Self.dnsFailure(error) || retryRead else { throw error }
                 }
             }
@@ -663,6 +750,27 @@ extension SyncPilotWire {
     enum ProbeState: Equatable {
         case checking, ready, skipped, limited
         case failed(String)
+    }
+
+    /// Check the actual contact Worker anonymously and independently of the journal origin.
+    @MainActor static func checkContactService(
+        load: (URLRequest, Int) async throws -> (Data, URLResponse) = { try await boundedData(for: $0, limit: $1) }
+    ) async -> ProbeState {
+        let path = "/v6/contact/health"
+        do {
+            var request = try jsonRequest(dedicated, path)
+            request.httpShouldHandleCookies = false
+            let (data, response) = try await contactRoutes.response(for: request, limit: 8192, load: load)
+            try Task.checkCancellation()
+            if response.statusCode == 429 { return .limited }
+            guard response.statusCode == 200, response.mimeType?.lowercased() == "application/json",
+                  (try? contactRoutes.ready(path, data)) == true else { return .failed(L("服务未就绪")) }
+            return .ready
+        } catch {
+            if Task.isCancelled || error is CancellationError { return .skipped }
+            if let issue = error as? Problem, issue.status == 429 { return .limited }
+            return .failed(L(connectionMessage(error) ?? "当前网络无法连接同步服务器。"))
+        }
     }
 
     /// Runs only on explicit request. These three routes share one origin and need no session.

@@ -46,6 +46,14 @@ final class SharedSecureStore {
             synchronized(VAULT_WRITE){store(name,value);}
         }
     }
+    void putBackup(String expectedSession,String owner,String value)throws Exception{
+        synchronized(VAULT_WRITE){
+            if(expectedSession==null||!expectedSession.equals(get("last_session"))||
+                !owner.equals(new org.json.JSONObject(expectedSession).getString("name")))
+                throw new java.io.InterruptedIOException();
+            store("private-backup:"+owner,value);
+        }
+    }
     private void store(String name,String value) throws Exception {
         if(value==null){if(!prefs.edit().remove(name).commit())throw new IllegalStateException();return;}
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());

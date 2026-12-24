@@ -124,8 +124,51 @@ import Foundation
         memory.edit(text,in:other)
         memory.discardAccount("account-b")
         memory.updateAccount("account-b")
-        guard let signedBackIn=memory.resume(owner:"account-b",scope:changedSpace) else { preconditionFailure("after sign-out") }
-        precondition(signedBackIn != other && memory.read(signedBackIn).draft.isEmpty)
+        guard let renewed=memory.resume(owner:"account-b",scope:changedSpace) else { preconditionFailure("after sign-out") }
+        precondition(renewed != other && memory.read(renewed).draft.isEmpty)
+        guard let signedBackIn=memory.resume(owner:"account-b",scope:checked) else {preconditionFailure("new space")}
+        let now=ContinuousClock.now
+        let trial=memory.enqueue(wire,text:payload,clearsDraft:true,in:signedBackIn)!
+        precondition(memory.begin(trial,in:signedBackIn))
+        precondition(memory.failed(trial,terminal:false,in:signedBackIn,error:URLError(.networkConnectionLost),now:now))
+        precondition(!memory.begin(trial,in:signedBackIn,automatic:true,now:now))
+        let peerCollision=ContactChat.Message(id:wire.id,seq:1,sender:bob,text:payload,sent:1)
+        precondition(!memory.reconcile([peerCollision],in:signedBackIn))
+        precondition(memory.begin(trial,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(3))))
+        precondition(memory.read(signedBackIn).pending?.wire==wire)
+        precondition(!memory.begin(trial,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(4))))
+        precondition(memory.failed(trial,terminal:false,in:signedBackIn,error:URLError(.timedOut),now:now))
+        let conflict=ContactChat.Message(id:wire.id,seq:2,sender:alice,text:"different message",sent:2)
+        precondition(!memory.reconcile([conflict],in:signedBackIn))
+        precondition(!memory.begin(trial,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(600))))
+        memory.edit("unsent, newer draft",in:signedBackIn)
+        let verified=ContactChat.Message(id:wire.id,seq:2,sender:alice,text:payload,sent:2)
+        precondition(memory.reconcile([verified],in:signedBackIn))
+        precondition(memory.read(signedBackIn).pending==nil && memory.read(signedBackIn).draft=="unsent, newer draft")
+        for error:Error in [URLError(.secureConnectionFailed),URLError(.serverCertificateUntrusted),
+                            CancellationError(),ContactChat.Failure.rejected(429,"slow_down"),ContactChat.Failure.badResponse] {
+            var retry=ContactChat.DeliveryRetry()
+            retry.failed(error,now:now)
+            precondition(!retry.take(now:now.advanced(by:.seconds(600))))
+        }
+        var retry=ContactChat.DeliveryRetry()
+        for i in 0...4 {
+            retry.failed(URLError(.cannotFindHost),now:now)
+            precondition(retry.take(now:now.advanced(by:.seconds(60))) == (i<3))
+        }
+        var expired=ContactChat.DeliveryRetry()
+        expired.failed(URLError(.timedOut),now:now)
+        precondition(!expired.take(now:now.advanced(by:.seconds(901))))
+        let oldLogin=memory.enqueue(wire,text:payload,clearsDraft:false,in:signedBackIn)!
+        precondition(memory.begin(oldLogin,in:signedBackIn))
+        memory.updateAccount(nil)
+        memory.updateAccount("account-b")
+        precondition(memory.failed(oldLogin,terminal:false,in:signedBackIn,error:URLError(.timedOut),now:now))
+        precondition(!memory.begin(oldLogin,in:signedBackIn,automatic:true,now:now.advanced(by:.seconds(5))))
+        let rotated=try ContactChat.Scope(space:space,actor:alice,peer:bob,circle:String(repeating:"b",count:64))
+        precondition(memory.resume(owner:"account-b",scope:rotated) != signedBackIn)
+        precondition(!memory.isCurrent(signedBackIn))
+        print("PASS: reconnect backoff, same-wire catch-up, sender/content conflict, key rotation and no TLS or policy replay")
         print("PASS: scoped chat drafts, quotes, search and chronological position survive remount and temporary auth expiry without crossing accounts")
         print("PASS: verified chat send/retry preserves newer edits and rejects stale binding/account callbacks")
     }

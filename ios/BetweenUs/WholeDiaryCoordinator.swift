@@ -102,6 +102,9 @@ import Network
         let proof = try SharedCipher.diaryID(collection: "local-consent-v4",
                                             stableID: scope.account + ":" + scope.space, circle: circle)
         try SharedKeychain.put(stored, proof)
+        if let epoch=try SharedKeychain.get("private-restore-version") {
+            try SharedKeychain.put("journal-source:"+scope.account+":"+scope.space,epoch)
+        }
     }
     func consent(account:String, space:String, token:String, workspace:DiaryWorkspace) throws {
         guard let saved=try session(), saved.username==account, saved.token==token,
@@ -572,6 +575,15 @@ extension WholeDiaryCoordinator {
         var overlay:[String:Packet]=[:]
         if prior==nil {
             guard try WholeDiaryProjection.records(store.snapshot).packets.isEmpty else {throw stale()}
+            // An old, unfinished invitation never grants permission to seed a
+            // newly restored private diary. Existing mirrors have their own base.
+            if let epoch=try SharedKeychain.get("private-restore-version"),
+               try SharedKeychain.get(id.seedSlot)==nil,
+               try SharedKeychain.get("journal-source:"+id.scope.account+":"+id.scope.space) != epoch {
+                mayConfirm=true
+                report(.waiting,"确认后才会加密共享这台设备的旧记录和照片。")
+                return
+            }
             let original=workspace.original
             let originalVersion=original.nativeRevision
             let starting=original.snapshot

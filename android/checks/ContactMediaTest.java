@@ -60,7 +60,23 @@ public final class ContactMediaTest {
             return json(200,new JSONObject().put("id",id).put("bytes",packet.length).put("sha256",part.ref.digest).put("expiresAt",1_865_000_000_000L));
         });
         reject(()->client.upload(part),"uncertain upload remains retryable");
-        client.upload(part);
+        client.resumeUpload(part);
+        check(attempts.size()==1,"exact remote object resolves timeout without a duplicate POST");
+        reject(()->new ContactMedia.Client(caps,(m,p,b,l)->{
+            check("GET".equals(m),"bad digest forbids replay");
+            return new ContactMedia.Reply(200,packet,"application/octet-stream","wrong");
+        }).resumeUpload(part),"remote mismatch never overwritten");
+        reject(()->new ContactMedia.Client(caps,(m,p,b,l)->{
+            check("GET".equals(m),"gateway errors cannot trigger a resend");
+            return json(404,new JSONObject().put("error","unknown_route"));
+        }).resumeUpload(part),"only storage not_found is retryable");
+        new ContactMedia.Client(caps,(m,p,b,l)->{
+            if("GET".equals(m))return json(404,new JSONObject().put("error","not_found"));
+            check(("media/"+id).equals(p)&&"POST".equals(m),"missing media retries original ID");
+            attempts.add(b);
+            return json(201,new JSONObject().put("id",id).put("bytes",packet.length)
+                .put("sha256",part.ref.digest).put("expiresAt",1_865_000_000_000L));
+        }).resumeUpload(part);
         check(attempts.size()==2&&Arrays.equals(attempts.get(0),attempts.get(1)),"same exact encrypted bytes retry");
         check(Arrays.equals(clear,client.download(key,space,actor,part.ref)),"receive verified packet");
         reject(()->new ContactMedia.Client(caps,(m,p,b,l)->new ContactMedia.Reply(200,packet,"application/octet-stream","wrong"))

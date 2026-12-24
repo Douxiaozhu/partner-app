@@ -58,6 +58,22 @@ import UniformTypeIdentifiers
             .init(status:200,contentType:"application/octet-stream",digest:String(repeating:"a",count:64),body:object.packet)
         })
         do { _=try await forged.ciphertext(object.pointer);preconditionFailure() } catch ChatMediaCodec.Failure.format {}
+        let found=try await mock.alreadyUploaded(object)
+        let missing=try await disabled.alreadyUploaded(object)
+        precondition(found && !missing)
+        let tampered=ChatMediaTransport(audience:sender,request:{ _ in
+            .init(status:200,contentType:"application/octet-stream",digest:vector.sha256,
+                  body:Data(repeating:0,count:object.packet.count))
+        })
+        do { _=try await tampered.alreadyUploaded(object);preconditionFailure() } catch ChatMediaCodec.Failure.format {}
+        for status in [404,409,429] {
+            let notSafe=ChatMediaTransport(audience:sender,request:{ _ in
+                .init(status:status,contentType:"text/html",digest:nil,body:Data())
+            })
+            do { _=try await notSafe.alreadyUploaded(object);preconditionFailure() }
+            catch let issue as ChatMediaTransport.Problem {precondition(issue.status==status)}
+        }
+        print("PASS: encrypted upload reconciliation checks exact bytes and refuses malformed 404, conflict and rate limit")
         let photos=try sender.prepare([clear,clear,clear],type:.photos,durationMs:nil,limits:limits)
         let photoText=try photos.manifest.text()
         precondition(ChatMediaCodec.Manifest.parse(photoText)==photos.manifest)

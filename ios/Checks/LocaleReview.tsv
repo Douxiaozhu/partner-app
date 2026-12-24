@@ -217,7 +217,7 @@
 手帐同步密钥 · 请单独备份|Journal sync key · keep a separate backup|手帳同步金鑰 · 請另行備份|手帳の同期キー · 別にバックアップしてください|일기 동기화 키 · 별도로 백업해 주세요
 解除绑定|Unpair|解除綁定|ペア設定を解除|연결 해제
 解除绑定后，双方都不能再在线查看旧空间。|After unpairing, neither partner can access the old cloud journal.|解除綁定後，雙方都無法再在線上查看舊手帳。|ペア設定を解除すると、どちらも以前のクラウド手帳を利用できなくなります。|연결을 해제하면 두 사람 모두 이전 클라우드 일기에 접근할 수 없습니다.
-永久删除账号和相关线上数据？|Permanently delete the account and its online data?|永久刪除帳號及相關線上資料？|アカウントと関連するオンラインデータを完全に削除しますか？|계정 및 관련 온라인 데이터를 영구 삭제할까요?
+永久删除账号和线上手帐？|Permanently delete the account and online journal?|永久刪除帳號與線上手帳？|アカウントとオンライン手帳を完全に削除しますか？|계정과 온라인 일기를 영구 삭제할까요?
 已退出登录。|Signed out.|已登出。|ログアウトしました。|로그아웃했습니다.
 等待和另一半绑定。|Waiting to pair with your partner.|等待與另一半綁定。|パートナーとのペア設定を待っています。|상대방과의 연결을 기다리고 있습니다.
 已绑定，但这台设备还缺手帐同步密钥。|Paired, but the journal sync key is missing on this device.|已綁定，但此裝置缺少手帳同步金鑰。|ペア設定済みですが、この端末に手帳の同期キーがありません。|연결되었지만 이 기기에 일기 동기화 키가 없습니다.
@@ -230,7 +230,7 @@
 无法确认本机密钥已清除。|Could not confirm that local keys were removed.|無法確認本機金鑰已清除。|端末内のキーが削除されたか確認できませんでした。|기기 내 키가 삭제되었는지 확인할 수 없습니다.
 本机未保存备用恢复密钥。|No recovery key is saved on this device.|本機未儲存備用復原金鑰。|この端末に復旧キーが保存されていません。|이 기기에 복구 키가 저장되어 있지 않습니다.
 本机没有此密钥。|This key isn't on this device.|本機沒有此金鑰。|この端末にキーがありません。|이 기기에 이 키가 없습니다.
-账号和相关线上数据已删除，私人手帐不受影响。|The account and its online data were deleted. Your private journal is unchanged.|帳號及相關線上資料已刪除。私人手帳不受影響。|アカウントと関連するオンラインデータを削除しました。個人用手帳は変更されていません。|계정과 관련 온라인 데이터를 삭제했습니다. 비공개 일기는 그대로 유지됩니다.
+账号和线上手帐已删除。私人手帐和云端加密备份仍保留。|The account and online journal were deleted. Your private journal and any encrypted cloud backup remain.|帳號及線上手帳已刪除。私人手帳和雲端加密備份仍保留。|アカウントとオンライン手帳を削除しました。個人用手帳と暗号化したクラウドバックアップは残ります。|계정과 온라인 일기를 삭제했습니다. 비공개 일기와 암호화된 클라우드 백업은 유지됩니다.
 线上账号已删除；本机登录信息未确认清除。|The online account was deleted. Removal of local sign-in information could not be confirmed.|線上帳號已刪除，尚無法確認本機登入資料已清除。|オンラインのアカウントは削除されました。端末のログイン情報が消去されたかは確認できませんでした。|온라인 계정은 삭제되었습니다. 기기 내 로그인 정보가 지워졌는지는 확인하지 못했습니다.
 操作未完成。请检查连接或核对本机密钥；已存的待发送项可以重试。|That didn't finish. Check the connection or the device key. Saved pending changes can be retried.|操作未完成。請檢查連線或確認本機金鑰，已儲存的待傳送項目可重試。|操作が完了しませんでした。接続または端末のキーを確認してください。保存済みの送信待ち項目は再試行できます。|작업을 완료하지 못했습니다. 연결이나 기기 키를 확인해 주세요. 저장된 전송 대기 항목은 다시 시도할 수 있습니다.
 请先和另一半绑定。|Pair with your partner first.|請先與另一半綁定。|まずパートナーとペア設定してください。|먼저 상대방과 연결해 주세요.
@@ -292,3 +292,31 @@
 本次检查未使用账号或手帐数据。可切换无线局域网和移动数据后再试。|This check used no account or journal data. Switch between Wi-Fi and mobile data and try again.|本次檢查未使用帳號或手帳資料。請切換 Wi-Fi 和行動數據後再試。|アカウントや手帳のデータは使用していません。Wi-Fi とモバイル通信を切り替えてもう一度お試しください。|계정이나 다이어리 데이터를 사용하지 않았습니다. Wi-Fi와 모바일 데이터를 전환한 후 다시 시도해 주세요.
 已保存在本机，等待同步。|Saved on this device. Waiting to sync.|已儲存在本機，等待同步。|この端末に保存しました。同期待ちです。|이 기기에 저장했습니다. 동기화 대기 중입니다.
 立即同步|Sync Now|立即同步|今すぐ同期|지금 동기화
+约每 5 分钟采样一次，锁屏、离开本页或进入后台即停止。仅开启私人云备份后才会加密备份足迹，不与另一半共享。|A point is recorded about every 5 minutes. Sampling stops when you lock the screen, leave this page or put the app in the background. Tracks are included only in encrypted private cloud backups if enabled. Your partner cannot see them.|約每 5 分鐘取樣一次，鎖定螢幕、離開本頁或進入背景即停止。僅開啟私人雲端備份後才會加密備份足跡，不與另一半共享。|約5分ごとに記録し、画面ロック、このページからの移動、バックグラウンドへの移行で停止します。足跡は個人用クラウドバックアップを有効にした場合のみ暗号化して保存され、パートナーには共有されません。|약 5분마다 위치를 기록하며 화면을 잠그거나 이 페이지를 떠나거나 앱이 백그라운드로 이동하면 중지됩니다. 개인 클라우드 백업을 켠 경우에만 이동 경로를 암호화해 백업하며 상대방과 공유하지 않습니다.
+已保存所选地点。其余采样点不会分享给另一半。|The selected place was saved. Your other location samples stay private.|已儲存所選地點。其餘取樣點不會分享給另一半。|選んだ場所を保存しました。他の記録地点はパートナーに共有されません。|선택한 장소를 저장했습니다. 나머지 위치 기록은 상대방과 공유하지 않습니다.
+私人云备份|Private Cloud Backup|私人雲端備份|個人用クラウドバックアップ|개인 클라우드 백업
+此版本尚未接入私人云备份服务。|Private cloud backup is unavailable in this version.|此版本尚未連接私人雲端備份服務。|このバージョンでは個人用クラウドバックアップを利用できません。|이 버전에서는 개인 클라우드 백업을 사용할 수 없습니다.
+仅备份本机私人手帐、礼物、时光胶囊、照片和已保存的个人足迹。不会开启定位，也不会向另一半分享。|Backs up your private journal on this device, gifts, time capsules, photos and saved location tracks. This does not turn on location tracking or share data with your partner.|僅備份本機私人手帳、禮物、時光膠囊、照片和已儲存的個人足跡。不會開啟定位，也不會向另一半分享。|この端末の個人用手帳、プレゼント、タイムカプセル、写真、保存済みの足跡のみをバックアップします。位置情報の記録を開始したり、パートナーに共有したりすることはありません。|이 기기의 개인 다이어리, 선물, 타임캡슐, 사진 및 저장한 이동 경로만 백업합니다. 위치 기록을 시작하거나 상대방과 공유하지 않습니다.
+每个账号保留一份加密的 iPhone 备份。恢复需要本人登录和恢复密钥，密钥丢失后无法恢复。|Each account keeps one encrypted iPhone backup. To restore, sign in and enter your recovery key. If you lose the key, you cannot restore the backup.|每個帳號保留一份加密的 iPhone 備份。還原需本人登入和復原密鑰，密鑰遺失後無法還原。|アカウントごとに暗号化した iPhone バックアップを1件保存します。復元には本人のログインと復元キーが必要です。キーを紛失すると復元できません。|계정마다 암호화된 iPhone 백업 하나를 보관합니다. 복원하려면 본인 계정으로 로그인하고 복구 키를 입력해야 합니다. 키를 분실하면 복원할 수 없습니다.
+应用解锁并在前台时自动备份。重新登录后须再次开启。暂停不会删除云端副本。|Automatic backups run while the app is unlocked and in the foreground. Enable them again after signing back in. Pausing keeps the cloud copy.|App 解鎖並在前景時自動備份。重新登入後須再次開啟。暫停不會刪除雲端副本。|アプリのロックを解除して表示している間に自動でバックアップします。再ログイン後は再度有効にしてください。一時停止してもクラウド上のデータは残ります。|앱 잠금을 해제하고 앱을 사용 중일 때 자동으로 백업합니다. 다시 로그인한 후에는 다시 켜야 합니다. 일시 정지해도 클라우드 사본은 유지됩니다.
+此操作会替换本机私人手帐，不会合并。备份含 {0} 篇日记、{1} 张照片和 {2} 组足迹。请先导出现有记录。|This replaces your private journal on this device without merging. The backup contains {0} entries, {1} photos and {2} tracks. Export your current records first.|此操作會取代本機私人手帳，不會合併。備份含 {0} 篇日記、{1} 張照片和 {2} 組足跡。請先匯出現有記錄。|この端末の個人用手帳を置き換えます。統合はされません。バックアップには日記{0}件、写真{1}枚、足跡{2}件が含まれます。先に現在の記録を書き出してください。|이 기기의 개인 다이어리를 병합 없이 교체합니다. 백업에 일기 {0}개, 사진 {1}장, 이동 경로 {2}개가 있습니다. 현재 기록을 먼저 내보내세요.
+上次备份|Last backup|上次備份|前回のバックアップ|최근 백업
+立即备份|Back Up Now|立即備份|今すぐバックアップ|지금 백업
+暂停自动备份|Pause Automatic Backups|暫停自動備份|自動バックアップを一時停止|자동 백업 일시 정지
+设置自动备份|Set Up Automatic Backups|設定自動備份|自動バックアップを設定|자동 백업 설정
+恢复密钥|Recovery key|復原密鑰|復元キー|복구 키
+请将这 64 位密钥单独抄存。不要发给他人，也不要保存在共同手帐里。|Write down this 64-character key and keep it safe. Do not send it to anyone or save it in your shared journal.|請將這 64 位密鑰單獨抄存。不要傳給他人，也不要儲存在共同手帳裡。|この64文字のキーを別の場所に控えてください。他人に送信したり共有手帳に保存したりしないでください。|64자리 키를 따로 적어 보관하세요. 다른 사람에게 보내거나 공유 다이어리에 저장하지 마세요.
+我已保存密钥，开启自动备份|I Saved My Key. Enable Automatic Backups|我已儲存密鑰，開啟自動備份|キーを保存したので自動バックアップを有効にする|키를 저장했습니다. 자동 백업 켜기
+从云端恢复|Restore from the Cloud|從雲端還原|クラウドから復元|클라우드에서 복원
+下载并检查备份|Download and Verify Backup|下載並檢查備份|バックアップをダウンロードして検証|백업 다운로드 및 확인
+自动备份未开启|Automatic backups are off|自動備份未開啟|自動バックアップはオフです|자동 백업 꺼짐
+等待备份|Waiting to back up|等待備份|バックアップ待ち|백업 대기 중
+正在加密备份…|Encrypting backup…|正在加密備份…|バックアップを暗号化中…|백업 암호화 중…
+私人手帐已备份|Private journal backed up|私人手帳已備份|個人用手帳をバックアップしました|개인 다이어리 백업 완료
+云端已有不同备份，未覆盖。请暂停自动备份，用原密钥检查云端副本。|A different cloud backup was found and left unchanged. Pause automatic backups and check the cloud copy with your original key.|雲端已有不同備份，未覆蓋。請暫停自動備份，用原密鑰檢查雲端副本。|クラウドに別のバックアップがあるため上書きしませんでした。自動バックアップを一時停止し、元のキーで内容を確認してください。|클라우드에 다른 백업이 있어 덮어쓰지 않았습니다. 자동 백업을 일시 정지하고 원래 키로 클라우드 사본을 확인하세요.
+加密备份超过 64 MiB，云端副本未更改。|The encrypted backup exceeds 64 MiB. Your cloud copy is unchanged.|加密備份超過 64 MiB，雲端副本未變更。|暗号化したバックアップが64 MiBを超えました。クラウド上のデータは変更されていません。|암호화된 백업이 64 MiB를 초과했습니다. 클라우드 사본은 변경되지 않았습니다.
+无法完成私人云备份，请检查账号和网络后重试。|Private cloud backup could not finish. Check your account and connection, then try again.|無法完成私人雲端備份，請檢查帳號和網路後重試。|個人用クラウドバックアップを完了できません。アカウントと接続を確認して再試行してください。|개인 클라우드 백업을 완료할 수 없습니다. 계정과 네트워크를 확인하고 다시 시도하세요.
+本机已有不同的足迹，已停止恢复。|Restore stopped because this device has different location tracks.|本機已有不同的足跡，已停止還原。|この端末に異なる足跡があるため復元を中止しました。|이 기기에 다른 이동 경로가 있어 복원을 중지했습니다.
+找不到对应的备份，请检查账号和恢复密钥。|No matching backup was found. Check your account and recovery key.|找不到對應的備份，請檢查帳號和復原密鑰。|一致するバックアップが見つかりません。アカウントと復元キーを確認してください。|일치하는 백업이 없습니다. 계정과 복구 키를 확인하세요.
+已恢复私人手帐，自动备份仍处于关闭状态。|Your private journal was restored. Automatic backups remain off.|已還原私人手帳，自動備份仍處於關閉狀態。|個人用手帳を復元しました。自動バックアップはオフのままです。|개인 다이어리를 복원했습니다. 자동 백업은 꺼진 상태로 유지됩니다.
+删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。|If you delete your account, your encrypted personal backup will remain in the cloud. You will lose access to it.|刪除帳號後，雲端仍保留加密的私人備份，但無法再透過原帳號復原。|アカウントを削除すると、暗号化された個人用バックアップはクラウドに残りますが、元のアカウントで復元できなくなります。|계정을 삭제해도 암호화된 개인 백업은 클라우드에 남지만 기존 계정으로 복원할 수 없습니다.

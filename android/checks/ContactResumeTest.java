@@ -34,6 +34,33 @@ public final class ContactResumeTest{
         check(first.size()==32&&second.size()==32&&third.equals(Collections.singletonList(64))&&pending.isEmpty(),"receipts drain in bounded batches");
         ContactResumePolicy.FixRetry retry=new ContactResumePolicy.FixRetry();
         Exception offline=new java.net.SocketTimeoutException();
+        check(ContactResumePolicy.recoverable(new ContactResumePolicy.RecheckingAccess())&&
+            !ContactResumePolicy.recoverable(new java.io.IOException("media scope changed")),
+            "distinguish a transient network recheck from membership loss");
+        ContactResumePolicy.Network links=new ContactResumePolicy.Network();
+        check(links.observe("wifi",true,false)&&!links.observe("wifi",true,false)&&
+            links.observe("wifi",true,true)&&!links.observe("wifi",true,true),"wake only on first link and validation");
+        check(links.observe("cell",true,true)&&!links.observe("wifi",false,false)&&!links.observe("cell",true,true)
+            &&!links.observe("cell",false,false)&&links.observe("cell",true,true),"ignore a stale loss, wake on restoration");
+        ContactResumePolicy.Retry send=new ContactResumePolicy.Retry(10);
+        send.connected(10);
+        check(!send.take(20),"draft or unarmed submission is never sent");
+        send.failed(offline,30);
+        check(!send.take(1000),"bounded delay on ambiguous result");
+        send.connected(1000);
+        check(send.take(1000)&&!send.take(1001),"one attempt per wake");
+        send.failed(new SyncPilot.Problem(429,"slow_down"),2000);
+        send.connected(3000);send.interrupted(4000);
+        check(!send.take(71_999)&&send.take(72_000),"network switches cannot bypass rate limiting");
+        send.failed(new SyncPilot.Problem(409,"space_changed"),72_500);
+        send.connected(73_000);
+        check(!send.take(80_000),"membership loss cannot restart sending");
+        send.failed(new SyncPilot.Problem(409,"upload_pending"),81_000);
+        check(send.take(90_000),"resume pending object after a status check");
+        send.interrupted(91_000);check(send.take(91_000),"resume interrupted transfer");
+        send.interrupted(92_000);check(!send.take(92_000),"automatic retry budget is finite");
+        send=new ContactResumePolicy.Retry(1);send.failed(offline,20);
+        check(!send.take(900_001),"expired send is never restarted");
         check(retry.ready(0,50_000)&&retry.recover(offline,1000,50_000),"first transient timeout keeps lease");
         check(!retry.ready(6999,50_000)&&retry.ready(7000,50_000),"six-second retry window");
         check(retry.recover(new SyncPilot.Problem(429,"slow_down"),8000,50_000),"rate limit keeps lease");

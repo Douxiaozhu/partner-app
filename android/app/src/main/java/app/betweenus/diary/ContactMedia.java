@@ -116,6 +116,19 @@ final class ContactMedia {
                 integer(ack,"bytes",OVERHEAD+1,caps.packet)!=pending.packet.length||
                 !integral(ack.opt("expiresAt"))||((Number)ack.opt("expiresAt")).longValue()<=0)throw invalid();
         }
+        // A committed upload can lose its response. Only an explicit "not_found"
+        // for this authenticated object permits another POST of its original bytes.
+        void resumeUpload(Part pending)throws Exception{
+            if(pending.packet.length>caps.packet)throw invalid();
+            Reply reply=transport.request("GET","media/"+pending.ref.id,null,pending.packet.length);
+            try{status(reply);}
+            catch(SyncPilot.Problem missing){
+                if(missing.status!=404||!"not_found".equals(missing.code))throw missing;
+                upload(pending);return;
+            }
+            if(reply.status!=200||!"application/octet-stream".equals(mediaType(reply.contentType))||
+                !pending.ref.digest.equals(reply.digest)||!Arrays.equals(reply.bytes,pending.packet))throw invalid();
+        }
         byte[] download(String circle,String space,String sender,Ref ref)throws Exception{
             if((long)ref.bytes+OVERHEAD>caps.packet)throw invalid();
             Reply reply=transport.request("GET","media/"+ref.id,null,ref.bytes+OVERHEAD);

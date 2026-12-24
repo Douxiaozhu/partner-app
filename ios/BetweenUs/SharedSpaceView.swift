@@ -45,7 +45,8 @@ enum SharedKeychain {
                        try JSONDecoder().decode(PartnerAccount.Session.self,from:Data(raw.utf8)).username==user { try put(n,nil) }
                 } else if n==ContactChatResume.slot(user) || n=="account:"+user || n.hasPrefix("circle:"+user+":")
                             || n.hasPrefix("edit:"+user+":") || n.hasPrefix("journal-consent:"+user+":")
-                            || n.hasPrefix("journal-seeded:"+user+":") {
+                            || n.hasPrefix("journal-seeded:"+user+":") || n.hasPrefix("journal-source:"+user+":")
+                            || n=="private-vault-ios-v1:"+user {
                     try put(n,nil)
                 }
             } catch { clean=false }
@@ -170,15 +171,15 @@ struct PartnerBindingView: View {
             Button(L("确认"),role:.destructive){
                 switch confirmation {
                 case "解除绑定后，双方都不能再在线查看旧空间。": leave()
-                case "永久删除账号和相关线上数据？": deleteAccount()
+                case "永久删除账号和线上手帐？": deleteAccount()
                 default:break
                 }
                 confirmation=nil
             }
             Button(L("取消"),role:.cancel){confirmation=nil}
         } message: {
-            if confirmation == "永久删除账号和相关线上数据？" {
-                Text(L("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。"))
+            if confirmation == "永久删除账号和线上手帐？" {
+                Text(L("你和另一半将无法再访问已同步的线上手帐，且无法撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
             }
         }
         .alert(L("输入密码以删除账号"), isPresented: $deletePasswordOpen) {
@@ -190,7 +191,7 @@ struct PartnerBindingView: View {
                 deleteAccount(password: password)
             }.disabled(deletePasswordInput.isEmpty)
         } message: {
-            Text(L("此操作不可撤销。私人手帐和对方的账号不会被删。"))
+            Text(L("此操作不可撤销。私人手帐和对方的账号不会被删。") + "\n" + L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
         }
         .confirmationDialog(L(bindingAction == true ? "生成绑定码并同意同步？" : "绑定并同意同步？"),
                             isPresented: $bindingDialog, titleVisibility: .visible) {
@@ -302,7 +303,7 @@ struct PartnerBindingView: View {
             }
             Link(L("隐私政策"), destination: URL(string: SharedCipher.host + "/privacy")!)
             Link(L("支持"), destination: URL(string: SharedCipher.host + "/support")!)
-            Button(L("永久删除账号"),role:.destructive){askConfirm("永久删除账号和相关线上数据？")}
+            Button(L("永久删除账号"),role:.destructive){askConfirm("永久删除账号和线上手帐？")}
             Button(L("退出登录"),role:.destructive){logout()}
         }
     }
@@ -488,7 +489,7 @@ struct PartnerBindingView: View {
             let historyClean=await chatClean
             clearBindingFields()
             status=keychainClean && filesClean && historyClean
-                ? "账号和相关线上数据已删除，私人手帐不受影响。"
+                ? "账号和线上手帐已删除。私人手帐和云端加密备份仍保留。"
                 : "线上账号已删除；部分本机账号资料未确认清除。"
         }
     }

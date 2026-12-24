@@ -81,6 +81,21 @@ struct ChatMediaTransport: Sendable {
         return answer.body
     }
 
+    /// An upload acknowledgment may have been lost. Only the exact original
+    /// packet confirms delivery, and only a structured "not_found" permits writing.
+    func alreadyUploaded(_ object:ChatMediaCodec.SealedObject) async throws -> Bool {
+        try Task.checkCancellation()
+        do {
+            let packet=try await ciphertext(object.pointer)
+            try Task.checkCancellation()
+            guard packet==object.packet else {throw ChatMediaCodec.Failure.format}
+            return true
+        } catch let problem as Problem where problem.status==404 && problem.code=="not_found" {
+            try Task.checkCancellation()
+            return false
+        }
+    }
+
     func read(_ pointer:ChatMediaCodec.Pointer,sender:String,cache:ChatMediaCodec.Cache) async throws -> Data {
         guard pointer.valid else {throw ChatMediaCodec.Failure.format}
         let cacheKey=[audience.pair,audience.actor,sender,pointer.id,pointer.sha256].joined(separator:":")

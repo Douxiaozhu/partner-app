@@ -25,7 +25,8 @@ public final class SyncTransportTest {
     private static final String PRIVATE="private-gateway-payload";
     private static final String TOKEN="a".repeat(64),SPACE="11111111-1111-4111-8111-111111111111";
     private static final String LOGIN="/v5/login",MEDIA="/v6/contact/media/";
-    private static final String CONTACT_BACKUP="https://sync2.shidoudou.ccwu.cc";
+    private static final String CONTACT=SyncPilot.CONTACT_PREFERRED_ORIGIN==null?ORIGIN:SyncPilot.CONTACT_PREFERRED_ORIGIN;
+    private static final String OTHER=CONTACT.equals(ORIGIN)?"https://sync2.shidoudou.ccwu.cc":ORIGIN;
     private static final String CONTACT_HEALTH="/v6/contact/health",CHAT="/v6/contact/chat/send";
     private static final ArrayDeque<Fake> pending=new ArrayDeque<>();
     private static Fake expected;
@@ -99,7 +100,7 @@ public final class SyncTransportTest {
             login.afterOutput=failure;
             failsOnce(()->SyncPilot.passwordLogin("123456",TOKEN),failure);
             check(login.written.size()>0);
-            Fake upload=new Fake(ORIGIN,MEDIA+SPACE,"POST",200,"{}");
+            Fake upload=new Fake(CONTACT,MEDIA+SPACE,"POST",200,"{}");
             upload.afterOutput=failure;
             ContactMediaTransport media=new ContactMediaTransport(SPACE,TOKEN,()->{},()->true);
             failsOnce(()->media.request("POST","media/"+SPACE,new byte[40],128),failure);
@@ -135,59 +136,59 @@ public final class SyncTransportTest {
     }
     private static void coldContact()throws Exception{
         boolean prior=SyncPilot.usingBackup();
-        check(CONTACT_BACKUP.equals(SyncPilot.CONTACT_BACKUP_ORIGIN));
+        check(!CONTACT.equals(SyncPilot.BACKUP_ORIGIN));
         for(String invalid:new String[]{"{\"ok\":true,\"version\":1,\"readReceipts\":\"true\"}",
                 "{\"ok\":false,\"version\":1,\"readReceipts\":true}",
                 "{\"ok\":true,\"version\":2,\"readReceipts\":true}"}){
-            new Fake(CONTACT_HEALTH,200,invalid);
+            new Fake(CONTACT,CONTACT_HEALTH,"GET",200,invalid);
             try{SyncPilot.contact("status",new JSONObject(),TOKEN);throw new AssertionError();}
             catch(SyncPilot.Problem p){check(p.status==200&&"unexpected_response".equals(p.code));}
         }
-        new Fake(CONTACT_HEALTH,429,"{\"error\":\"slow_down\"}");
+        new Fake(CONTACT,CONTACT_HEALTH,"GET",429,"{\"error\":\"slow_down\"}");
         try{SyncPilot.contact("status",new JSONObject(),TOKEN);throw new AssertionError();}
         catch(SyncPilot.Problem p){check(p.status==429);}
         SSLHandshakeException cert=new SSLHandshakeException("private");
         cert.initCause(new java.security.cert.CertificateException("private"));
-        new Fake(CONTACT_HEALTH,200,"{}").afterOutput=cert;
+        new Fake(CONTACT,CONTACT_HEALTH,"GET",200,"{}").afterOutput=cert;
         failsOnce(()->SyncPilot.contact("status",new JSONObject(),TOKEN),cert);
-        // A reset in the initial TLS handshake selects sync2 without replaying the status POST.
+        // A reset in the initial TLS handshake selects the alternate contact domain without replaying the status POST.
         SSLHandshakeException lost=new SSLHandshakeException("private");
         lost.initCause(new SocketException());
-        new Fake(CONTACT_HEALTH,200,"{}").afterOutput=lost;
-        new Fake(CONTACT_BACKUP,CONTACT_HEALTH,"GET",200,"{\"ok\":true,\"version\":1,\"readReceipts\":false}");
-        new Fake(CONTACT_BACKUP,"/v6/contact/status","POST",200,"{}");
+        new Fake(CONTACT,CONTACT_HEALTH,"GET",200,"{}").afterOutput=lost;
+        new Fake(OTHER,CONTACT_HEALTH,"GET",200,"{\"ok\":true,\"version\":1,\"readReceipts\":false}");
+        new Fake(OTHER,"/v6/contact/status","POST",200,"{}");
         SyncPilot.contact("status",new JSONObject(),TOKEN);
-        new Fake(CONTACT_BACKUP,CHAT,"POST",200,"{}");
+        new Fake(OTHER,CHAT,"POST",200,"{}");
         SyncPilot.contact("chat/send",new JSONObject(),TOKEN);
         ContactMediaTransport media=new ContactMediaTransport(SPACE,TOKEN,()->{},()->true);
-        new Fake(CONTACT_BACKUP,MEDIA+"capabilities","GET",0,PRIVATE);
-        new Fake(MEDIA+"capabilities",200,"{}");
+        new Fake(OTHER,MEDIA+"capabilities","GET",0,PRIVATE);
+        new Fake(CONTACT,MEDIA+"capabilities","GET",200,"{}");
         media.request("GET","media/capabilities",null,128);
         check(SyncPilot.usingBackup()==prior);
     }
     private static void independentContact()throws Exception{
         boolean prior=SyncPilot.usingBackup();
         ContactMediaTransport media=new ContactMediaTransport(SPACE,TOKEN,()->{},()->true);
-        new Fake(ORIGIN,CHAT,"POST",200,"{}");
+        new Fake(CONTACT,CHAT,"POST",200,"{}");
         SyncPilot.contact("chat/send",new JSONObject(),TOKEN);
         check(SyncPilot.usingBackup()==prior);
-        new Fake(MEDIA+"capabilities",0,PRIVATE);
-        new Fake(CONTACT_BACKUP,MEDIA+"capabilities","GET",200,"{}");
+        new Fake(CONTACT,MEDIA+"capabilities","GET",0,PRIVATE);
+        new Fake(OTHER,MEDIA+"capabilities","GET",200,"{}");
         media.request("GET","media/capabilities",null,128);
-        new Fake(CONTACT_BACKUP,MEDIA+SPACE,"POST",200,"{}");
+        new Fake(OTHER,MEDIA+SPACE,"POST",200,"{}");
         media.request("POST","media/"+SPACE,new byte[40],128);
         check(SyncPilot.usingBackup()==prior);
         IOException lost=new SocketTimeoutException();
-        new Fake(CONTACT_BACKUP,CHAT,"POST",200,"{}").afterOutput=lost;
+        new Fake(OTHER,CHAT,"POST",200,"{}").afterOutput=lost;
         failsOnce(()->SyncPilot.contact("chat/send",new JSONObject(),TOKEN),lost);
-        new Fake(CONTACT_BACKUP,CHAT,"POST",200,"{}").beforeOutput=new UnknownHostException();
-        new Fake(ORIGIN,CHAT,"POST",200,"{}");
+        new Fake(OTHER,CHAT,"POST",200,"{}").beforeOutput=new UnknownHostException();
+        new Fake(CONTACT,CHAT,"POST",200,"{}");
         SyncPilot.contact("chat/send",new JSONObject(),TOKEN);
-        new Fake(MEDIA+SPACE,200,"{}").afterOutput=new UnknownHostException();
-        new Fake(CONTACT_BACKUP,MEDIA+SPACE,"GET",200,"{}");
+        new Fake(CONTACT,MEDIA+SPACE,"GET",200,"{}").afterOutput=new UnknownHostException();
+        new Fake(OTHER,MEDIA+SPACE,"GET",200,"{}");
         check(media.request("GET","media/"+SPACE,null,128).status==200);
-        new Fake(CONTACT_BACKUP,MEDIA+SPACE,"POST",200,"{}").beforeOutput=new UnknownHostException();
-        new Fake(ORIGIN,MEDIA+SPACE,"POST",200,"{}");
+        new Fake(OTHER,MEDIA+SPACE,"POST",200,"{}").beforeOutput=new UnknownHostException();
+        new Fake(CONTACT,MEDIA+SPACE,"POST",200,"{}");
         media.request("POST","media/"+SPACE,new byte[40],128);
         check(SyncPilot.usingBackup()==prior);
     }
@@ -225,7 +226,7 @@ public final class SyncTransportTest {
         IOException suspended=new IOException("suspended");
         int[] gates={0};
         ContactMediaTransport stopped=new ContactMediaTransport(SPACE,TOKEN,()->{if(++gates[0]==2)throw suspended;},()->true);
-        new Fake(MEDIA+"capabilities",0,PRIVATE);
+        new Fake(CONTACT,MEDIA+"capabilities","GET",0,PRIVATE);
         failsOnce(()->stopped.request("GET","media/capabilities",null,128),suspended);
     }
 
@@ -248,8 +249,8 @@ public final class SyncTransportTest {
                     check(!pending.isEmpty());
                     expected=pending.remove();
                     if(url.getPath().startsWith("/v6/"))
-                        check(url.toExternalForm().startsWith(ORIGIN+"/")||url.toExternalForm().startsWith(CONTACT_BACKUP+"/"));
-                    else check(!url.toExternalForm().startsWith(CONTACT_BACKUP+"/"));
+                        check(url.toExternalForm().startsWith(OTHER+"/")||url.toExternalForm().startsWith(CONTACT+"/"));
+                    else check(CONTACT.equals(ORIGIN)||!url.toExternalForm().startsWith(CONTACT+"/"));
                     check(!expected.opened&&url.toExternalForm().equals(expected.getURL().toExternalForm()));
                     expected.opened=true;
                     return expected;
@@ -285,6 +286,6 @@ public final class SyncTransportTest {
         }
         expected.verify();check(pending.isEmpty());
         System.out.println("PASS: offline HTTPS targets, anonymous probes, isolated v6 contact/media fallback, no write replay, Pages enabled="+
-            (SyncPilot.BACKUP_ORIGIN!=null));
+            (SyncPilot.BACKUP_ORIGIN!=null)+", direct contact asset="+(SyncPilot.CONTACT_PREFERRED_ORIGIN!=null));
     }
 }

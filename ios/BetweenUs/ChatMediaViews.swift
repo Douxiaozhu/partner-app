@@ -19,6 +19,7 @@ struct ChatMediaPhotoStack: View {
     let sender:String
     let transport:ChatMediaTransport
     let cache:ChatMediaCodec.Cache
+    let generation:UUID?
     let authorized:@MainActor () -> Bool
     let selected:(String)->Void
 
@@ -31,7 +32,7 @@ struct ChatMediaPhotoStack: View {
                         Group {
                             if pointer.id==active {
                                 ChatMediaFrame(pointer:pointer,sender:sender,transport:transport,cache:cache,
-                                               display:true,authorized:authorized,thumbnail:true)
+                                               display:true,authorized:authorized,thumbnail:true,generation:generation)
                             } else {
                                 Color.secondary.opacity(0.25)
                                     .overlay {Image(systemName:"photo").foregroundStyle(.secondary)}
@@ -111,6 +112,7 @@ private struct ChatMediaFrame: View {
     let display:Bool
     let authorized:@MainActor ()->Bool
     let thumbnail:Bool
+    var generation:UUID?
     @Environment(\.scenePhase) private var phase
     @State private var image:UIImage?
     @State private var failed=false
@@ -133,13 +135,16 @@ private struct ChatMediaFrame: View {
                     .overlay {if loading {ProgressView().tint(thumbnail ? .secondary : .white)} else {Image(systemName:"photo").foregroundStyle(.secondary)}}
             }
         }
+        .onChange(of:generation) { _,value in
+            if value != nil,image==nil {retry=UUID()}
+        }
         .task(id:display && phase == .active ? retry : nil) {
             image=nil;failed=false;loading=false
             guard display,phase == .active,authorized() else {return}
             loading=true
             defer {loading=false}
             do {
-                let data=try await transport.read(pointer,sender:sender,cache:cache)
+                let data=try await fetchPhoto()
                 guard !Task.isCancelled,authorized() else {return}
                 let pixels=try await Task.detached(priority:.userInitiated) {
                     try ChatMediaPhoto.image(data,pixels:thumbnail ? 480 : 2_400)
@@ -150,5 +155,20 @@ private struct ChatMediaFrame: View {
         }
         .onDisappear {image=nil}
         .accessibilityHidden(phase != .active || !authorized())
+    }
+
+    private func fetchPhoto() async throws -> Data {
+        for delay in [2,10,30] {
+            try Task.checkCancellation()
+            guard authorized() else {throw CancellationError()}
+            do {return try await transport.read(pointer,sender:sender,cache:cache)}
+            catch {
+                guard ContactChat.transient(error) else {throw error}
+                try await Task.sleep(for:.seconds(delay))
+            }
+        }
+        try Task.checkCancellation()
+        guard authorized() else {throw CancellationError()}
+        return try await transport.read(pointer,sender:sender,cache:cache)
     }
 }

@@ -96,12 +96,40 @@ enum ContactChat {
 
     /// One process-local composer, outside view/UI restoration and encrypted history. A revoked
     /// lease cannot mutate a newer conversation even if the same tuple is later authorized again.
+    static func transient(_ error:Error) -> Bool {
+        guard let code=(error as? URLError)?.code else {return false}
+        switch code {
+        case .cannotFindHost,.dnsLookupFailed,.notConnectedToInternet,.networkConnectionLost,.timedOut,.cannotConnectToHost: return true
+        default: return false
+        }
+    }
+
+    /// The first retry requires a completed, authenticated catch-up. Later attempts back off.
+    /// Only an explicit Send can create a plan. Never retry a server rejection or TLS failure.
+    struct DeliveryRetry {
+        private var attempts=0
+        private var deadline:ContinuousClock.Instant?
+        private var expires:ContinuousClock.Instant?
+        mutating func failed(_ error:Error, now:ContinuousClock.Instant = .now) {
+            guard transient(error),attempts<3 else {deadline=nil;return}
+            if expires==nil {expires=now.advanced(by:.seconds(900))}
+            deadline=now.advanced(by:.seconds([2,10,30][attempts]))
+        }
+        mutating func take(now:ContinuousClock.Instant = .now) -> Bool {
+            guard let deadline,let expires,now>=deadline,now<expires else {return false}
+            self.deadline=nil
+            attempts+=1
+            return true
+        }
+    }
+
     @MainActor @Observable final class ComposerMemory {
         struct Lease: Equatable {
             fileprivate let owner: String
             fileprivate let space: String
             fileprivate let actor: String
             fileprivate let peer: String
+            fileprivate let key: SymmetricKey
             let identity = UUID()
         }
         struct Sending {
@@ -124,6 +152,9 @@ enum ContactChat {
         private var knownSpace: String?
         private var lease: Lease?
         private var snapshot = Snapshot()
+        @ObservationIgnored private var retry = DeliveryRetry()
+        @ObservationIgnored private var currentAuthorization=UUID()
+        @ObservationIgnored private var sendAuthorization:UUID?
         @ObservationIgnored private var presentation = ConversationPresentation()
 
         func updateAccount(_ username: String?) {
@@ -134,7 +165,13 @@ enum ContactChat {
                 owner = username
             }
             // A transient authentication expiry hides the composer without giving it to any other account.
+            if username==nil {stopAutomaticDelivery()}
             signedIn = username != nil
+        }
+
+        func stopAutomaticDelivery() {
+            retry=DeliveryRetry()
+            currentAuthorization=UUID()
         }
 
         func discardAccount(_ username: String) {
@@ -156,9 +193,10 @@ enum ContactChat {
 
         func resume(owner username: String, scope: Scope) -> Lease? {
             guard signedIn, owner == username, !bindingKnown || knownSpace == scope.space else { return nil }
-            if let lease, lease.space == scope.space, lease.actor == scope.actor, lease.peer == scope.peer { return lease }
+            if let lease, lease.space == scope.space, lease.actor == scope.actor, lease.peer == scope.peer,
+               lease.key == scope.key { return lease }
             discardCurrent()
-            let new = Lease(owner: username, space: scope.space, actor: scope.actor, peer: scope.peer)
+            let new = Lease(owner: username, space: scope.space, actor: scope.actor, peer: scope.peer, key:scope.key)
             lease = new
             return new
         }
@@ -198,13 +236,27 @@ enum ContactChat {
             let item = Sending(wire: wire, text: text, clearsDraft: clearsDraft,
                                draft: snapshot.draft, quoteID: snapshot.quote?.id)
             snapshot.pending = item
+            retry = DeliveryRetry()
             return item
         }
 
-        func begin(_ item: Sending, in access: Lease) -> Bool {
+        func begin(_ item: Sending, in access: Lease, automatic: Bool = false, now:ContinuousClock.Instant = .now) -> Bool {
             guard isCurrent(access), snapshot.pending?.wire == item.wire, !snapshot.busy else { return false }
+            if automatic {
+                guard retry.take(now:now) else {return false}
+            } else { retry=DeliveryRetry() }
+            sendAuthorization=currentAuthorization
             snapshot.busy = true
             return true
+        }
+
+        /// A peer may choose the same public message id. A conflict for our sender id
+        /// must not acknowledge a different plaintext or trigger an automatic resend.
+        func reconcile(_ messages:[Message], in access:Lease) -> Bool {
+            guard isCurrent(access),let item=snapshot.pending,
+                  let row=messages.first(where:{usesPendingID($0,item.wire)}) else {return false}
+            guard row.text.utf8.elementsEqual(item.text.utf8) else {retry=DeliveryRetry();return false}
+            return accepted(item,in:access)
         }
 
         /// A verified acknowledgment can arrive after navigation or system auth expiry. It must
@@ -220,9 +272,12 @@ enum ContactChat {
             return true
         }
 
-        func failed(_ item: Sending, terminal: Bool, in access: Lease) -> Bool {
+        func failed(_ item: Sending, terminal: Bool, in access: Lease, error:Error?=nil,
+                    now:ContinuousClock.Instant = .now) -> Bool {
             guard lease == access, snapshot.pending?.wire == item.wire else { return false }
             snapshot.busy = false
+            if let error,!terminal,signedIn,sendAuthorization==currentAuthorization {retry.failed(error,now:now)}
+            else {retry=DeliveryRetry()}
             if terminal { snapshot.pending = nil }
             return true
         }

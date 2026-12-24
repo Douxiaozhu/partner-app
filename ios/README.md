@@ -1,10 +1,10 @@
-# 伴侣 · iPhone 2.7.10（49）
+# 伴侣 · iPhone 2.7.11（50）
 
-[本版说明 / Release notes](RELEASE-2.7.10.md) · [双端源码与构建 / Both clients and build steps](../README.md)
+[本版说明 / Release notes](RELEASE-2.7.11.md) · [双端源码与构建 / Both clients and build steps](../README.md)
 
-账号、配对和手帐共用优先线路，聊天独立选择线路。写入超时且结果不明时，先保留原请求，避免换线后重复提交。
+恢复网络时重新检查聊天，按原消息标识续传。新增可选的个人加密云备份，需要单独配置备份服务。
 
-Accounts, pairing and the journal share a preferred route. Chat selects its own route. A timeout with an uncertain result no longer triggers an immediate write on another route.
+Chat reconnects and resumes pending sends with their original message IDs. Optional encrypted personal backups require a separately configured service.
 
 <details>
 <summary>早期说明存档 · Earlier documentation (2.5.2 and older)</summary>

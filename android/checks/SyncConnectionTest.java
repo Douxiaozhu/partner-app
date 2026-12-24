@@ -113,6 +113,14 @@ public final class SyncConnectionTest {
     public static void main(String[] args) throws Exception {
         preferPages();
         routePolicy();
+        String withChat=SyncConnection.report("zh-Hans",(service,route)->healthy(service),()->{});
+        check(withChat.contains("两人聊天 · 连接正常")&&withChat.contains("服务可达"));
+        String chatFailure=SyncConnection.report("zh-Hans",(service,route)->healthy(service),
+            ()->{throw new UnknownHostException("private-record");});
+        check(!chatFailure.contains("服务可达")&&!chatFailure.contains("private-record"));
+        String limitedChat=SyncConnection.report("zh-Hans",(service,route)->{throw new SyncPilot.Problem(429,"slow_down");},
+            ()->{throw new AssertionError("probed after rate limit");});
+        check(limitedChat.contains("两人聊天 · 未检查"));
         StringBuilder routes=new StringBuilder();
         String healthy=SyncConnection.report("zh-Hans",(service,route)->{
             routes.append(service.path);

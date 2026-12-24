@@ -65,6 +65,15 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     private static final ExecutorService REVOKES = Executors.newSingleThreadExecutor();
     private volatile boolean visible;
     private boolean valid, busy, sending, uploading, chatMode, pendingRefresh;
+    private volatile boolean chatVerified;
+    private boolean chatCaughtUp;
+    private boolean opening,retryOpen;
+    private volatile long foreground;
+    private long networkVersion,sendVersion,chatLimitedUntil;
+    private int openFailures;
+    private final Runnable reopen=this::openContact;
+    private android.net.ConnectivityManager.NetworkCallback networkListener;
+    private ContactResumePolicy.Retry pendingRetry;
     private SharedSecureStore vault;
     private volatile Scope scope;
     private ContactChat.Client chat;
@@ -201,6 +210,8 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         JSONObject saved=savedSession(vault);
         if(!expected.name.equals(saved.optString("name"))||!expected.token.equals(saved.optString("token")))
             throw new SyncPilot.Problem(401,"login_required");
+        if(!expected.circle.equals(vault.get("circle:"+expected.name+":"+expected.space)))
+            throw new SyncPilot.Problem(409,"key_missing");
     }
     private static String route(String path) throws IOException {
         if(!path.startsWith(PATH))throw new IOException("invalid route");
@@ -209,15 +220,69 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
 
     @Override protected void onPrivateReady() {
         visible=true;
+        if(chatMode){
+            watchConnection();
+            chatVerified=false;chatCaughtUp=false;
+            nextMediaProbe=0;
+            if(nativeMedia!=null)nativeMedia.connected();
+            if(pendingRetry!=null)pendingRetry.connected(SystemClock.elapsedRealtime());
+        }
         if(valid&&scope!=null){
             if(chatMode){
                 boolean follow=nearBottom();renderMessages(follow,follow?null:firstVisible());
-                pendingRefresh=busy;if(nativeMedia!=null)nativeMedia.foregroundResumed();probeMedia(scope);
+                pendingRefresh=busy;
             }
             if(!chatMode)expirePeer();
             handler.removeCallbacks(heartbeat);handler.post(heartbeat);refresh();
             return;
         }
+        openContact();
+    }
+    private void watchConnection(){
+        if(networkListener!=null)return;
+        android.net.ConnectivityManager service=getSystemService(android.net.ConnectivityManager.class);
+        if(service==null)return;
+        android.net.ConnectivityManager.NetworkCallback listener=new android.net.ConnectivityManager.NetworkCallback(){
+            final ContactResumePolicy.Network network=new ContactResumePolicy.Network();
+            private void changed(android.net.Network net,boolean internet,boolean verified){
+                handler.post(()->{
+                    if(networkListener!=this||!visible||!isPrivateReady()||!network.observe(net,internet,verified))return;
+                    SyncPilot.contactNetworkChanged();
+                    nextMediaProbe=0;
+                    if(opening)return;
+                    if(!valid){if(retryOpen)openContact();return;}
+                    networkVersion++;chatVerified=false;chatCaughtUp=false;
+                    if(pendingRetry!=null)pendingRetry.connected(SystemClock.elapsedRealtime());
+                    if(nativeMedia!=null)nativeMedia.connected();
+                    requestChatRefresh();
+                });
+            }
+            @Override public void onCapabilitiesChanged(android.net.Network net,android.net.NetworkCapabilities caps){
+                changed(net,caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    &&!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+            }
+            @Override public void onLost(android.net.Network net){changed(net,false,false);}
+        };
+        try{service.registerDefaultNetworkCallback(listener);networkListener=listener;}
+        catch(RuntimeException unavailable){/* Timed retries remain active. */}
+    }
+    private void connectionFailed(Exception failure){
+        if(!chatMode||!ContactResumePolicy.recoverable(failure))return;
+        chatVerified=false;chatCaughtUp=false;
+        if(ContactResumePolicy.limited(failure))chatLimitedUntil=SystemClock.elapsedRealtime()+70_000L;
+        else if(failure instanceof IOException&&SyncPilot.canRetryRead((IOException)failure))SyncPilot.contactNetworkChanged();
+        if(valid)return;
+        retryOpen=true;handler.removeCallbacks(reopen);
+        handler.postDelayed(reopen,2_000L<<Math.min(4,openFailures++));
+    }
+    private void openContact(){
+        if(!visible||opening||!isPrivateReady())return;
+        handler.removeCallbacks(reopen);
+        long wait=chatLimitedUntil-SystemClock.elapsedRealtime();
+        if(wait>0){handler.postDelayed(reopen,wait);return;}
+        final long epoch=foreground;
+        opening=true;retryOpen=false;
         requests.execute(()->{
             try {
                 JSONObject stored=savedSession(vault);
@@ -234,28 +299,33 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                                 if(circle!=null)cached=new Scope(name,token,space,data.getString("actor"),data.getString("peer"),circle);
                             }
                         }
-                        if(cached!=null)openChat(cached,false);
+                        if(cached!=null)openChat(cached,false,epoch);
                     }catch(Exception invalidCache){cached=null;}
                     try{
+                        if(epoch!=foreground||!visible)return;
                         Scope checked=serverScope(name,token);
+                        if(epoch!=foreground||!visible)return;
+                        ensureCurrent(checked);
                         try{
-                            ensureCurrent(checked);
                             String hash=AccountLocalCleanup.chatHash(checked.space,checked.actor,checked.peer);
                             if(hash!=null)vault.put("chat-cache:"+name+":"+hash,"v1");
                             vault.put("chat-scope:"+name,new JSONObject().put("session",ContactChat.fingerprint(token))
                                 .put("space",checked.space).put("actor",checked.actor).put("peer",checked.peer).toString());
                         }catch(Exception cacheUnavailable){}
                         if(cached!=null&&!sameConversation(cached,checked))eraseChat(cached,false);
-                        if(cached==null||!samePair(cached,checked))openChat(checked,true);
-                        else runOnUiThread(()->{if(visible&&valid&&scope!=null&&samePair(scope,checked)){
+                        if(cached==null||!samePair(cached,checked))openChat(checked,true,epoch);
+                        else runOnUiThread(()->{if(epoch==foreground&&visible&&valid&&scope!=null&&samePair(scope,checked)){
+                            chatVerified=true;openFailures=0;
                             restoreVerifiedDraft(checked);probeMedia(scope);
                             if(pending==null)state.setVisibility(View.GONE);
                             handler.removeCallbacks(heartbeat);handler.post(heartbeat);
                         }});
                     }catch(Exception connection){
+                        if(epoch!=foreground)return;
                         if(cached!=null&&pairGone(connection))eraseChat(cached,true);
                         runOnUiThread(()->{
-                            if(!visible)return;
+                            if(!visible||epoch!=foreground)return;
+                            connectionFailed(connection);
                             if(scopeLost(connection))invalidate(connection);
                             else if(!valid)state.setText(tr(problem(connection)));
                             else{
@@ -272,12 +342,14 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                     return SyncPilot.contact(route(path),body,loaded.token);
                 });
                 runOnUiThread(()->{
-                    if(!visible)return;
+                    if(!visible||epoch!=foreground)return;
                     scope=loaded;location=loc;valid=true;state.setText(tr("已连接。"));
                     start.setEnabled(true);handler.post(heartbeat);
                 });
             }catch(Exception e){
-                runOnUiThread(()->{if(visible)state.setText(tr(problem(e)));});
+                runOnUiThread(()->{if(visible&&epoch==foreground){state.setText(tr(problem(e)));connectionFailed(e);}});
+            }finally{
+                runOnUiThread(()->{if(epoch==foreground){opening=false;if(chatMode&&valid&&chatVerified&&!busy)refresh();}});
             }
         });
     }
@@ -301,7 +373,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             draft.setText(saved.text);draft.setSelection(draft.length());replying=saved.reply;pending=saved.pending;
             pendingPreview=saved.preview;pendingDraftSnapshot=saved.original;pendingReply=saved.originalReply;
             pendingKeepsDraft=saved.keepDraft;
-            for(ContactChat.Message item:messages)if(ContactChat.isDelivery(pending,item)){completePending();break;}
+            for(ContactChat.Message item:messages)if(delivered(item)){completePending();break;}
             updateQuote();updateSend();
             if(pending!=null)showStatus(tr("发送未确认。可以重试同一条消息，不会重复发送。"));
             renderMessages(nearBottom(),null);
@@ -334,17 +406,19 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             synchronized(HISTORY_IO){history.remove(checked(old));}
         }catch(Exception ignored){}
     }
-    private void openChat(Scope loaded,boolean online)throws Exception {
+    private void openChat(Scope loaded,boolean online,long epoch)throws Exception {
         ContactChat.Scope checked=checked(loaded);
         ContactChat.Client client=new ContactChat.Client(checked,(path,body)->{
+            if(!visible||!mediaResumed||scope!=loaded)throw new java.io.InterruptedIOException();
             ensureCurrent(loaded);
             try{return new ContactChat.HTTP(200,SyncPilot.contact(route(path),body,loaded.token));}
             catch(SyncPilot.Problem problem){return new ContactChat.HTTP(problem.status,new JSONObject().put("error",problem.code));}
         });
         List<ContactChat.Message> cached;
         synchronized(HISTORY_IO){cached=history.read(checked);}
+        ensureCurrent(loaded);
         runOnUiThread(()->{
-            if(!visible)return;
+            if(!visible||epoch!=foreground)return;
             if(scope!=null&&!sameConversation(scope,loaded)){
                 MEMORY_DRAFT.clear();
                 if(nativeMedia!=null)nativeMedia.pause();
@@ -354,7 +428,8 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 draft.setEnabled(true);draft.setText("");updateQuote();
                 pendingSeen.clear();peerRead.clear();sentSeen.clear();shown=100;
             }
-            scope=loaded;chat=client;valid=true;busy=false;
+            scope=loaded;chat=client;valid=true;busy=false;chatVerified=online;chatCaughtUp=false;
+            if(online)openFailures=0;
             draft.setEnabled(true);state.setVisibility(View.GONE);
             messages.clear();messages.addAll(cached);
             cursor=ContactChat.historyCursor(cached);
@@ -380,8 +455,12 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     }
     private void refresh(){
         if(busy||!visible||!valid)return;
+        if(chatMode&&(!mediaForeground()||!isPrivateReady()||opening||SystemClock.elapsedRealtime()<chatLimitedUntil))return;
         pendingRefresh=false;
         final long after=cursor,began=SystemClock.elapsedRealtime();
+        final long epoch=foreground,network=networkVersion,submitted=sendVersion;
+        final boolean recheck=chatMode&&!chatVerified;
+        final ContactChat.Pending candidate=sending?null:pending;
         final Scope captured=scope;
         final ContactChat.Client chatClient=chat;
         final ContactLocationWire loc=location;
@@ -389,8 +468,17 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         requests.execute(()->{
             try{
                 if(chatMode){
+                    if(epoch!=foreground||!mediaForeground())throw new java.io.InterruptedIOException();
+                    ensureCurrent(captured);
+                    if(recheck){
+                        Scope refreshed=serverScope(captured.name,captured.token);
+                        ensureCurrent(captured);
+                        if(!samePair(captured,refreshed))throw new SyncPilot.Problem(409,"space_changed");
+                    }
+                    if(epoch!=foreground||!mediaForeground())throw new java.io.InterruptedIOException();
                     synchronized(HISTORY_IO){history.requireCursor(chatClient.scope,after);}
                     ContactChat.Page page=chatClient.poll(after);
+                    ensureCurrent(captured);
                     final List<ContactChat.Message> saved;
                     if(page.messages.isEmpty())saved=null;
                     else synchronized(HISTORY_IO){ensureCurrent(captured);saved=history.append(chatClient.scope,page,after);}
@@ -402,14 +490,25 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                             Long anchor=follow?null:firstVisible();
                             if(!follow)shown=Math.min(10_000,shown+Math.max(0,saved.size()-messages.size()));
                             for(ContactChat.Message row:page.messages){
-                                if(ContactChat.isDelivery(pending,row))completePending();
+                                if(delivered(row))completePending();
                                 if(captured.actor.equals(row.sender))confirmedPreviews.remove(row.id);
                             }
                             messages.clear();messages.addAll(saved);
                             cursor=ContactChat.historyCursor(saved);
                             if(visible)renderMessages(follow,anchor);
                         }
-                        queueChatScan();
+                        if(visible&&epoch==foreground&&network==networkVersion&&isPrivateReady()&&mediaForeground()){
+                            chatVerified=true;
+                            if(recheck){restoreVerifiedDraft(captured);nativeMedia.foregroundResumed();}
+                            chatCaughtUp=!page.more&&!pendingRefresh;
+                            if(chatCaughtUp){
+                                probeMedia(captured);
+                                if(candidate!=null&&pending==candidate&&submitted==sendVersion&&!sending&&pendingRetry!=null
+                                    &&!nativeMedia.busy()&&pendingRetry.take(SystemClock.elapsedRealtime()))sendChat();
+                                if(nativeMedia!=null)nativeMedia.resumeConfirmed();
+                            }
+                            queueChatScan();
+                        }
                         if(visible&&(pendingRefresh||page.more))handler.postDelayed(this::refresh,75);
                     }});
                 }else{
@@ -450,11 +549,13 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 runOnUiThread(()->{
                     if(isDestroyed()||scope!=captured)return;
                     busy=false;
+                    if(chatMode&&epoch!=foreground){if(visible&&valid)requestChatRefresh();return;}
                     if(!chatMode&&visible)expirePeer();
                     if(scopeLost(e)){
                         if(chatMode&&pairGone(e))requests.execute(()->eraseChat(captured,true));
                         invalidate(e);
                     }else if(chatMode){
+                        connectionFailed(e);
                         if(pending==null&&confirmedPreviews.isEmpty())showStatus(tr("连接不稳定，仍可查看本机消息。"));
                         if(visible&&pendingRefresh)handler.postDelayed(this::refresh,225);
                     }else state.setText(tr(problem(e)));
@@ -587,7 +688,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         params.setMarginStart(dp(8));composer.addView(button,params);
     }
     private void probeMedia(Scope current){
-        if(nativeMedia==null||current==null||!mediaForeground()||nativeMedia.available()||mediaProbeRunning||
+        if(nativeMedia==null||current==null||!chatVerified||!mediaForeground()||!isPrivateReady()||nativeMedia.available()||mediaProbeRunning||
             SystemClock.elapsedRealtime()<nextMediaProbe)return;
         mediaProbeRunning=true;final int epoch=mediaGeneration;
         requests.execute(()->{
@@ -595,6 +696,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             try{
                 ContactMedia.Transport t=new ContactMediaTransport(current.space,current.token,()->{
                     if(!mediaForeground()||scope!=current)throw new IOException("media scope changed");
+                    if(!chatVerified)throw new ContactResumePolicy.RecheckingAccess();
                     ensureCurrent(current);
                 },()->mediaForeground()&&scope==current);
                 ContactMedia.Caps caps=ContactMedia.probe(t);
@@ -605,8 +707,9 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                 if(epoch!=mediaGeneration)return;
                 mediaProbeRunning=false;
                 nextMediaProbe=SystemClock.elapsedRealtime()+60_000L;
-                if(accepted!=null&&scope==current&&mediaForeground()&&isPrivateReady()){
+                if(accepted!=null&&scope==current&&chatVerified&&mediaForeground()&&isPrivateReady()){
                     nativeMedia.resume(accepted);replaceMediaRows();
+                    if(chatCaughtUp&&!busy&&!pendingRefresh)nativeMedia.resumeConfirmed();
                 }
             });
         });
@@ -622,8 +725,8 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         renderMessages(follow,anchor);
     }
     boolean mediaForeground(){return chatMode&&visible&&mediaResumed&&!isFinishing()&&!isDestroyed();}
-    boolean mediaAutoloadAllowed(){return !suppressAutoThumbs;}
-    boolean mediaCanStart(){return isPrivateReady()&&canAttach(scope);}
+    boolean mediaAutoloadAllowed(){return chatVerified&&!suppressAutoThumbs&&isPrivateReady();}
+    boolean mediaCanStart(){return chatVerified&&isPrivateReady()&&canAttach(scope);}
     String mediaText(String key){return tr(key);}
     String mediaFormat(String key,Object... values){return LocalCopy.format(lang,key,values);}
     void mediaStatus(String local){showStatus(local);}
@@ -1094,7 +1197,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         handler.postDelayed(scanVisible,450);
     }
     private void scanChatRows(){
-        if(!visible||!valid||!hasWindowFocus()||chatDialog!=null||scope==null||chat==null||!scroll.isShown())return;
+        if(!visible||!valid||!chatVerified||!isPrivateReady()||!hasWindowFocus()||chatDialog!=null||scope==null||chat==null||!scroll.isShown())return;
         android.graphics.Rect area=new android.graphics.Rect(), visiblePart=new android.graphics.Rect();
         if(!scroll.getGlobalVisibleRect(area))return;
         for(Map.Entry<Long,View> row:incomingViews.entrySet()){
@@ -1303,8 +1406,15 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     }
 
     private void sendChat(){sendChatBody(null,false);}
+    private boolean delivered(ContactChat.Message row){
+        if(!ContactChat.isDelivery(pending,row))return false;
+        if(java.util.Objects.equals(row.text,pendingPreview))return true;
+        pendingRetry=null; // A conflicting identity is never a receipt for the current payload.
+        return false;
+    }
     private void clearPending(){
         pending=null;pendingPreview=null;pendingDraftSnapshot=null;pendingReply=null;pendingKeepsDraft=false;sending=false;
+        pendingRetry=null;sendVersion++;
     }
     private void completePending(){
         String snapshot=pendingDraftSnapshot;
@@ -1318,7 +1428,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         updateQuote();updateSend();
     }
     private void sendChatBody(String attachmentText,boolean keepDraft){
-        if(!visible||!valid||scope==null||chat==null||isFinishing()||sending||nativeMedia!=null&&nativeMedia.busy())return;
+        if(!mediaForeground()||!isPrivateReady()||!valid||scope==null||chat==null||isFinishing()||sending||nativeMedia!=null&&nativeMedia.busy())return;
         final Scope captured=scope;
         final ContactChat.Client client=chat;
         if(pending==null){
@@ -1343,9 +1453,20 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             pendingKeepsDraft=keepDraft;pendingDraftSnapshot=original;pendingReply=replying;pendingPreview=message;
         }
         final ContactChat.Pending attempted=pending;
+        long now=SystemClock.elapsedRealtime();
+        if(pendingRetry==null)pendingRetry=new ContactResumePolicy.Retry(now);
+        sendVersion++;
+        if(!chatVerified||opening||now<chatLimitedUntil){
+            pendingRetry.interrupted(now);
+            updateSend();renderMessages(nearBottom(),null);
+            showStatus(tr(now<chatLimitedUntil?"操作太频繁，请稍等片刻。":"发送未确认。可以重试同一条消息，不会重复发送。"));
+            requestChatRefresh();return;
+        }
+        final long epoch=foreground;
         sending=true;updateSend();renderMessages(nearBottom(),null);
         requests.execute(()->{
             try{
+                if(epoch!=foreground||!chatVerified||!mediaForeground())throw new java.io.InterruptedIOException();
                 client.send(attempted);
                 runOnUiThread(()->{
                     if(isDestroyed()||!valid||captured!=scope||pending!=attempted)return;
@@ -1361,6 +1482,12 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
                     sending=false;
                     if(scopeLost(e)){if(pairGone(e))requests.execute(()->eraseChat(captured,true));invalidate(e);return;}
                     if(e instanceof ContactChat.Problem&&((ContactChat.Problem)e).definitiveSendFailure())clearPending();
+                    if(pendingRetry!=null){
+                        if(e instanceof java.io.InterruptedIOException&&!(e instanceof java.net.SocketTimeoutException))
+                            pendingRetry.interrupted(SystemClock.elapsedRealtime());
+                        else pendingRetry.failed(e,SystemClock.elapsedRealtime());
+                    }
+                    connectionFailed(e);
                     showStatus(tr(pending==null?problem(e):"发送未确认。可以重试同一条消息，不会重复发送。"));
                     updateSend();
                     if(visible)renderMessages(nearBottom(),null);
@@ -1481,6 +1608,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     }
 
     private void invalidate(Exception e){
+        chatVerified=false;chatCaughtUp=false;retryOpen=false;handler.removeCallbacks(reopen);
         boolean authExpired=chatMode&&loginExpired(e);
         if(authExpired)rememberDraft();
         if(pairGone(e))MEMORY_DRAFT.clear();
@@ -1506,7 +1634,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         if(e instanceof ContactChat.Problem)return ((ContactChat.Problem)e).invalidatesScope();
         if(e instanceof SyncPilot.Problem){
             String code=((SyncPilot.Problem)e).code;
-            return loginExpired(e)||"space_changed".equals(code)||"pair_required".equals(code);
+            return loginExpired(e)||"space_changed".equals(code)||"pair_required".equals(code)||"key_missing".equals(code);
         }
         return false;
     }
@@ -1540,6 +1668,12 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         if(nativeMedia!=null)nativeMedia.permissionResult(request,grants);
     }
     @Override protected void onStop(){
+        foreground++;opening=false;retryOpen=false;chatVerified=false;chatCaughtUp=false;
+        if(networkListener!=null){
+            android.net.ConnectivityManager service=getSystemService(android.net.ConnectivityManager.class);
+            if(service!=null)try{service.unregisterNetworkCallback(networkListener);}catch(RuntimeException ignored){}
+            networkListener=null;
+        }
         visible=false;locationFocused=false;handler.removeCallbacksAndMessages(null);receivingReceipts=false;cancelPlaceSearch();
         mediaGeneration++;mediaProbeRunning=false;nextMediaProbe=0;
         if(nativeMedia!=null)nativeMedia.pause();

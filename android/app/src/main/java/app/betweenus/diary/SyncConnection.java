@@ -25,10 +25,15 @@ final class SyncConnection {
     }
 
     interface Probe { JSONObject get(Service service,SyncPilot.Route route) throws Exception; }
+    interface ContactProbe { void check() throws Exception; }
 
     static String report(String language,Probe probe) {
+        return report(language,probe,null);
+    }
+
+    static String report(String language,Probe probe,ContactProbe contact) {
         StringBuilder text=new StringBuilder();
-        boolean stop=false,allReady=true;
+        boolean stop=false,allReady=true,limited=false;
         long began=System.nanoTime();
         for(Service service:Service.values()){
             String result;
@@ -49,7 +54,7 @@ final class SyncConnection {
                 allReady=false;
                 if(error instanceof SyncPilot.Problem){
                     SyncPilot.Problem p=(SyncPilot.Problem)error;
-                    stop=p.status==429;
+                    limited=stop=p.status==429;
                     result=stop?LocalCopy.text(language,"操作太频繁，请稍等片刻。"):SyncPilot.explain(language,p);
                 }else{
                     // All three services share the same origins. Stop after a transport failure.
@@ -61,6 +66,27 @@ final class SyncConnection {
             text.append(LocalCopy.text(language,service.title)).append(" · ").append(result);
             if(!skip)text.append("  ").append(Math.max(1L,(System.nanoTime()-start)/1_000_000L)).append(" ms");
             if(retried[0])text.append(" · ").append(LocalCopy.text(language,"已重试一次"));
+            text.append("\n");
+        }
+        // Chat has its own route. A journal network failure doesn't establish chat reachability.
+        if(contact!=null){
+            long start=System.nanoTime();
+            boolean skip=limited||Thread.currentThread().isInterrupted()||start-began>25_000_000_000L;
+            String result;
+            if(skip){result=LocalCopy.text(language,"未检查");allReady=false;}
+            else try{
+                contact.check();
+                result=LocalCopy.text(language,"连接正常");
+            }catch(Exception error){
+                allReady=false;
+                if(error instanceof SyncPilot.Problem)result=SyncPilot.explain(language,error);
+                else {
+                    String key=SyncPilot.connectionMessage(error);
+                    result=LocalCopy.text(language,key==null?"当前网络无法连接同步服务器。":key);
+                }
+            }
+            text.append(LocalCopy.text(language,"两人聊天")).append(" · ").append(result);
+            if(!skip)text.append("  ").append(Math.max(1L,(System.nanoTime()-start)/1_000_000L)).append(" ms");
             text.append("\n");
         }
         text.append("\n").append(LocalCopy.text(language,allReady?

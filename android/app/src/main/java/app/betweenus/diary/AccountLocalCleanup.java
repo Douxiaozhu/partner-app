@@ -15,7 +15,7 @@ final class AccountLocalCleanup {
     private AccountLocalCleanup(){}
     static boolean knownHash(String value){return value!=null&&value.matches("[A-Za-z0-9_-]{43}");}
     static boolean key(String key,String user){
-        for(String name:Arrays.asList("account","profile","chat-scope","journal-enabled"))
+        for(String name:Arrays.asList("account","profile","private-backup","chat-scope","journal-enabled"))
             if((name+":"+user).equals(key))return true;
         for(String name:Arrays.asList("chat-cache","circle","edit","journal-agree","journal-seed"))
             if(key.startsWith(name+":"+user+":"))return true;

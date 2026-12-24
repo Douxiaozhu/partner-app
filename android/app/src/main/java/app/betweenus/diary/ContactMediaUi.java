@@ -65,13 +65,17 @@ final class ContactMediaUi {
     private static final class Attempt {
         final ContactMedia.Batch batch;
         final String scope;
+        final ContactResumePolicy.Retry retry=new ContactResumePolicy.Retry(SystemClock.elapsedRealtime());
+        // Only the serial attachment executor advances the file cursor.
         int next;
+        boolean uncertain;
         Attempt(String scope,ContactMedia.Batch batch){this.scope=scope;this.batch=batch;}
     }
     private static final class Tile {
         final String sender;
         final ContactMedia.Ref photo;
         boolean queued,failed;
+        ContactResumePolicy.Retry retry;
         Tile(String sender,ContactMedia.Ref photo){this.sender=sender;this.photo=photo;}
     }
     private final PartnerContactActivity host;
@@ -87,7 +91,7 @@ final class ContactMediaUi {
     private volatile boolean stopped;
     private boolean working;
     private Attempt pending;
-    private String pickerScope, micScope, deferredMicrophone;
+    private String pickerScope, micScope;
     private int pickerRequest;
     private Uri cameraUri;
     private Selection deferred;
@@ -120,7 +124,6 @@ final class ContactMediaUi {
         if(pending!=null&&!value.identity.equals(pending.scope))pending=null;
         host.mediaUpdate();
         consumePicker();
-        consumeMicrophone();
         visibleThumbnails();
     }
     private boolean foreground(Session expected){return !stopped&&expected!=null&&session==expected&&host.mediaForeground();}
@@ -224,6 +227,20 @@ final class ContactMediaUi {
         Session current=session;
         if(canRetry()&&foreground(current))upload(current,pending);
     }
+    void connected(){
+        long now=SystemClock.elapsedRealtime();
+        if(pending!=null)pending.retry.connected(now);
+        for(Tile tile:thumbnails.values())if(tile.retry!=null)tile.retry.connected(now);
+    }
+    // Invoked after a complete authenticated chat pull. Never opens the picker,
+    // microphone or player, and never creates a new attachment or message identity.
+    void resumeConfirmed(){
+        Session current=session;
+        if(!foreground(current))return;
+        if(canRetry()&&current.identity.equals(pending.scope)&&host.mediaCanStart()&&
+            pending.retry.take(SystemClock.elapsedRealtime()))upload(current,pending);
+        visibleThumbnails();
+    }
     void discard(){
         if(!working){pending=null;host.mediaUpdate();}
     }
@@ -238,21 +255,28 @@ final class ContactMediaUi {
             String body=null;Exception error=null;
             try{
                 while(item.next<item.batch.files.size()){
-                    if(!foreground(expected))return;
-                    expected.client.upload(item.batch.files.get(item.next));item.next++;
+                    if(!foreground(expected))throw new IOException("media suspended");
+                    ContactMedia.Part part=item.batch.files.get(item.next);
+                    if(item.uncertain)expected.client.resumeUpload(part);
+                    else{item.uncertain=true;expected.client.upload(part);}
+                    item.uncertain=false;item.next++;
                 }
                 body=item.batch.message.body();
             }catch(Exception failure){error=failure;}
             String payload=body;Exception failed=error;
             host.runOnUiThread(()->{
-                if(!foreground(expected)||pending!=item)return;
+                if(session!=expected||pending!=item)return;
                 working(false);
+                if(!foreground(expected)){item.retry.interrupted(SystemClock.elapsedRealtime());return;}
                 if(payload!=null&&host.mediaCanStart()){
                     pending=null;host.mediaSend(payload);return;
                 }
+                if(payload!=null){item.retry.interrupted(SystemClock.elapsedRealtime());return;}
+                item.retry.failed(failed,SystemClock.elapsedRealtime());
                 if(failed instanceof SyncPilot.Problem){
-                    int status=((SyncPilot.Problem)failed).status;
-                    if(status==404||status==410||status==409){pending=null;host.mediaUpdate();show("聊天附件已失效，请重新选择。");return;}
+                    SyncPilot.Problem api=(SyncPilot.Problem)failed;
+                    int status=api.status;
+                    if(status==404||status==410||status==409&&!"upload_pending".equals(api.code)){pending=null;host.mediaUpdate();show("聊天附件已失效，请重新选择。");return;}
                     if(status==401||status==403){pending=null;host.mediaUpdate();show("聊天附件暂不可用。");return;}
                 }
                 String connection=SyncPilot.connectionMessage(failed);
@@ -275,15 +299,10 @@ final class ContactMediaUi {
         String expected=micScope;micScope=null;
         if(expected==null)return;
         if(granted.length==0||granted[0]!=PackageManager.PERMISSION_GRANTED){show("麦克风权限未开启。");return;}
-        deferredMicrophone=expected;consumeMicrophone();
+        // Permission may return after a background trip. Only a fresh, explicit tap starts recording.
+        host.mediaUpdate();
     }
-    private void consumeMicrophone(){
-        Session value=session;
-        if(deferredMicrophone==null||!foreground(value))return;
-        String expected=deferredMicrophone;deferredMicrophone=null;
-        if(expected.equals(value.identity)&&canStart())startVoice(value);
-    }
-    void foregroundResumed(){consumePicker();consumeMicrophone();}
+    void foregroundResumed(){consumePicker();}
     private File temporary()throws IOException {
         File dir=new File(host.getCacheDir(),"partner-chat-private-media");
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("media cache unavailable");
@@ -504,19 +523,28 @@ final class ContactMediaUi {
         if(!foreground(expected)||!host.mediaAutoloadAllowed())return;
         for(java.util.Map.Entry<ImageView,Tile> row:new ArrayList<>(thumbnails.entrySet())){
             ImageView image=row.getKey();Tile tile=row.getValue();
-            if(image==null||tile.queued||tile.failed||!image.isShown()||!image.getGlobalVisibleRect(new Rect())||!expected.has(tile.sender))continue;
+            if(image==null||tile.queued||!image.isShown()||!image.getGlobalVisibleRect(new Rect())||!expected.has(tile.sender))continue;
+            if(tile.failed&&(tile.retry==null||!tile.retry.take(SystemClock.elapsedRealtime())))continue;
+            tile.failed=false;
             String cache=expected.identity+"/"+tile.sender+"/"+tile.photo.id+"/"+tile.photo.digest;
             Bitmap ready=photos.get(cache);
             if(ready!=null){image.setImageBitmap(ready);tile.queued=true;continue;}
             tile.queued=true;
             queue.offer(()->foreground(expected),()->{
-                Bitmap thumb=null;
+                Bitmap thumb=null;Exception failure=null;
                 try{thumb=receivePhoto(expected,tile.sender,tile.photo,400);}
-                catch(Exception ignored){}
+                catch(Exception problem){failure=problem;}
+                Exception error=failure;
                 Bitmap bitmap=thumb;
                 host.runOnUiThread(()->{
-                    if(!foreground(expected)||thumbnails.get(image)!=tile)return;
-                    if(bitmap==null){tile.failed=true;return;}
+                    if(session!=expected||thumbnails.get(image)!=tile)return;
+                    if(!foreground(expected)){tile.queued=false;return;}
+                    if(bitmap==null){
+                        tile.failed=true;tile.queued=false;
+                        long now=SystemClock.elapsedRealtime();
+                        if(tile.retry==null)tile.retry=new ContactResumePolicy.Retry(now);
+                        tile.retry.failed(error,now);return;
+                    }
                     photos.put(cache,bitmap);image.setImageBitmap(bitmap);
                 });
             },()->host.runOnUiThread(()->{tile.queued=false;}));
@@ -585,8 +613,9 @@ final class ContactMediaUi {
         if(recorder!=null||recording!=null){if(mediaDialog!=null)mediaDialog.dismiss();cancelVoice();}
         else releasePlayback();
     }
-    void invalidate(){pause();pending=null;micScope=null;deferredMicrophone=null;}
+    void invalidate(){pause();pending=null;micScope=null;}
     void pause(){
+        if(working&&pending!=null)pending.retry.interrupted(SystemClock.elapsedRealtime());
         session=null;working=false;
         photos.evictAll();for(Tile tile:thumbnails.values()){tile.queued=false;tile.failed=false;}
         if(mediaDialog!=null){AlertDialog old=mediaDialog;mediaDialog=null;old.dismiss();}

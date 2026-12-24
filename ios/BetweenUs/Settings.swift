@@ -171,6 +171,9 @@ struct AppSettingsView: View {
         Section {
             LabeledContent(L("本地照片"), value: LF("{0} 张", String(describing: diary.photoIDs.count)))
             LabeledContent(L("照片占用"), value: ByteCountFormatter.string(fromByteCount: Int64(store.mediaBytes), countStyle: .file))
+            NavigationLink {PrivateBackupSettings()} label: {
+                Label(L("私人云备份"),systemImage:"lock.icloud")
+            }
             DiaryBackupAction(title: "导出本地备份", prominent: false)
                 .disabled(backupStage != nil)
             Button(L("从备份恢复"), systemImage:"square.and.arrow.down") {importBackup=true}
@@ -429,6 +432,9 @@ struct ArchiveHistoryView: View {
                 DeviceLockButton()
                 Link(L("隐私政策"),destination:URL(string:SharedCipher.host + "/privacy")!)
                 DiaryBackupAction(title: "导出完整备份")
+                NavigationLink {PrivateBackupSettings()} label: {
+                    Label(L("私人云备份"),systemImage:"lock.icloud")
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -607,3 +613,153 @@ struct SpecialDayEditor: View {
     }
 }
 
+
+private struct PrivateBackupSettings:View {
+    @Environment(DiaryWorkspace.self) private var workspace
+    @EnvironmentObject private var account:PartnerAccount
+    @Environment(\.scenePhase) private var phase
+    @State private var proposed=""
+    @State private var recovery=""
+    @State private var preview:PrivateCloudBackup.Preview?
+    @State private var confirming=false
+    @State private var issue=""
+    @State private var operation:Task<Void,Never>?
+    private var cloud:PrivateCloudBackup {workspace.privateCloud}
+
+    var body:some View {
+        Form {
+            if SyncPilotWire.contactPreferredOrigin==nil {
+                Section {Label(L("此版本尚未接入私人云备份服务。"),systemImage:"icloud.slash")}
+            } else if let session=account.session,let number=account.profile?.accountNumber {
+                controls(session,number)
+            } else {
+                Section {
+                    if let session=account.session,cloud.enabled {
+                        Text(summary)
+                        Button(L("暂停自动备份")) {
+                            do {try cloud.pause(session:session,account:account);issue=""} catch {failed(error)}
+                        }
+                    }
+                    if account.loading {ProgressView()}
+                    NavigationLink {AccountCenterView()} label:{Label(L("注册或登录"),systemImage:"person.circle")}
+                    if account.session != nil {Button(L("重试")) {Task {await account.refresh()}}}
+                }
+            }
+            if operation != nil {ProgressView(L("正在检查备份…"))}
+            if !issue.isEmpty {Text(issue).font(.footnote)}
+            Section {
+                Text(L("仅备份本机私人手帐、礼物、时光胶囊、照片和已保存的个人足迹。不会开启定位，也不会向另一半分享。"))
+                Text(L("每个账号保留一份加密的 iPhone 备份。恢复需要本人登录和恢复密钥，密钥丢失后无法恢复。"))
+                Text(L("应用解锁并在前台时自动备份。重新登录后须再次开启。暂停不会删除云端副本。"))
+                Text(L("删除账号后，云端仍保留加密的私人备份，但无法再通过原账号恢复。"))
+            }.font(.footnote).foregroundStyle(.secondary)
+        }
+        .navigationTitle(L("私人云备份"))
+        .allowsHitTesting(phase == .active)
+        .opacity(phase == .active ? 1:0)
+        .accessibilityHidden(phase != .active)
+        .task(id:account.session?.token) {
+            if SyncPilotWire.contactPreferredOrigin != nil,account.profile==nil {await account.refresh()}
+        }
+        .onChange(of:phase) {_,value in if value == .background {clear()}}
+        .onChange(of:account.session) {_,_ in clear()}
+        .onDisappear {clear()}
+        .alert(L("确认用备份替换当前手帐？"),isPresented:$confirming) {
+            Button(L("取消"),role:.cancel) {preview=nil}
+            Button(L("替换当前记录"),role:.destructive) {restore()}
+        } message:{
+            if let preview {
+                let summary=LF("此操作会替换本机私人手帐，不会合并。备份含 {0} 篇日记、{1} 张照片和 {2} 组足迹。请先导出现有记录。",
+                    String(preview.diary.snapshot.journals.count),String(preview.diary.photoCount),String(preview.points.count))
+                let warning=preview.diary.snapshot.archivedAt==nil ? "" : "\n\n"+L("这份备份已封存。恢复后只可浏览历史，不能编辑。")
+                Text(summary+warning)
+            }
+        }
+    }
+
+    @ViewBuilder private func controls(_ session:PartnerAccount.Session,_ number:String) -> some View {
+        Section {
+            Label(LF("伴侣 ID：{0}",number),systemImage:"person.crop.circle")
+            Text(summary)
+            if let date=cloud.lastSaved {LabeledContent(L("上次备份"),value:date.formatted(date:.abbreviated,time:.shortened))}
+            if cloud.enabled {
+                Button(L("立即备份")) {cloud.request()}.disabled(cloud.state == .working)
+                Button(L("暂停自动备份")) {
+                    do {try cloud.pause(session:session,account:account);issue=""} catch {failed(error)}
+                }
+            } else if proposed.isEmpty {
+                Button(L("设置自动备份")) {
+                    do {proposed=try cloud.proposedKey(session,number:number);recovery="";issue=""} catch {failed(error)}
+                }.disabled(operation != nil)
+            }
+        }
+        if !proposed.isEmpty {
+            Section(L("恢复密钥")) {
+                Text(proposed).font(.system(.footnote,design:.monospaced)).textSelection(.enabled).privacySensitive()
+                Text(L("请将这 64 位密钥单独抄存。不要发给他人，也不要保存在共同手帐里。")).font(.footnote)
+                Button(L("我已保存密钥，开启自动备份")) {
+                    do {
+                        try cloud.enable(proposed,number:number,session:session,account:account,workspace:workspace)
+                        proposed="";issue=""
+                    } catch {failed(error)}
+                }
+                Button(L("取消"),role:.cancel) {proposed=""}
+            }
+        } else if !cloud.enabled,workspace.original.snapshot.archivedAt==nil {
+            Section(L("从云端恢复")) {
+                SecureField(L("恢复密钥"),text:$recovery)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+                Button(L("下载并检查备份")) {
+                    download(session,number)
+                }.disabled(operation != nil || recovery.trimmingCharacters(in:.whitespacesAndNewlines).utf8.count != 64)
+            }
+        }
+    }
+    private var summary:String {
+        switch cloud.state {
+        case .off: return L("自动备份未开启")
+        case .waiting: return L("等待备份")
+        case .working: return L("正在加密备份…")
+        case .saved: return L("私人手帐已备份")
+        case .retry: return L("连接不稳定，稍后重试。")
+        case .conflict: return L("云端已有不同备份，未覆盖。请暂停自动备份，用原密钥检查云端副本。")
+        case .tooLarge: return L("加密备份超过 64 MiB，云端副本未更改。")
+        case .failed: return L("无法完成私人云备份，请检查账号和网络后重试。")
+        }
+    }
+    private func failed(_ error:Error) {
+        if (error as? PrivateTracks.Failure) == .conflict {
+            issue=L("本机已有不同的足迹，已停止恢复。")
+        } else if (error as? SyncPilotWire.Problem)?.status==404 || (error as? PrivateArchive.Failure) == .invalid {
+            issue=L("找不到对应的备份，请检查账号和恢复密钥。")
+        } else {issue=L("无法完成私人云备份，请检查账号和网络后重试。")}
+    }
+    private func download(_ session:PartnerAccount.Session,_ number:String) {
+        guard operation==nil else {return}
+        let secret=recovery.trimmingCharacters(in:.whitespacesAndNewlines)
+        recovery="";issue=""
+        operation=Task {
+            defer {if !Task.isCancelled {operation=nil}}
+            do {
+                let checked=try await cloud.preview(secret,number:number,session:session,account:account,workspace:workspace)
+                try Task.checkCancellation()
+                preview=checked;confirming=true
+            } catch {if !Task.isCancelled {failed(error)}}
+        }
+    }
+    private func restore() {
+        guard let preview,operation==nil else {return}
+        self.preview=nil
+        operation=Task {
+            defer {if !Task.isCancelled {operation=nil}}
+            do {
+                try await cloud.restore(preview,account:account,workspace:workspace)
+                if !Task.isCancelled {issue=L("已恢复私人手帐，自动备份仍处于关闭状态。")}
+            } catch {if !Task.isCancelled {failed(error)}}
+        }
+    }
+    private func clear() {
+        operation?.cancel();operation=nil
+        proposed="";recovery="";preview=nil;confirming=false;issue=""
+    }
+}

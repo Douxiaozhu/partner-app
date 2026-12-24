@@ -308,11 +308,13 @@ struct SyncPilotChecks {
 
     static func checkContactRoutes() async throws {
         typealias W = SyncPilotWire
-        let primary = W.dedicated, fallback = W.contactBackupOrigin, health = "/v6/contact/health"
+        let relay=W.contactPreferredOrigin != nil
+        let primary=relay ? W.contactAlternate : W.dedicated
+        let fallback=relay ? W.dedicated : W.contactAlternate, health = "/v6/contact/health"
         let valid = #"{"ok":true,"version":1,"readReceipts":true}"#
         let status = "/v6/contact/status", chat = "/v6/contact/chat/send", media = "/v6/contact/media/fixture"
         func request(_ path: String, write: Bool) -> URLRequest {
-            var req = URLRequest(url: URL(string: primary + path)!)
+            var req = URLRequest(url: URL(string: W.dedicated + path)!)
             req.httpMethod = write ? "POST" : "GET"
             req.httpBody = write ? Data("fixture".utf8) : nil
             req.setValue("Bearer fixture", forHTTPHeaderField: "Authorization")
@@ -328,8 +330,19 @@ struct SyncPilotChecks {
         let worker = W.routes(for: request(status, write: true))
         let api = W.routes(for: request("/v3/me", write: false))
         let before = W.usingBackup
-        precondition(fallback == "https://sync2.shidoudou.ccwu.cc" && fallback != W.backupOrigin)
-        precondition(worker !== api && !worker.usingBackup)
+        precondition(worker !== api)
+        for untrusted in [nil, W.backupOrigin, "http://fixture.example", "https://evil.example/path"] {
+            let single = W.ServiceRoutes(backup: untrusted, preferBackup: true, contactOnly: true)
+            var calls = 0
+            _ = try await single.response(for: request(chat, write: true), limit: 64) { req, _ in
+                calls += 1
+                precondition(req.url?.absoluteString == W.dedicated + chat)
+                return reply(req)
+            }
+            precondition(calls == 1 && !single.usingBackup)
+        }
+        precondition(W.contactAlternate != W.backupOrigin && worker.usingBackup == relay)
+        if !relay {precondition(fallback=="https://sync2.shidoudou.ccwu.cc")}
         var now = ContinuousClock.now, seen: [String] = []
         for path in [status, chat, media] {
             let write = request(path, write: true)
@@ -347,19 +360,24 @@ struct SyncPilotChecks {
                 precondition(req.value(forHTTPHeaderField: "X-Partner-Space") == "pair")
                 return reply(req)
             }
-            precondition(worker.usingBackup && W.usingBackup == before)
+            precondition(worker.usingBackup != relay && W.usingBackup == before)
         }
         precondition(seen == [primary + health, fallback + health, fallback + status, fallback + chat, fallback + media])
         for code: URLError.Code in [.networkConnectionLost, .timedOut, .cannotConnectToHost, .secureConnectionFailed] {
             var calls = 0
             do {
                 _ = try await worker.response(for: request(chat, write: true), limit: 64, now: { now }) { req, _ in
+                    if req.url?.path==health {
+                        if req.url?.absoluteString==primary+health {throw URLError(.cannotFindHost)}
+                        return reply(req,200,valid)
+                    }
                     calls += 1
                     precondition(req.url?.absoluteString == fallback + chat)
                     throw URLError(code)
                 }
                 preconditionFailure()
             } catch { precondition((error as? URLError)?.code == code && calls == 1) }
+            precondition(worker.usingBackup == (code == .secureConnectionFailed ? !relay:relay))
         }
         now = now.advanced(by: .seconds(121))
         seen.removeAll()
@@ -370,7 +388,7 @@ struct SyncPilotChecks {
         }
         precondition(seen == [primary + media, fallback + media])
         for (code, body) in [(429,valid), (200,"{}"), (200,#"{"ok":false,"version":1,"readReceipts":true}"#)] {
-            let fresh = W.ServiceRoutes(backup: fallback, contactOnly: true)
+            let fresh = W.ServiceRoutes(backup:W.contactAlternate,preferBackup:relay,contactOnly:true)
             var calls = 0
             do {
                 _ = try await fresh.response(for: request(status, write: true), limit: 64) { req, _ in
@@ -384,7 +402,75 @@ struct SyncPilotChecks {
             }
         }
         precondition(W.usingBackup == before)
+        let probe = await W.checkContactService { req, limit in
+            precondition(req.url?.absoluteString == fallback + health && limit == 8192)
+            precondition(req.httpMethod == "GET" && req.httpBody == nil && !req.httpShouldHandleCookies)
+            precondition(req.value(forHTTPHeaderField: "Authorization") == nil)
+            return reply(req, 200, valid)
+        }
+        let limited = await W.checkContactService { req, _ in reply(req, 429) }
+        let bad = await W.checkContactService { req, _ in reply(req, 200, #"{"ok":true,"version":4}"#) }
+        precondition(probe == .ready && limited == .limited && bad != .ready)
         print("PASS: separate contact Worker routes, anonymous health preflight, chat replay protection, media fallback and expiry")
+    }
+
+    static func checkVault() async throws {
+        typealias W=SyncPilotWire
+        let number="123456",token=String(repeating:"a",count:64),digest=String(repeating:"b",count:64)
+        let packet=Data(repeating:13,count:40)
+        let tag="\"fixture-one_23.4\""
+        guard let relay=W.contactPreferredOrigin else {
+            do {
+                _=try await W.vault(account:number,token:token,digest:digest,packet:packet) {_,_ in
+                    preconditionFailure("disabled vault must not route to the legacy Worker")
+                }
+                preconditionFailure()
+            } catch is W.Problem {}
+            print("PASS: vault remains offline when no private endpoint is compiled")
+            return
+        }
+        for prior in [nil,tag] as [String?] {
+            let value=try await W.vault(account:number,token:token,digest:digest,packet:packet,etag:prior) {request,limit in
+                precondition(request.url?.absoluteString==relay+"/v1/private/ios")
+                precondition(request.timeoutInterval==120 && request.httpBody==packet && request.httpMethod=="PUT")
+                precondition(request.value(forHTTPHeaderField:"X-Partner-Account")==number)
+                precondition(request.value(forHTTPHeaderField:"X-Partner-Vault")==digest)
+                precondition(request.value(forHTTPHeaderField:"X-Partner-Bytes")=="40")
+                precondition(request.value(forHTTPHeaderField:"Content-Length")=="40")
+                precondition(request.value(forHTTPHeaderField:"If-Match")==prior)
+                precondition(request.value(forHTTPHeaderField:"If-None-Match")==((prior==nil) ? "*" : nil))
+                precondition(request.value(forHTTPHeaderField:"Cache-Control")=="no-store")
+                precondition(request.value(forHTTPHeaderField:"Authorization")=="Bearer "+token)
+                precondition(!request.httpShouldHandleCookies && limit==16_384)
+                return (Data(),HTTPURLResponse(url:request.url!,statusCode:prior==nil ? 201:200,httpVersion:nil,
+                                              headerFields:["ETag":tag])!)
+            }
+            precondition(value.etag==tag)
+        }
+        let result=try await W.vault(account:number,token:token,digest:digest) {request,limit in
+            precondition(request.httpMethod=="GET" && request.httpBody==nil && limit==64*1024*1024)
+            precondition(request.value(forHTTPHeaderField:"If-None-Match")==nil)
+            return (packet,HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,
+                       headerFields:["ETag":tag,"Content-Type":"application/octet-stream"])!)
+        }
+        precondition(result.packet==packet && result.etag==tag)
+        for status in [200,302,404,412,413,429] {
+            do {
+                _=try await W.vault(account:number,token:token,digest:digest) {request,_ in
+                    precondition(request.url?.absoluteString==relay+"/v1/private/ios")
+                    return (packet,HTTPURLResponse(url:request.url!,statusCode:status,httpVersion:nil,
+                             headerFields:["ETag":"invalid","Content-Type":"application/octet-stream"])!)
+                }
+                preconditionFailure()
+            } catch let error as W.Problem {precondition(error.status==(status==200 ? 0:status))}
+        }
+        for bad in ["*","\"invalid space\"","\"long"+String(repeating:"0",count:129)+"\"","W/"+tag] {
+            do {
+                _=try await W.vault(account:number,token:token,digest:digest,packet:packet,etag:bad) {_,_ in preconditionFailure()}
+                preconditionFailure()
+            } catch is W.Problem {}
+        }
+        print("PASS: fixed private endpoint, bounded encrypted PUT/GET, no cookies, explicit lengths, ETag checks and no unconditional overwrite")
     }
 
     static func main() async throws {
@@ -392,6 +478,7 @@ struct SyncPilotChecks {
         await checkServices()
         try await checkServiceRoutes()
         try await checkContactRoutes()
+        try await checkVault()
         let salt = "00112233445566778899aabbccddeeff"
         guard (try? SyncPilotWire.Password.saltBytes(salt).count) == 16,
               (try? SyncPilotWire.Password.saltBytes("INVALID")) == nil,
