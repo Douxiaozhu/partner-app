@@ -1,3 +1,14 @@
+# 伴侣 · Android 2.7.9（52）
+
+[本版说明 / Release notes](RELEASE-2.7.9.md) · [双端源码与构建 / Both clients and build steps](../README.md)
+
+登录前可以检查连接，回到首页可手动同步。切换网络后重试待发手帐，日历和照片加载更顺畅。
+
+Check connectivity before signing in or sync from Home. Pending journal edits retry after a network change. The calendar and photos load more smoothly.
+
+<details>
+<summary>早期说明存档 · Earlier documentation (2.5.2 and older)</summary>
+
 # 伴侣 2.5.2 · Android
 
 本次体验包（app.betweenus.diary.polishpreview）在桌面显示为「伴侣·体验」。最低 Android 8.0，目标 API 36，versionCode 32。
@@ -44,3 +55,5 @@ bash checks/interop/roundtrip.sh
 ```
 
 已通过原生编译、APK 签名与对齐检查、账号输入与密码、备份、统计、提醒队列和存储逻辑测试。离线界面测试使用独立的示例数据和模拟结果，交付包不包含示例账号、数据或测试入口。尚未使用真实账号联调注册、双人同步或实体手机系统授权。注册和首页文案已做五语检查，旧同步与诊断页面仍有部分简体中文回退。
+
+</details>

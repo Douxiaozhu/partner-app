@@ -55,6 +55,16 @@ fi
 cp "$TMP/resources.apk" "$TMP/unsigned.apk"
 (cd "$TMP/dex" && zip -q -0 "$TMP/unsigned.apk" classes*.dex)
 "$BT/zipalign" -f -p 4 "$TMP/unsigned.apk" "$TMP/aligned.apk"
+if [[ "${BETWEEN_UNSIGNED_PREVIEW:-0}" == 1 ]]; then
+    if [[ "$PACKAGE" != app.betweenus.diary.polishpreview || "$OUT" != *-unsigned.apk ]]; then
+        echo "Unsigned output requires the UI preview package and an -unsigned.apk filename." >&2
+        exit 2
+    fi
+    "$BT/zipalign" -c -p 4 "$TMP/aligned.apk"
+    cp "$TMP/aligned.apk" "$OUT"
+    echo "Unsigned APK for signing on the original build Mac: $OUT"
+    exit 0
+fi
 KS="${BETWEEN_KEYSTORE:-$HOME/.android/betweenus-test.jks}"
 ALIAS="${BETWEEN_KEY_ALIAS:-betweenus-sideload}"
 if [ -n "${BETWEEN_KEYSTORE_PASSWORD_FILE:-}" ]; then

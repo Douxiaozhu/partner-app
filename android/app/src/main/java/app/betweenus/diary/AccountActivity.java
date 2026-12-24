@@ -332,6 +332,7 @@ public final class AccountActivity extends PrivatePartnerActivity {
             TextView link=(TextView)actions.getChildAt(actions.getChildCount()-1);
             link.setTextSize(13);link.setTextColor(muted);
         }
+        button(actions,"检查同步连接",false,this::checkConnection);
         if(!startedFromWelcome)button(actions,"关闭",false,this::finish);
         page.requestFocus();
         if(animate)animateAccount();
@@ -416,9 +417,37 @@ public final class AccountActivity extends PrivatePartnerActivity {
         }
         if (startedFromWelcome) button(actions,"进入伴侣",false,()->{setResult(RESULT_OK);finish();});
         button(actions,"备用恢复密钥",false,this::showRecovery);
+        button(actions,"检查同步连接",false,this::checkConnection);
         if(!startedFromWelcome)button(actions,"返回",false,this::finish);
         page.requestFocus();
         if (animate) animateAccount();
+    }
+
+    private void checkConnection() {
+        hideKeyboard();
+        run("正在检查连接…",()->{
+            String network=networkLabel();
+            String report=network+SyncConnection.report(language,SyncPilot::checkService);
+            return ()->privateDialog().setTitle(t("检查同步连接")).setMessage(report)
+                .setNeutralButton(t("重新检查"),(dialog,which)->checkConnection())
+                .setPositiveButton(t("关闭"),null).show();
+        });
+    }
+
+    // Display only the default transport at the start of this check. Never collect SSIDs or addresses.
+    private String networkLabel() {
+        try {
+            android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+            if(cm==null)return "";
+            android.net.Network active=cm.getActiveNetwork();
+            if(active==null)return "";
+            android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(active);
+            if(caps==null)return "";
+            String name=caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)?"VPN":
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)?t("移动数据"):"";
+            return name.isEmpty()?"":t("检查时的网络")+" · "+name+"\n\n";
+        } catch(SecurityException unavailable){return "";}
     }
 
     private void portrait() {

@@ -15,6 +15,7 @@ struct WholeDiaryOutbox {
     private let space: String
     private let manager = FileManager.default
     private let maximum = 251_000
+    private static let evidenceName = #"\A[0-9a-f]{64}\.retry-[0-9a-f-]{36}\z"#
     private func fail() -> DiaryError { .invalid("无法安全处理待同步数据，原手帐未改动。") }
     // The caller supplies the private, backup-excluded Application Support directory.
     init(privateRoot: URL, account: String, space: String) throws {
@@ -23,8 +24,26 @@ struct WholeDiaryOutbox {
             throw DiaryError.invalid("共同手帐范围无效。")
         }
         self.space=space
-        self.root=privateRoot.appendingPathComponent("journal-v4-outbox",isDirectory:true)
+        self.root=privateRoot.resolvingSymlinksInPath().appendingPathComponent("journal-v4-outbox",isDirectory:true)
             .appendingPathComponent(account,isDirectory:true).appendingPathComponent(space,isDirectory:true)
+    }
+    // Only the caller's private root may be aliased. Check each component before
+    // following it, including on an already open queue. Only absence means empty.
+    private func exists(_ url: URL, as expected: FileAttributeType) throws -> Bool {
+        let attributes: [FileAttributeKey: Any]
+        do { attributes = try manager.attributesOfItem(atPath:url.path) }
+        catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
+            return false
+        }
+        guard attributes[.type] as? FileAttributeType == expected else { throw fail() }
+        return true
+    }
+    private func queueExists() throws -> Bool {
+        let owner = root.deletingLastPathComponent()
+        for directory in [owner.deletingLastPathComponent(), owner, root] {
+            guard try exists(directory, as:.typeDirectory) else { return false }
+        }
+        return true
     }
     private func file(_ id: String) throws -> URL {
         guard id.range(of: #"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil else { throw fail() }
@@ -35,24 +54,27 @@ struct WholeDiaryOutbox {
               op.nativeDigest.map({$0.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil}) ?? true,
               !op.deleted || op.nativeDigest == nil,
               op.cipher.utf8.count % 4 != 1,
-              op.cipher.range(of: #"\A[A-Za-z0-9_-]{39,250000}\z"#,options:.regularExpression) != nil else { throw fail() }
+              SyncPilotWire.hasDiaryCipherFormat(op.cipher) else { throw fail() }
         return try file(op.id)
     }
     private func read(_ url: URL, history: Bool = false) throws -> Queued {
-        let values=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true, let size=values.fileSize, (1...maximum).contains(size) else { throw fail() }
-        let operation=try JSONDecoder().decode(Queued.self,from:Data(contentsOf:url))
-        let expected = try validate(operation)
         let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
         let expectedParent = root.resolvingSymlinksInPath().standardizedFileURL.path
         guard parent == expectedParent else { throw fail() }
+        if history, url.lastPathComponent.range(of:Self.evidenceName,options:.regularExpression) == nil { throw fail() }
+        // Recheck the file itself, even if its URL cached metadata before a network round trip.
+        let attributes = try manager.attributesOfItem(atPath:url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber, (1...maximum).contains(size.intValue) else { throw fail() }
+        let operation=try JSONDecoder().decode(Queued.self,from:Data(contentsOf:url))
+        let expected = try validate(operation)
         if history {
             guard url.lastPathComponent.hasPrefix(operation.id + ".retry-") else { throw fail() }
         } else if expected.lastPathComponent != url.lastPathComponent { throw fail() }
         return operation
     }
     private func paths() throws -> [URL] {
-        if !manager.fileExists(atPath:root.path){return []}
+        guard try queueExists() else { return [] }
         let files=try manager.contentsOfDirectory(at:root,includingPropertiesForKeys:[.fileSizeKey],options:[.skipsHiddenFiles])
             .filter { $0.lastPathComponent.range(of: #"\A[0-9a-f]{64}\.json\z"#,options:.regularExpression) != nil }
         guard files.count<=8192 else {throw fail()}
@@ -61,7 +83,7 @@ struct WholeDiaryOutbox {
     // Retain a private, sealed copy, but never put it back in the replay queue.
     func quarantine(_ blocked: Queued) throws {
         let target = try validate(blocked)
-        guard try read(target) == blocked else { throw fail() }
+        guard try queueExists(), try read(target) == blocked else { throw fail() }
         let parked = target.deletingPathExtension().appendingPathExtension("private-" + UUID().uuidString.lowercased())
         try manager.moveItem(at: target, to: parked)
     }
@@ -70,7 +92,7 @@ struct WholeDiaryOutbox {
     func pending() throws -> [Queued] { try paths().map { try read($0) } }
     func hold(_ op: Queued) throws {
         let target=try validate(op)
-        if manager.fileExists(atPath:target.path){
+        if try queueExists(), try exists(target, as:.typeRegular) {
             guard try read(target)==op else { throw fail() }
             return
         }
@@ -89,7 +111,7 @@ struct WholeDiaryOutbox {
     /// A newer native edit is already durable and can recreate the operation after a crash.
     func removeUnsent(_ queued: Queued, remoteVersion: Int) throws {
         let target = try validate(queued)
-        guard remoteVersion == queued.base, try read(target) == queued else { throw fail() }
+        guard remoteVersion == queued.base, try queueExists(), try read(target) == queued else { throw fail() }
         // A timed-out HTTP request can still commit after our pull. Preserve sealed evidence
         // separately; this file can never be replayed as an active operation.
         let evidence = target.deletingPathExtension().appendingPathExtension("retry-" + UUID().uuidString.lowercased())
@@ -101,10 +123,10 @@ struct WholeDiaryOutbox {
         let op: Queued
     }
     func evidence() throws -> [Evidence] {
-        if !manager.fileExists(atPath:root.path) { return [] }
+        guard try queueExists() else { return [] }
         let entries=try manager.contentsOfDirectory(at:root,includingPropertiesForKeys:[.fileSizeKey,.contentModificationDateKey],
                                                     options:[.skipsHiddenFiles])
-            .filter { $0.lastPathComponent.range(of: #"\A[0-9a-f]{64}\.retry-[0-9a-f-]{36}\z"#,options:.regularExpression) != nil }
+            .filter { $0.lastPathComponent.range(of:Self.evidenceName,options:.regularExpression) != nil }
         var total=0
         var latest:[Evidence]=[]
         for url in entries.sorted(by: { lhs,rhs in
@@ -114,6 +136,7 @@ struct WholeDiaryOutbox {
         }) {
             let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? maximum
             if latest.count >= 256 || total + size > 16 * 1024 * 1024 {
+                guard try exists(url, as:.typeRegular) else { throw fail() }
                 try manager.removeItem(at:url)
                 continue
             }
@@ -123,14 +146,15 @@ struct WholeDiaryOutbox {
         return latest
     }
     func finishEvidence(_ evidence: Evidence) throws {
-        guard try read(evidence.file,history:true)==evidence.op else {throw fail()}
+        guard try queueExists(), try read(evidence.file,history:true)==evidence.op else {throw fail()}
         try manager.removeItem(at:evidence.file)
     }
 
     @discardableResult
     func acknowledge(_ sent:Queued, id:String, version:Int)throws -> Bool {
         let target=try validate(sent)
-        guard sent.id==id,version==sent.base+1,manager.fileExists(atPath:target.path),try read(target)==sent else {return false}
+        guard sent.id==id, version==sent.base+1, try queueExists(),
+              try exists(target, as:.typeRegular), try read(target)==sent else {return false}
         try manager.removeItem(at:target)
         return true
     }

@@ -1,9 +1,9 @@
 import Foundation
-import Combine
+import Observation
 import CryptoKit
 import Network
 
-@MainActor final class WholeDiaryCoordinator: ObservableObject {
+@MainActor @Observable final class WholeDiaryCoordinator {
     typealias Wire=SyncPilotWire
     typealias Pull=WholeDiaryPull
     typealias Packet=WholeDiaryProjection.Packet
@@ -18,35 +18,57 @@ import Network
             try SharedCipher.diaryID(collection:purpose,stableID:scope.account + ":" + scope.space,circle:circle)
         }
     }
-    @Published private(set) var generation=UUID()
-    @Published private(set) var message=""
-    @Published private(set) var mayConfirm=false
-    @Published private(set) var receivingFromStart=false
-    @Published private(set) var receiveMessage=""
-    private var receiveIdentity:Identity?
-    private var receiveCheckpoint:Pull.Checkpoint?
-    private var checkpoint:Pull.Checkpoint?
-    private var checking=false
-    private var limitedUntil=Date.distantPast
-    private var networkFailures=0
-    private var rateLimited=false
-    private var monitorRun:UUID?
-    private var lastOnline:Bool?
-    private var pollWake=0
-    private var pollDelay:Task<Void,Error>?
-    private var pendingWork = false
+    private(set) var generation=UUID()
+    enum Phase { case idle, unpaired, waiting, transferring, synced, attention, limited }
+    private(set) var phase = Phase.idle
+    private(set) var message = ""
+    private(set) var refreshing = false
+    private(set) var mayConfirm=false
+    private(set) var receivingFromStart=false
+    private(set) var receiveMessage=""
+    @ObservationIgnored private var receiveIdentity:Identity?
+    @ObservationIgnored private var receiveCheckpoint:Pull.Checkpoint?
+    @ObservationIgnored private var checkpoint:Pull.Checkpoint?
+    @ObservationIgnored private var checking=false
+    @ObservationIgnored private var retry=Wire.JournalRetry()
+    @ObservationIgnored private var monitorRun:UUID?
+    @ObservationIgnored private var pollDelay:Task<Void,Error>?
+    @ObservationIgnored private var pendingWork = false
     private struct PhotoMemo: Sendable {
         let size: Int
         let modified: Date
         let pieces: [Packet]
     }
-    private var projectionCache: (scope: Pull.Scope, revision: UUID, packets: [String: Packet], digests: [String: String])?
-    private var photoMemo: [URL: PhotoMemo] = [:]
-    private var cleanedStaging = false
-    private var cleanedStagingOwners: Set<String> = []
+    @ObservationIgnored private var projectionCache: (scope: Pull.Scope, revision: UUID, packets: [String: Packet], digests: [String: String])?
+    @ObservationIgnored private var photoMemo: [URL: PhotoMemo] = [:]
+    @ObservationIgnored private var cleanedStaging = false
+    @ObservationIgnored private var cleanedStagingOwners: Set<String> = []
+
+    // Keep normal background checks out of the UI. Only views displaying these values observe them.
+    private func report(_ newPhase: Phase, _ text: String) {
+        if phase != newPhase { phase = newPhase }
+        if message != text { message = text }
+    }
+
+    func requestSync() {
+        guard !refreshing, !receivingFromStart, !mayConfirm else { return }
+        if phase == .limited && retry.deadline > Date() { return }
+        refreshing = true
+        wakeForBinding()
+    }
+
+    func revisionChanged(in store: DiaryStore) {
+        // Installing a verified download changes the same revision as a local edit.
+        // It must not cause another upload or replace the success status with "pending".
+        if store.mirrorScope != nil {
+            guard store.lastCommitWasLocal else { return }
+            if phase != .limited { report(.transferring, "已保存在本机，等待同步。") }
+        }
+        wakeForBinding()
+    }
 
     func wakeForBinding() {
-        pollWake &+= 1
+        retry.wake()
         pollDelay?.cancel()
     }
 
@@ -66,9 +88,9 @@ import Network
     func authChanged(workspace:DiaryWorkspace) {
         generation=UUID(); checkpoint=nil; projectionCache=nil; photoMemo=[:]; mayConfirm=false
         finishReceive(nil)
-        message=""
-        limitedUntil = .distantPast
-        networkFailures=0;rateLimited=false
+        refreshing=false
+        report(.idle, "")
+        retry=Wire.JournalRetry()
         wakeForBinding()
         workspace.parkShared()
     }
@@ -86,7 +108,7 @@ import Network
               let current=try localIdentity(saved,space:space) else { throw Pull.failure() }
         try Self.rememberBindingAgreement(account: account, space: space, circle: current.circle)
         authChanged(workspace:workspace)
-        message="已启用自动同步，正在检查绑定状态。"
+        report(.waiting, "已启用自动同步，正在检查绑定状态。")
     }
     func receiveFromStart(account:String, space:String, token:String) throws {
         guard !receivingFromStart else { return }
@@ -116,42 +138,40 @@ import Network
     func foreground(workspace:DiaryWorkspace, account:PartnerAccount) async {
         let activation=generation
         let monitor=NWPathMonitor()
-        let run=UUID();monitorRun=run;lastOnline=nil
+        let run=UUID();monitorRun=run
+        retry.resumed()
         monitor.pathUpdateHandler={ [weak self] path in
-            let online=path.status == .satisfied
+            let link: Wire.JournalRetry.Link = path.status != .satisfied ? .offline :
+                path.usesInterfaceType(.wifi) ? .wifi : path.usesInterfaceType(.cellular) ? .cellular : .other
             DispatchQueue.main.async { [weak self] in
                 guard let self,self.generation==activation,self.monitorRun==run else {return}
-                if online,self.lastOnline==false {
-                    if !self.rateLimited { self.limitedUntil = .distantPast }
-                    self.wakeForBinding()
-                }
-                self.lastOnline=online
+                if self.retry.changed(to: link) { self.pollDelay?.cancel() }
             }
         }
         monitor.start(queue:DispatchQueue(label:"partner.diary.connection"))
         defer {
             monitor.cancel()
-            if monitorRun==run {monitorRun=nil}
+            if monitorRun==run {monitorRun=nil;refreshing=false}
         }
-        while !Task.isCancelled && generation==activation {
-            let wake=pollWake
-            if !checking && Date()>=limitedUntil {
+        while !Task.isCancelled && generation==activation && monitorRun==run {
+            let wake=retry.revision
+            if !checking && Date()>=retry.deadline {
                 checking=true
+                let requested = refreshing
+                defer {
+                    if requested && monitorRun == run { refreshing=false }
+                }
                 do {
                     pendingWork = false
                     try await tick(workspace:workspace,activation:activation,account:account)
-                    if generation==activation && !Task.isCancelled { networkFailures=0;rateLimited=false }
+                    if generation==activation && !Task.isCancelled { retry.succeeded() }
                 }
                 catch is CancellationError { }
                 catch let problem as Wire.Problem {
                     if generation==activation && !Task.isCancelled {
-                        if problem.code=="slow_down" || problem.status==429 {
-                            waitToRetry(rateLimited:true)
-                            checking=false
-                            continue
-                        }
-                        if problem.status>=500 {
-                            waitToRetry(rateLimited:false)
+                        let slow=problem.code=="slow_down" || problem.status==429
+                        if slow || problem.status>=500 {
+                            waitToRetry(attempt:wake,rateLimited:slow)
                             checking=false
                             continue
                         }
@@ -161,13 +181,12 @@ import Network
                         if receivingFromStart && problem.status != 429 {
                             finishReceive("重新接收未完成。本机记录未被覆盖，请核对网络和绑定状态后重试。")
                         }
-                        message=problem.code=="edit_conflict" ? "双方修改了同一条记录。两边的改动都保留，没有覆盖。" : problem.localizedDescription
+                        report(.attention, problem.code=="edit_conflict" ? "双方修改了同一条记录。两边的改动都保留，没有覆盖。" : problem.localizedDescription)
                     }
                 }
                 catch let error as URLError {
                     if generation==activation && !Task.isCancelled && error.code != .cancelled {
-                        waitToRetry(rateLimited:false)
-                        if let connection = SyncPilotWire.connectionMessage(error) { message = connection }
+                        waitToRetry(attempt:wake,rateLimited:false,detail:SyncPilotWire.connectionMessage(error))
                     }
                 }
                 catch {
@@ -176,25 +195,27 @@ import Network
                             let detail=(error as? DiaryError)?.errorDescription
                             finishReceive(detail ?? "重新接收未完成。本机记录未被覆盖，请检查网络或重试。")
                         }
-                        message="同步未完成。原手帐和本机修改已保留，请检查网络或重试。"
+                        report(.attention, "同步未完成。原手帐和本机修改已保留，请检查网络或重试。")
                     }
                 }
                 checking=false
+                // A new foreground task may have found this request still running.
+                if monitorRun != run { pollDelay?.cancel(); return }
             }
             if Task.isCancelled || generation != activation {return}
-            if pollWake != wake {continue}
-            let interval: Duration = pendingWork && Date() >= limitedUntil ? .milliseconds(250) : .seconds(16)
+            if retry.revision != wake {continue}
+            let interval: Duration = pendingWork && Date() >= retry.deadline ? .milliseconds(250) : .seconds(16)
             let sleeper=Task { try await Task.sleep(for: interval) }
             pollDelay=sleeper
             _ = await withTaskCancellationHandler(operation:{await sleeper.result},onCancel:{sleeper.cancel()})
-            if generation==activation && !Task.isCancelled {pollDelay=nil}
+            if monitorRun==run {pollDelay=nil}
         }
     }
-    private func waitToRetry(rateLimited:Bool) {
-        networkFailures=min(2,networkFailures+1)
-        self.rateLimited=rateLimited
-        limitedUntil=Date().addingTimeInterval(rateLimited ? 70 : Double(16<<networkFailures))
-        message=rateLimited ? "同步请求过多，稍后自动重试。" : "网络暂不可用，稍后自动重试。本机改动已保留。"
+    private func waitToRetry(attempt:Int,rateLimited:Bool,detail:String?=nil) {
+        guard retry.failed(attempt:attempt,rateLimited:rateLimited) else { return }
+        if rateLimited { refreshing=false }
+        report(rateLimited ? .limited : .attention,
+               detail ?? (rateLimited ? "同步请求过多，稍后自动重试。" : "网络暂不可用，稍后自动重试。本机改动已保留。"))
         if receivingFromStart { receiveMessage="连接暂不稳定，稍后自动继续接收。" }
     }
     private func privateFolder() throws -> URL {
@@ -236,7 +257,7 @@ import Network
 
     private func tick(workspace:DiaryWorkspace, activation:UUID, account:PartnerAccount) async throws {
         guard let saved=try session() else {
-            checkpoint=nil;workspace.parkShared();mayConfirm=false;message="";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+            checkpoint=nil;workspace.parkShared();mayConfirm=false;report(.idle, "");if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
         }
         let me=try await Wire.shared(.me,token:saved.token)
         try Task.checkCancellation()
@@ -247,13 +268,13 @@ import Network
             account.observeChatBinding(username:saved.username,token:saved.token,space:space)
         }
         guard me.bound==true,let space=me.space else {
-            checkpoint=nil;workspace.parkShared();mayConfirm=false;message="请先和另一半绑定。";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+            checkpoint=nil;workspace.parkShared();mayConfirm=false;report(.unpaired, "请先和另一半绑定。");if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
         }
         guard let id=try localIdentity(saved,space:space) else {
-            checkpoint=nil;workspace.parkShared();mayConfirm=false;message="先恢复这台设备上的手帐同步密钥。";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+            checkpoint=nil;workspace.parkShared();mayConfirm=false;report(.attention, "先恢复这台设备上的手帐同步密钥。");if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
         }
         guard try SharedKeychain.get(id.consentSlot)==id.proof("local-consent-v4") else {
-            checkpoint=nil;workspace.parkShared();mayConfirm=true;message="确认后才会加密共享这台设备的旧记录和照片。";if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
+            checkpoint=nil;workspace.parkShared();mayConfirm=true;report(.waiting, "确认后才会加密共享这台设备的旧记录和照片。");if receivingFromStart { finishReceive("绑定或同步权限已变化，请核对后再试。") };return
         }
         mayConfirm=false
         var power=try await Wire.diaryStatus(token:saved.token)
@@ -272,7 +293,7 @@ import Network
             try ensure(id,activation:activation)
             guard power.space==space,power.consented==true else { throw Pull.failure() }
         }
-        guard power.ready==true else { message="你已确认，等另一半确认后才会上传。";return }
+        guard power.ready==true else { report(.waiting, "你已确认，等另一半确认后才会上传。");return }
         guard let uuid=UUID(uuidString:space) else { throw Pull.failure() }
         let lease=try workspace.prepareVerified(account:saved.username,space:uuid)
         if checkpoint?.scope != id.scope { checkpoint=nil }
@@ -280,7 +301,7 @@ import Network
         let inbox=try await Pull.fetch(scope:id.scope,circle:id.circle,token:id.session.token,after:checkpoint,statusBefore:power,stagingRoot:try privateStagingFolder(id.scope.account))
         try ensure(id,activation:activation)
         checkpoint=inbox
-        guard inbox.complete else { pendingWork=true;message="正在下载并验证共同手帐…";return }
+        guard inbox.complete else { pendingWork=true;report(.transferring, "正在下载并验证共同手帐…");return }
         try await reconcile(inbox,id:id,lease:lease,workspace:workspace,root:root,activation:activation)
     }
 }
@@ -397,7 +418,7 @@ extension WholeDiaryCoordinator {
                         snapshot:settings,mirrorVersion:revision,originalRevision:originalRevision,localOnlyPhotos:localPhotos)
         try ensure(id,activation:activation)
         checkpoint=full
-        message="本机已同步。"
+        report(.synced, "本机已同步。")
         finishReceive("已从头接收完成。可返回首页、计划或回忆查看。")
     }
 
@@ -560,7 +581,7 @@ extension WholeDiaryCoordinator {
             let originalProof=try id.proof("first-seed-v4") + ":" + fingerprint(seed)
             let previously=try SharedKeychain.get(id.seedSlot)
             if let previously,previously != originalProof {
-                message="首次同步后，原手帐又有修改。两边都保留，未替换本机记录。"
+                report(.attention, "首次同步后，原手帐又有修改。两边都保留，未替换本机记录。")
                 return
             }
             unchangedOriginal=originalVersion
@@ -588,7 +609,7 @@ extension WholeDiaryCoordinator {
                     original.nativeRevision==originalVersion && store.nativeRevision==mirrorVersion
                 },isSeed:true) {
                     pendingWork=true
-                    message=winnerNotice.isEmpty ? "正在上传这台设备的历史记录和照片…" : winnerNotice
+                    report(.transferring, winnerNotice.isEmpty ? "正在上传这台设备的历史记录和照片…" : winnerNotice)
                     return
                 }
                 try ensure(id,activation:activation)
@@ -598,7 +619,7 @@ extension WholeDiaryCoordinator {
                 guard finish.space==id.scope.space,finish.imported==true,original.nativeRevision==originalVersion else {throw stale()}
                 try SharedKeychain.put(id.seedSlot,originalProof)
             }
-            guard inbox.serverLive else {message="本机旧记录已合并，等另一半完成后自动在首页显示。";return}
+            guard inbox.serverLive else {report(.waiting, "本机旧记录已合并，等另一半完成后自动在首页显示。");return}
         } else {
             guard inbox.serverLive else {return}
             let current=store.snapshot
@@ -656,12 +677,13 @@ extension WholeDiaryCoordinator {
             }
             if try await transmit(plan,inbox:inbox,identity:id,activation:activation,outbox:outbox,permitted:local,stillNative:{store.nativeRevision==mirrorVersion},store:store) {
                 pendingWork=true
-                message="正在同步本机修改…";return
+                report(.transferring, "正在同步本机修改…");return
             }
+            guard store.nativeRevision==mirrorVersion else {pendingWork=true;return}
             if workspace.active === store,
                inbox.IDs().allSatisfy({conflicts.contains($0) || base.records[$0]?.version==inbox.revision(for:$0)}),
                base.records.keys.allSatisfy({inbox.revision(for:$0) != nil}) {
-                message=conflicts.isEmpty ? "共同手帐已同步。" : "有记录在两边同时改过。本机与云端版本都保留，其他记录仍可同步。"
+                report(conflicts.isEmpty ? .synced : .attention, conflicts.isEmpty ? "共同手帐已同步。" : "有记录在两边同时改过。本机与云端版本都保留，其他记录仍可同步。")
                 return
             }
         }
@@ -677,11 +699,11 @@ extension WholeDiaryCoordinator {
         } catch is DiaryError where !conflicts.isEmpty {
             // A dependency (e.g. a conflicting deletion of a place referenced by a remote date)
             // can make the combined view invalid. Keep the existing local graph intact.
-            message="有记录在两边同时改过。本机版本已保留，关联记录暂未合并。"
+            report(.attention, "有记录在两边同时改过。本机版本已保留，关联记录暂未合并。")
             return
         }
-        if !conflicts.isEmpty { message="有记录在两边同时改过。本机与云端版本都保留，其他记录仍可同步。" }
-        else { message=winnerNotice.isEmpty ? "共同手帐已同步，原手帐未被覆盖。" : winnerNotice }
+        if !conflicts.isEmpty { report(.attention, "有记录在两边同时改过。本机与云端版本都保留，其他记录仍可同步。") }
+        else { report(.synced, winnerNotice.isEmpty ? "共同手帐已同步，原手帐未被覆盖。" : winnerNotice) }
     }
 
     private func apply(_ inbox:Pull.Checkpoint,id:Identity,lease:DiaryWorkspace.Lease,workspace:DiaryWorkspace,

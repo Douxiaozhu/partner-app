@@ -320,9 +320,7 @@ public final class MainActivity extends Activity {
     private final java.util.concurrent.atomic.AtomicBoolean journalVisible=new java.util.concurrent.atomic.AtomicBoolean();
     private DiaryJournalForeground journalWorker;
     private boolean journalRunning;
-    private long nextJournalPoll;
-    private int journalNetworkFailures;
-    private long journalRateLimitUntil;
+    private final JournalSchedule journalSchedule=new JournalSchedule();
     private android.net.ConnectivityManager.NetworkCallback journalConnection;
 
     private void startJournalConnectionWatcher(){
@@ -330,21 +328,18 @@ public final class MainActivity extends Activity {
         android.net.ConnectivityManager service=getSystemService(android.net.ConnectivityManager.class);
         if(service==null)return;
         android.net.ConnectivityManager.NetworkCallback listener=new android.net.ConnectivityManager.NetworkCallback(){
-            private android.net.Network validated;
-            @Override public void onCapabilitiesChanged(android.net.Network net,android.net.NetworkCapabilities flags){
-                boolean ready=flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    &&flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-                if(!ready){if(net.equals(validated))validated=null;return;}
-                if(net.equals(validated))return;
-                validated=net;
+            private void changed(android.net.Network net,boolean internet,boolean validated){
                 journalHandler.post(()->{
                     if(journalConnection!=this||!alive()||!started)return;
-                    long now=SystemClock.elapsedRealtime();
-                    if(now<journalRateLimitUntil)return;
-                    nextJournalPoll=0;queueJournal(0);
+                    if(journalSchedule.networkChanged(net,internet,validated))queueJournal(0);
                 });
             }
-            @Override public void onLost(android.net.Network net){if(net.equals(validated))validated=null;}
+            @Override public void onCapabilitiesChanged(android.net.Network net,android.net.NetworkCapabilities flags){
+                changed(net,flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    &&!flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                    flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+            }
+            @Override public void onLost(android.net.Network net){changed(net,false,false);}
         };
         try{service.registerDefaultNetworkCallback(listener);journalConnection=listener;}
         catch(RuntimeException ignored){/* Timed retry remains available. */}
@@ -359,13 +354,20 @@ public final class MainActivity extends Activity {
     private static boolean journalNetworkFailure(Exception error){
         if(error instanceof SyncPilot.Problem)return ((SyncPilot.Problem)error).status>=500;
         return error instanceof java.net.SocketException||error instanceof java.net.SocketTimeoutException||
-               error instanceof java.net.UnknownHostException || error instanceof javax.net.ssl.SSLException;
+               error instanceof java.net.UnknownHostException || error instanceof javax.net.ssl.SSLException ||
+               error instanceof java.io.EOFException;
     }
     private String journalState="";
     private String receiveScope,receiveAccount;
     private boolean receivingMirror;
-    private String deferredMirrorStatus;
     private final Runnable journalTick=this::pumpJournal;
+    private Runnable journalTapFeedback;
+
+    private void endJournalTap(){
+        Runnable reset=journalTapFeedback;
+        journalTapFeedback=null;
+        if(reset!=null)reset.run();
+    }
 
     private void queueJournal(long delay){
         journalHandler.removeCallbacks(journalTick);
@@ -377,10 +379,12 @@ public final class MainActivity extends Activity {
            editorOwner!=null||launchingExternal!=-1||!sheets.isEmpty()||!privateDialogs.isEmpty()||pages.top()!=null){
             queueJournal(4000);return;
         }
-        long remaining=Math.max(nextJournalPoll,journalRateLimitUntil)-SystemClock.elapsedRealtime();
+        long remaining=journalSchedule.remaining(SystemClock.elapsedRealtime());
         if(remaining>0){queueJournal(remaining);return;}
         journalRunning=true;
-        if(journalWorker==null)journalWorker=new DiaryJournalForeground(getApplicationContext(),journalVisible::get);
+        journalSchedule.begin();
+        if(journalWorker==null)journalWorker=new DiaryJournalForeground(getApplicationContext(),
+            ()->journalVisible.get()&&journalSchedule.active());
         final String requested=receiveScope,requestedAccount=receiveAccount;
         try{
             journalNetwork.execute(()->{
@@ -389,41 +393,46 @@ public final class MainActivity extends Activity {
                 DiaryJournalForeground.Result current=result;Exception problem=failure;
                 runOnUiThread(()->{
                     journalRunning=false;
-                    boolean slow=problem instanceof SyncPilot.Problem&&((SyncPilot.Problem)problem).status==429;
-                    if(!alive()||!started||!journalVisible.get()||isLocked())return;
+                    boolean slow=problem instanceof SyncPilot.Problem && (((SyncPilot.Problem)problem).status==429
+                        ||"slow_down".equals(((SyncPilot.Problem)problem).code));
                     boolean transientError=journalNetworkFailure(problem);
-                    journalNetworkFailures=transientError?Math.min(2,journalNetworkFailures+1):0;
-                    final long pollDelay=slow?70000L:(current!=null&&current.more?225L:(16000L<<journalNetworkFailures));
-                    nextJournalPoll=SystemClock.elapsedRealtime()+pollDelay;
-                    if(slow)journalRateLimitUntil=nextJournalPoll;
+                    long pollDelay=journalSchedule.finish(SystemClock.elapsedRealtime(),slow,transientError,current!=null&&current.more);
+                    if(!alive()||!started||!journalVisible.get())return;
+                    if(isLocked()||!journalSchedule.canDisplay()||waitingForWrite){endJournalTap();queueJournal(pollDelay);return;}
                     String previousState=journalState;
                     if(requested!=null&&requested.equals(receiveScope)&&
                        ((current!=null&&(current.mirror!=null||current.detached))||(problem!=null&&!slow&&!transientError)))receiveScope=null;
                     if(requested!=null&&current!=null&&current.detached){
                         journalState="当前账号或绑定不可用，未重新接收。";
+                        endJournalTap();
                         if(tab==0)redraw();
-                        queueJournal(16000);return;
+                        queueJournal(pollDelay);return;
                     }
                     if(current!=null){
-                        journalState=current.status;
-                        if(current.detached){if(disk.isMirror())selectPairedDiary(null,null);}
-                        else if(current.mirror!=null){
-                            if(requested!=null)deferredMirrorStatus=current.status;
-                            if(requested!=null||!disk.isMirror())journalState="正在打开本机同步记录。";
-                            receivingMirror=selectPairedDiary(current.mirror,journalVisible::get,()->{
-                                String next=deferredMirrorStatus==null?current.status:deferredMirrorStatus;
-                                deferredMirrorStatus=null;
-                                if(!next.equals(journalState)){journalState=next;if(tab==0)redraw();}
-                            });
+                        if(current.mirror==null){
+                            journalState=current.status;
+                            if(current.detached&&disk.isMirror())selectPairedDiary(null,null);
+                        }else{
+                            // The worker finished, but the displayed model may still be older.
+                            journalState="正在打开本机同步记录。";
+                            Runnable tapped=journalTapFeedback;
+                            receivingMirror=selectPairedDiary(current.mirror,
+                                ()->journalVisible.get()&&journalSchedule.canDisplay(),requested!=null,reloaded->{
+                                    journalState=current.status;
+                                    if(!reloaded&&tapped!=null)tapped.run();
+                                    if(!reloaded&&tab==0&&!previousState.equals(journalState))redraw();
+                                });
                             if(!receivingMirror)journalState="本机记录尚未打开，稍后重试。";
                         }
                     }else if(problem!=null){
                         if(transientError||slow){
-                            String connection=slow?null:SyncPilot.connectionMessage(problem);
+                            String connection=slow?"操作太频繁，请稍等片刻。":SyncPilot.connectionMessage(problem);
                             journalState=connection!=null?connection:(requested==null?"网络暂不可用，稍后自动重试。本机改动已保留。":"连接暂不稳定，稍后自动继续接收。");
+                            if(!disk.isMirror()&&requested==null)
+                                journalState=t(journalState)+"\n"+t("当前显示的是本机原手帐。要编辑共同手帐，请等它打开后再操作。");
                         }else if(problem instanceof SyncPilot.Problem){
                             SyncPilot.Problem api=(SyncPilot.Problem)problem;
-                            if(api.status==401||"pair_required".equals(api.code)||"space_changed".equals(api.code)){
+                            if(api.endsJournalSession()){
                                 FILES.execute(()->ReminderReceiver.detach(getApplicationContext(),null,false));
                                 if(disk.isMirror())selectPairedDiary(null,null);
                             }
@@ -432,6 +441,7 @@ public final class MainActivity extends Activity {
                             journalState=LocalCopy.presentError(appLanguage,problem,"同步暂未完成，原记录和本机编辑已保留。");
                         }
                     }
+                    endJournalTap();
                     if(!busy&&!receivingMirror&&!waitingForWrite&&pages.top()==null&&sheets.isEmpty()&&privateDialogs.isEmpty()&&!previousState.equals(journalState)&&tab==0)redraw();
                     queueJournal(pollDelay);
                 });
@@ -441,9 +451,9 @@ public final class MainActivity extends Activity {
 
     /** Only the authenticated foreground coordinator may call this. No external intent carries a lease. */
     boolean selectPairedDiary(DiaryStore target, java.util.function.BooleanSupplier lease) {
-        return selectPairedDiary(target,lease,()->{});
+        return selectPairedDiary(target,lease,false,ignored->{});
     }
-    private boolean selectPairedDiary(DiaryStore target, java.util.function.BooleanSupplier lease,Runnable shown) {
+    private boolean selectPairedDiary(DiaryStore target, java.util.function.BooleanSupplier lease,boolean forceReload,java.util.function.Consumer<Boolean> shown) {
         if(!alive()||!started||isLocked()||busy||model==null||launchingExternal!=-1||pendingImport!=null||
            cameraUri!=null||!imageGroup.isEmpty()||editorOwner!=null)return false;
         if(target!=null&&(!target.isMirror()||lease==null||!lease.getAsBoolean()))return false;
@@ -461,16 +471,21 @@ public final class MainActivity extends Activity {
                        (target!=null&&!lease.getAsBoolean()))return;
                     boolean sameScope=java.util.Objects.equals(before.scope(),chosen.scope());
                     // An explicit reacquire also refreshes the UI model even if the on-disk bytes match.
-                    if(deferredMirrorStatus==null&&sameScope&&r!=null&&r.stamp.equals(mirrorStamp)){personalExpenses=own;shown.run();return;}
+                    if(!forceReload&&sameScope&&r!=null&&r.stamp.equals(mirrorStamp)){personalExpenses=own;shown.accept(false);return;}
                     if(sameScope&&(pages.top()!=null||!sheets.isEmpty()||!privateDialogs.isEmpty()))return;
                     clearRoutes();
                     for(SheetDialog dialog:new ArrayList<>(sheets))dialog.dismissImmediately();
                     for(android.app.Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
                     scrollPositions.clear();photoCache.evictAll();afterUnlock=null;writeSuccess=null;
                     disk=chosen;model=loaded;personalExpenses=own;mirrorStamp=r==null?null:r.stamp;bootError=null;if(!sameScope){if(tab!=ConversationLayout.CHAT_HUB)tab=0;planMode=0;memoriesMode=0;}
-                    redraw();shown.run();openFromNotification(getIntent());
+                    shown.accept(true);redraw();openFromNotification(getIntent());
                 });
-            }catch(Exception e){runOnUiThread(()->{busy=false;receivingMirror=false;deferredMirrorStatus=null;if(alive()&&disk==before)showWhenUnlocked(()->error(message(e)));});}
+            }catch(Exception e){runOnUiThread(()->{
+                busy=false;receivingMirror=false;
+                if(!alive()||disk!=before||(target!=null&&!lease.getAsBoolean()))return;
+                if(target!=null)journalState="本机记录尚未打开，稍后重试。";
+                showWhenUnlocked(()->{if(tab==0)redraw();error(message(e));});
+            });}
         });
         return true;
     }
@@ -782,12 +797,19 @@ public final class MainActivity extends Activity {
             }
         });
     }
-    private void saveScroll(){if(pageScroll!=null&&!pageKey.isEmpty())scrollPositions.put(pageKey,pageScroll.getScrollY());}
+    private ScrollView pendingMemoriesScroll;
+    private int memoriesSwitchToken;
+    private void saveScroll(){
+        // A fast second tap must not overwrite a panel's saved offset before its restore runs.
+        if(pageScroll!=null&&pageScroll!=pendingMemoriesScroll&&!pageKey.isEmpty())
+            scrollPositions.put(pageKey,pageScroll.getScrollY());
+    }
     private String currentPage(){
         return model==null||isLocked()?"":model.archived()?"archive":
             "tab:"+tab+(tab==1?":"+planMode:tab==3?":"+memoriesMode:"");
     }
     private void attachPage(LinearLayout root,ScrollView scroll){
+        pendingMemoriesScroll=null;memoriesSwitchToken++;
         pageScroll=scroll;pageKey=currentPage();final int y=scrollPositions.getOrDefault(pageKey,0);
         installChromeInsets(root);
         boolean archived=model!=null&&model.archived();
@@ -826,7 +848,7 @@ public final class MainActivity extends Activity {
         }else{
             beginTabChrome(root,scroll);
             placeTabHeading(content,tab);
-            if(tab==0&&!journalState.isEmpty())hint(content,t(journalState));
+            if(tab==0&&!journalState.isEmpty())homeJournalStatus();
             if(tab==1)hint(content,t("留一点期待给未来"));
             if(tab==0)home();
             else if(tab==1)plans();
@@ -848,8 +870,10 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
         heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout tools=row();heading.addView(tools,new LinearLayout.LayoutParams(dp(96),-2));
+        LinearLayout memoryControls=column();
         Runnable updateControls=()->{
             title.setText(t(TABS[tab]));tools.removeAllViews();
+            memoryControls.setVisibility(tab==3?View.VISIBLE:View.GONE);
             if(tab==3)tools.addView(tabTool(R.drawable.ic_journal,t("日记"),this::openJournalFromTab),
                 new LinearLayout.LayoutParams(dp(48),dp(48)));
             else tools.addView(new View(this),new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -857,7 +881,6 @@ public final class MainActivity extends Activity {
                 if(tab==3)dateEditor(null);else placeEditor(null);
             }),new LinearLayout.LayoutParams(dp(48),dp(48)));
         };
-        updateControls.run();
         root.setFocusableInTouchMode(true);
         segments(header,new String[]{"回忆","足迹"},tab==2?1:0,index->{
             if(pageScroll!=scroll||content!=body||isLocked()||pages.top()!=null)return;
@@ -869,18 +892,35 @@ public final class MainActivity extends Activity {
                 focus.clearFocus(); root.requestFocus();
             }
             tab=index==1?2:3;
-            pageKey=currentPage();
             updateControls.run();
-            body.removeAllViews();
-            renderMemoriesPanel();
-            final String key=pageKey;
-            final int position=scrollPositions.getOrDefault(key,0);
-            // Do not carry the outgoing panel's offset into a different panel.
-            scroll.scrollTo(0,0);
-            if(position>0)scroll.post(()->{if(pageScroll==scroll&&key.equals(pageKey))scroll.scrollTo(0,position);});
+            replaceMemoriesPanel(scroll,body);
         },true);
+        segments(memoryControls,new String[]{"时间线","日历","相册","统计"},memoriesMode,index->{
+            if(tab!=3||pageScroll!=scroll||content!=body||isLocked()||pages.top()!=null)return;
+            saveScroll();
+            memoriesMode=index;
+            replaceMemoriesPanel(scroll,body);
+        },true);
+        header.addView(memoryControls,new LinearLayout.LayoutParams(-1,-2));
+        updateControls.run();
         body.setPadding(dp(19),0,dp(19),dp(21));
         renderMemoriesPanel();
+    }
+
+    private void replaceMemoriesPanel(ScrollView scroll,LinearLayout body){
+        pageKey=currentPage();
+        body.removeAllViews();
+        renderMemoriesPanel();
+        final String key=pageKey;
+        final int position=scrollPositions.getOrDefault(key,0);
+        final int token=++memoriesSwitchToken;
+        scroll.scrollTo(0,0);
+        pendingMemoriesScroll=position>0?scroll:null;
+        if(position>0)scroll.post(()->{
+            if(token!=memoriesSwitchToken||pageScroll!=scroll||!key.equals(pageKey))return;
+            pendingMemoriesScroll=null;
+            scroll.scrollTo(0,position);
+        });
     }
 
     private void renderMemoriesPanel(){
@@ -1041,16 +1081,22 @@ public final class MainActivity extends Activity {
     private void segments(LinearLayout target,String[] titles,int selected,java.util.function.IntConsumer change,boolean slide){
         FrameLayout track=new FrameLayout(this);track.setBackground(round(night?0xFF2C2C2E:0xFFE8E8EF,14));
         track.setPadding(dp(3),dp(3),dp(3),dp(3));target.addView(track,new LinearLayout.LayoutParams(-1,-2));
-        View thumb=new View(this);thumb.setBackground(round(night?0xFF48484B:Color.WHITE,11));thumb.setElevation(dp(1));
+        View thumb=new View(this);thumb.setBackground(round(night?DiaryColor.mix(paper,soft,.65):Color.WHITE,11));thumb.setElevation(dp(1));
         thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         track.addView(thumb,new FrameLayout.LayoutParams(0,dp(42),Gravity.TOP|Gravity.LEFT));
         LinearLayout options=row();options.setElevation(dp(2));track.addView(options,new FrameLayout.LayoutParams(-1,-2));
         TextView[] labels=new TextView[titles.length];int[] active={selected};
         for(int i=0;i<titles.length;i++){
             final int n=i;
-            TextView label=label(t(titles[i]),13,i==selected?ink:muted,true);
+            TextView label=label(t(titles[i]),13,i==selected?accent:muted,true);
             label.setGravity(Gravity.CENTER);label.setMinimumHeight(dp(48));label.setSelected(i==selected);
+            label.setPadding(dp(2),dp(5),dp(2),dp(5));
             label.setFocusable(true);label.setClickable(true);label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+                @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
+                    super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName("android.widget.Button");
+                }
+            });
             labels[i]=label;options.addView(label,new LinearLayout.LayoutParams(0,-2,1));
             label.setOnClickListener(v->{
                 if(n==active[0])return;
@@ -1059,7 +1105,7 @@ public final class MainActivity extends Activity {
                 if(!slide)return;
                 active[0]=n;
                 for(int j=0;j<labels.length;j++){
-                    labels[j].setSelected(j==n);labels[j].setTextColor(j==n?ink:muted);
+                    labels[j].setSelected(j==n);labels[j].setTextColor(j==n?accent:muted);
                 }
                 thumb.animate().cancel();
                 if(android.animation.ValueAnimator.areAnimatorsEnabled())
@@ -1081,6 +1127,56 @@ public final class MainActivity extends Activity {
     }
     private java.util.EnumSet<HomeSummary.Card> visibleSummary() {
         return HomeSummary.decode(getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE).getString("home_summary_cards",null));
+    }
+    private void homeJournalStatus(){
+        // Only show a sync action after the authenticated worker has opened the shared diary.
+        // During setup, recovery or a cold offline start keep the original explanatory hint.
+        if(!disk.isMirror()||mirrorStamp==null||receiveScope!=null){
+            hint(content,t(journalState));return;
+        }
+        DiaryStore owner=disk;
+        Configuration config=getResources().getConfiguration();
+        boolean stack=config.fontScale>=1.3f||config.screenWidthDp<350;
+        LinearLayout tile=stack?column():row();
+        tile.setBackground(round(paper,18));tile.setPadding(dp(14),dp(11),dp(12),dp(11));
+        content.addView(tile,-1,-2);
+        LinearLayout words=column();
+        tile.addView(words,stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+        words.addView(iconText(R.drawable.ic_people,t("手帐同步"),16,ink));
+        TextView status=label(t(journalState),13,muted,false);
+        status.setPadding(0,dp(4),0,0);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        words.addView(status);
+        Button sync=new Button(this);
+        sync.setText(t("立即同步"));sync.setAllCaps(false);sync.setTextColor(accent);sync.setTextSize(15);
+        sync.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        sync.setMinHeight(dp(48));sync.setMinimumHeight(dp(48));sync.setStateListAnimator(null);
+        sync.setPadding(dp(14),dp(8),dp(14),dp(8));touch(sync,soft,16);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(stack?-1:-2,-2);
+        if(stack)lp.topMargin=dp(10);else lp.setMarginStart(dp(10));
+        tile.addView(sync,lp);
+        sync.setOnClickListener(v->{
+            if(!alive()||!started||!journalVisible.get()||isLocked()||tab!=0||tile.getParent()!=content||
+               disk!=owner||receiveScope!=null||pages.top()!=null||!sheets.isEmpty()||!privateDialogs.isEmpty())return;
+            if(busy||waitingForWrite||receivingMirror||(journalRunning&&!journalSchedule.active())){
+                toast(t("正在处理…"));return;
+            }
+            long now=SystemClock.elapsedRealtime();
+            if(!journalSchedule.requestNow(now,journalRunning)){
+                if(journalSchedule.throttled(now))toast(t("操作太频繁，请稍等片刻。"));
+                return;
+            }
+            // Use the normal foreground path, including its session, consent and outbox checks.
+            if(!journalRunning){journalHandler.removeCallbacks(journalTick);pumpJournal();}
+            if(!journalRunning)return;
+            haptic(sync,false);sync.setEnabled(false);sync.setAlpha(0.55f);
+            status.setText(t("正在同步…"));
+            journalTapFeedback=()->{
+                if(tile.getParent()!=content)return;
+                sync.setEnabled(true);sync.setAlpha(1f);
+                status.setText(t(journalState));
+            };
+        });
     }
     private void home() {
         long now=System.currentTimeMillis();
@@ -1394,8 +1490,12 @@ public final class MainActivity extends Activity {
                 Runnable success=writeSuccess;writeSuccess=null;
                 if(!alive()||disk!=target)return;
                 if(problem!=null){showWhenUnlocked(()->error(message(problem)));return;}
-                model=next;mirrorStamp=verifiedStamp;redraw();if(success!=null)showWhenUnlocked(success);
-                if(target.isMirror()){nextJournalPoll=0;queueJournal(225);}
+                model=next;mirrorStamp=verifiedStamp;
+                if(target.isMirror()){
+                    journalState="已保存在本机，等待同步。";
+                    journalSchedule.saved();queueJournal(225);
+                }
+                redraw();if(success!=null)showWhenUnlocked(success);
             });
         });
     }
@@ -1781,9 +1881,13 @@ public final class MainActivity extends Activity {
     private String nice(String value,String fallback){return value.isEmpty()?fallback:value;}
     private final class PlaceChoice {
         final Spinner existing; final List<JSONObject> choices;
+        final Spinner newCategory;
         final EditText name, city, address; final LinearLayout area;
         Double lat,lon; String checkedAddress;
         PlaceChoice(LinearLayout parent,String initial) {
+            this(parent,initial,false);
+        }
+        PlaceChoice(LinearLayout parent,String initial,boolean collectCategory) {
             area=parent; choices=model.list("places");
             choices.sort(Comparator.comparing(x -> str(x,"name")));
             List<String> titles=new ArrayList<>(); titles.add("新地点 / 不选择");
@@ -1791,6 +1895,18 @@ public final class MainActivity extends Activity {
             existing=select(area,t("已有地点"),titles.toArray(new String[0]),titles.get(0));
             for(int k=0;k<choices.size();k++) if(initial.equals(str(choices.get(k),"id")))existing.setSelection(k+1);
             name=field(area,t("新地点名称"),"",""); city=field(area,t("城市（可选）"),"",""); address=field(area,t("地址（可选）"),"","");
+            LinearLayout categoryBox=column();
+            if(collectCategory){
+                area.addView(categoryBox,-1,-2);
+                categoryBox.setVisibility(existing.getSelectedItemPosition()==0?View.VISIBLE:View.GONE);
+                existing.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+                    @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
+                        categoryBox.setVisibility(position==0?View.VISIBLE:View.GONE);
+                    }
+                    @Override public void onNothingSelected(android.widget.AdapterView<?> parent){categoryBox.setVisibility(View.GONE);}
+                });
+            }
+            newCategory=collectCategory?select(categoryBox,t("新地点分类"),PLACE_CATEGORIES,"其他"):null;
             action(area,t("搜索地址并选择"),()->locationSearch(area,(a)->{
                 String line=a.getMaxAddressLineIndex()>=0?a.getAddressLine(0):"";
                 String feature=a.getFeatureName();
@@ -1811,7 +1927,8 @@ public final class MainActivity extends Activity {
                 return ref;
             }
             String street=text(address);
-            return d.resolve("",text(name),text(city),street,street.equals(checkedAddress)?lat:null,street.equals(checkedAddress)?lon:null);
+            return d.resolve("",text(name),text(city),street,street.equals(checkedAddress)?lat:null,street.equals(checkedAddress)?lon:null,
+                newCategory==null?"其他":choice(newCategory));
         }
     }
     private void locationSearch(LinearLayout parent,java.util.function.Consumer<Address> result) {
@@ -1884,7 +2001,6 @@ public final class MainActivity extends Activity {
     private int visibleMemoryMonths=8, visibleTimelineDates=60;
 
     private void memories() {
-        segments(content,new String[]{t("时间线"),t("日历"),t("相册"),t("统计")},memoriesMode,n->{memoriesMode=n;refreshSection();});
         if(memoriesMode==0)memoryTimeline();
         else if(memoriesMode==1)memoryCalendar();
         else if(memoriesMode==2)memoryAlbum();
@@ -1976,7 +2092,7 @@ public final class MainActivity extends Activity {
             week.addView(tile,new LinearLayout.LayoutParams(0,dp(48),1));
             tile.setOnClickListener(v->{v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);memoryDay=civil;redraw();});
         }
-        if(!memoryMonth.equals(YearMonth.from(today)))action(content,t("回到今天"),()->{memoryMonth=YearMonth.from(today);memoryDay=today;redraw();},false);
+        if(!today.equals(memoryDay))action(content,t("回到今天"),()->{memoryMonth=YearMonth.from(today);memoryDay=today;redraw();},false);
         section(content,memoryDay.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG).withLocale(memoryLocale())));
         List<JSONObject> selected=dates.get(memoryDay);
         if(selected==null)hint(content,t("这一天还没有记录。"));
@@ -2331,7 +2447,7 @@ public final class MainActivity extends Activity {
 
 
     private LocalDate planFrom,planThrough;
-    private String wishCategory="",goalCategory="";
+    private String wishCategory="",wishQuery="",goalCategory="";
     private static final String[] PLACE_CATEGORIES={"餐厅","咖啡馆","公园","影院","景点","商场","城市","其他"};
     private static final String[] PLAN_DURATIONS={"15","30","45","60","75","90","105","120","135","150","165","180","195","210",
         "225","240","255","270","285","300","315","330","345","360","375","390","405","420","435","450","465","480"};
@@ -2364,22 +2480,7 @@ public final class MainActivity extends Activity {
             if(!past.isEmpty()){section(content,t("过去与已完成"));Collections.reverse(past);for(JSONObject item:past)planRow(item);}
             if(upcoming.isEmpty()&&past.isEmpty())emptyState(content,R.drawable.tab_plans,t("没有计划"),t("安排以后的约会、旅行和活动。"),t("安排约会"),()->planEditor(null));
         }else if(planMode==1){
-            List<JSONObject> wishes=model.list("wishes");
-            List<String> tags=new ArrayList<>();
-            for(JSONObject w:wishes)tags.add(PlanFootprints.category(model,w));
-            planCategoryPicker(content,tags,wishCategory,value->{wishCategory=value;redraw();});
-            List<JSONObject> pending=new ArrayList<>(),completed=new ArrayList<>();
-            for(JSONObject item:wishes){
-                if(!wishCategory.isEmpty()&&!wishCategory.equals(PlanFootprints.category(model,item)))continue;
-                (item.optBoolean("done")?completed:pending).add(item);
-            }
-            if(!pending.isEmpty()){
-                action(content,t("随机挑一个"),()->drawWish(pending),false);
-                section(content,t("想去"));for(JSONObject item:pending)wishRow(item);
-            }
-            if(!completed.isEmpty()){section(content,t("已去过"));for(JSONObject item:completed)wishRow(item);}
-            if(pending.isEmpty()&&completed.isEmpty())
-                emptyState(content,R.drawable.tab_places,t("没有想去地点"),t("记下一个想一起去的地方。"),t("记录想去地点"),()->wishEditor(null));
+            wishChecklist();
         }else if(planMode==2) {
             List<JSONObject> goals=model.list("goals");
             List<String> tags=new ArrayList<>();
@@ -2404,13 +2505,62 @@ public final class MainActivity extends Activity {
             if(items.isEmpty())emptyState(content,R.drawable.ic_check,t("还没有待办"),t("设置时间后，手帐可以在本机提醒你。"),t("新增待办"),()->todoEditor(null));
         }
     }
+    private void wishChecklist(){
+        List<JSONObject> wishes=model.list("wishes");
+        if(wishes.isEmpty()){
+            wishCategory="";wishQuery="";
+            emptyState(content,R.drawable.tab_places,t("没有想去地点"),t("先收藏想打卡的餐厅、咖啡馆或景点，不用先定日期。"),
+                t("添加想去地点"),()->wishEditor(null));
+            return;
+        }
+        action(content,"＋ "+t("添加想去地点"),()->wishEditor(null),true);
+        int visited=0;
+        List<String> tags=new ArrayList<>();
+        for(JSONObject wish:wishes){
+            if(wish.optBoolean("done"))visited++;
+            tags.add(PlanFootprints.category(model,wish));
+        }
+        hint(content,tf("%1$d 个待打卡 · %2$d 个已去过",wishes.size()-visited,visited));
+        EditText search=field(content,t("搜索想去地点"),wishQuery,false);
+        planCategoryPicker(content,tags,wishCategory,value->{wishCategory=value;redraw();});
+        LinearLayout results=column();content.addView(results,-1,-2);
+        Map<String,JSONObject> placesById=new HashMap<>();
+        for(JSONObject place:model.list("places"))placesById.put(str(place,"id"),place);
+        Runnable render=()->{
+            results.removeAllViews();
+            List<JSONObject> pending=new ArrayList<>(),visitedWishes=new ArrayList<>();
+            for(int i=0;i<wishes.size();i++){
+                JSONObject item=wishes.get(i);
+                if(!wishCategory.isEmpty()&&!wishCategory.equals(tags.get(i)))continue;
+                if(!PlanFootprints.matchesWish(placesById.get(str(item,"place")),item,wishQuery))continue;
+                (item.optBoolean("done")?visitedWishes:pending).add(item);
+            }
+            if(!pending.isEmpty()){
+                action(results,t("随机挑一个"),()->drawWish(pending),false);
+                section(results,t("待打卡"));for(JSONObject item:pending)wishRow(results,item);
+            }
+            if(!visitedWishes.isEmpty()){
+                section(results,t("已去过"));for(JSONObject item:visitedWishes)wishRow(results,item);
+            }
+            if(pending.isEmpty()&&visitedWishes.isEmpty())
+                emptyState(results,R.drawable.ic_search,t("没有匹配地点"),t("试试名称、城市、地址或分类。"),t("清除筛选"),()->{
+                    wishCategory="";wishQuery="";redraw();
+                });
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){wishQuery=s.toString().trim();render.run();}
+            @Override public void afterTextChanged(android.text.Editable value){}
+        });
+        render.run();
+    }
     private void planCategoryPicker(LinearLayout owner,List<String> raw,String selected,java.util.function.Consumer<String> change){
         List<String> categories=PlanFootprints.categories(raw);
         if(categories.isEmpty()&&selected.isEmpty())return;
-        entry(owner,t("分类筛选"),selected.isEmpty()?t("全部分类"):selected,R.drawable.ic_search,()->detail(t("分类筛选"),(ui,dialog)->{
+        entry(owner,t("分类筛选"),selected.isEmpty()?t("全部分类"):t(selected),R.drawable.ic_search,()->detail(t("分类筛选"),(ui,dialog)->{
             entry(ui,t("全部分类"),"",()->{dialog.dismiss();change.accept("");});
             for(String category:categories)
-                entry(ui,category,"",()->{dialog.dismiss();change.accept(category);});
+                entry(ui,t(category),"",()->{dialog.dismiss();change.accept(category);});
         }));
     }
     private void editPlanRange(){
@@ -2430,9 +2580,9 @@ public final class MainActivity extends Activity {
         entry(content,str(item,"title"),stamp(time(item,"when"))+" · "+t(nice(str(item,"state"),"待安排"))
             +(place.isEmpty()?"":" · "+place),R.drawable.tab_plans,()->planDetail(item));
     }
-    private void wishRow(JSONObject item){
+    private void wishRow(LinearLayout owner,JSONObject item){
         String place=model.placeLabel(str(item,"place"));
-        entry(content,nice(place,"想去地点"),t(PlanFootprints.category(model,item))+" · "+t(nice(str(item,"priority"),"普通")),
+        entry(owner,nice(place,t("想去地点")),t(PlanFootprints.category(model,item))+" · "+t(nice(str(item,"priority"),"普通")),
             R.drawable.tab_places,()->wishDetail(item));
     }
     private void drawWish(List<JSONObject> candidates){
@@ -2509,11 +2659,15 @@ public final class MainActivity extends Activity {
     private void planEditor(JSONObject current) { planEditor(current,false,()->{}); }
     private void planEditor(JSONObject current,boolean batch) { planEditor(current,batch,()->{}); }
     private void planEditor(JSONObject current,boolean batch,Runnable afterSaved) {
-        LinearLayout ui=dialogBody(); EditText title=field(ui,t("计划标题"),str(current,"title"),false);
+        planEditor(current,batch,afterSaved,str(current,"place"));
+    }
+    private void planEditor(JSONObject current,boolean batch,Runnable afterSaved,String placeId) {
+        String titleValue=current==null?str(model.get("places",placeId),"name"):str(current,"title");
+        LinearLayout ui=dialogBody(); EditText title=field(ui,t("计划标题"),titleValue,false);
         long firstDefault=java.time.ZonedDateTime.now(zone).plusDays(1).withSecond(0).withNano(0).toInstant().toEpochMilli();
         When when=new When(ui,t("开始时间"),current==null?firstDefault:time(current,"when"),true);
         Spinner duration=select(ui,t("约会时长（分钟）"),PLAN_DURATIONS,String.valueOf(PlanFootprints.duration(current)));
-        PlaceChoice place=new PlaceChoice(ui,str(current,"place"));
+        PlaceChoice place=new PlaceChoice(ui,placeId);
         EditText activity=field(ui,t("具体活动（预填到日历）"),str(current,"calendarActivity"),true);
         EditText note=field(ui,t("私人备注"),str(current,"details"),true);
         Spinner count=batch?select(ui,t("重复次数（含第一次）"),new String[]{"2","3","4","5","6","8","10","12"},"4"):null;
@@ -2567,21 +2721,45 @@ public final class MainActivity extends Activity {
         });
     }
     private void wishEditor(JSONObject current) {
-        LinearLayout ui=dialogBody(); PlaceChoice place=new PlaceChoice(ui,str(current,"place"));
+        LinearLayout ui=dialogBody(); PlaceChoice place=new PlaceChoice(ui,str(current,"place"),true);
         Spinner priority=select(ui,t("优先级"),new String[]{"普通","高","低"},str(current,"priority"));
         EditText note=field(ui,t("想去的理由或备注"),str(current,"note"),true);
         form(current==null?t("想去的新地点"):t("编辑想去地点"),ui,()->{
             JSONObject item=cloned(current);put(item,"priority",choice(priority));put(item,"note",text(note));
+            if(current==null)put(item,"done",false);
             commit(d->{String p=place.chosen(d);if(p.isEmpty())throw new IllegalArgumentException("请填地点。");
-                if(!p.equals(str(item,"place")))item.remove("dateLink");put(item,"place",p);d.save("wishes",item);});
+                if(!p.equals(str(item,"place"))){
+                    if(PlanFootprints.containsWishForPlace(d.list("wishes"),p))
+                        throw new IllegalArgumentException("这个地点已在想去清单里。");
+                    item.remove("dateLink");
+                }
+                put(item,"place",p);d.save("wishes",item);
+            });
         });
     }
     private void wishDetail(JSONObject item) {
-        String id=str(item,"id");detail(model.placeLabel(str(item,"place")),(ui,dialog)->{
-            hint(ui,str(item,"note")); photoTools(ui,dialog,"wishes",id,array(item,"photos"));
-            action(ui,item.optBoolean("done")?t("设为想去"):t("标为去过"),()->{dialog.dismiss();attempt(d->{
-                JSONObject w=d.get("wishes",id);put(w,"done",!w.optBoolean("done"));if(!w.optBoolean("done"))w.remove("dateLink");
-            });},false);
+        String id=str(item,"id"),placeId=str(item,"place");
+        String placeLabel=model.placeLabel(placeId);
+        boolean done=item.optBoolean("done");
+        detail(nice(placeLabel,t("想去地点")),(ui,dialog)->{
+            hint(ui,(done?t("已去过"):t("待打卡"))+" · "+t(PlanFootprints.category(model,item)));
+            if(!str(item,"note").isEmpty())hint(ui,str(item,"note"));
+            if(!placeLabel.isEmpty()){
+                action(ui,t("在此安排约会"),()->editFrom(dialog,()->planEditor(null,false,()->{},placeId)),true);
+                action(ui,t("在地图 App 查看"),()->openMap(placeLabel,model.get("places",placeId)),false);
+            }
+            action(ui,done?t("设为想去"):t("标为去过"),()->{
+                try{
+                    commit(d->{
+                        JSONObject w=d.get("wishes",id);
+                        if(w==null)throw new IllegalArgumentException("找不到这条记录。");
+                        put(w,"done",!done);
+                        if(done)w.remove("dateLink");
+                    });
+                    afterDurable(dialog::dismiss);
+                }catch(Exception e){error(message(e));}
+            },false);
+            photoTools(ui,dialog,"wishes",id,array(item,"photos"));
             action(ui,t("编辑"),()->editFrom(dialog,()->wishEditor(item)),false);
             action(ui,t("删除"),()->confirm(t("删除这条想去记录？"),t("地点和约会会保留。"),()->{dialog.dismiss();attempt(d->d.remove("wishes",id));}),false);
         });
@@ -3624,7 +3802,7 @@ public final class MainActivity extends Activity {
         stoppedAt=-1L;
     }
     @Override protected void onStop(){
-        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);stopJournalConnectionWatcher();
+        journalVisible.set(false);journalSchedule.stopped();endJournalTap();journalHandler.removeCallbacks(journalTick);stopJournalConnectionWatcher();
         started=false;stoppedAt=SystemClock.elapsedRealtime();
         if(lockEnabled()){
             privacyCover=true;
@@ -3657,7 +3835,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPostResume(){
         super.onPostResume();
-        journalVisible.set(true);startJournalConnectionWatcher();queueJournal(1000);
+        if(!journalVisible.getAndSet(true))journalSchedule.wake();
+        startJournalConnectionWatcher();queueJournal(1000);
         reloadAccountHeader();
         if(privacyCover){
             boolean verifiedReturn=DeviceAuthentication.interactive(this)&&lockGeneration==AppLockTrips.PROCESS.generation()&&
@@ -4084,13 +4263,13 @@ public final class MainActivity extends Activity {
             welcomeOpened=false;
             if(result!=RESULT_OK){finish();return;}
             onboardingRequired=false;redraw();
-            reloadAccountHeader();nextJournalPoll=0;queueJournal(1000);return;
+            reloadAccountHeader();journalSchedule.wake();queueJournal(1000);return;
         }
-        if(request==ACCOUNT_RESULT){reloadAccountHeader();nextJournalPoll=0;queueJournal(1000);return;}
+        if(request==ACCOUNT_RESULT){reloadAccountHeader();journalSchedule.wake();queueJournal(1000);return;}
         if(request==JOURNAL_SETTINGS_RESULT){
             if(result==RESULT_OK&&data!=null&&data.getBooleanExtra("privateDiaryRequired",false)&&disk.isMirror()){
                 disk=new DiaryStore(getApplicationContext());
-                mirrorStamp=null;personalExpenses=null;receiveScope=null;receiveAccount=null;deferredMirrorStatus=null;
+                mirrorStamp=null;personalExpenses=null;receiveScope=null;receiveAccount=null;journalState="";
                 afterUnlock=null;writeSuccess=null;photoCache.evictAll();scrollPositions.clear();clearRoutes();
                 for(SheetDialog sheet:new ArrayList<>(sheets))sheet.dismissImmediately();
                 for(Dialog dialog:new ArrayList<>(privateDialogs))dialog.dismiss();
@@ -4100,11 +4279,11 @@ public final class MainActivity extends Activity {
             }
             String requested=data==null?null:data.getStringExtra("receiveScope");
             if(result==RESULT_OK&&SharedCipher.isID(requested)){
-                receiveScope=requested;receiveAccount=data.getStringExtra("receiveAccount");deferredMirrorStatus=null;tab=0;
+                receiveScope=requested;receiveAccount=data.getStringExtra("receiveAccount");tab=0;
                 journalState="正在准备从头接收云端记录。";
                 if(started&&!isLocked())redraw();
             }
-            reloadAccountHeader();nextJournalPoll=0;queueJournal(1000);return;
+            reloadAccountHeader();journalSchedule.wake();queueJournal(1000);return;
         }
         if(request==CONTACT_RESULT){
             contactInFlight=false;

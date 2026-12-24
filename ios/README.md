@@ -1,3 +1,14 @@
+# 伴侣 · iPhone 2.7.9（48）
+
+[本版说明 / Release notes](RELEASE-2.7.9.md) · [双端源码与构建 / Both clients and build steps](../README.md)
+
+登录前可以检查连接，回到首页可手动同步。切换网络后重试待发手帐，日历和照片加载更顺畅。
+
+Check connectivity before signing in or sync from Home. Pending journal edits retry after a network change. The calendar and photos load more smoothly.
+
+<details>
+<summary>早期说明存档 · Earlier documentation (2.5.2 and older)</summary>
+
 # 伴侣 2.5.2
 
 请先阅读 [新版运行与预览说明](RELEASE-2.5.2.md)。首次安装使用账号注册或登录。已有本地手帐沿用原来的入口。双人共享需单独启用。
@@ -6,9 +17,9 @@
 
 下方内容保留旧版本的功能与迁移背景。账号入口、同步、版本号和验证结果请以 2.5.2 说明为准。
 
-> **1.11 新版**：见 [回顾与收藏、恋爱统计卡和外观设置](RELEASE-1.11.md)。从 1.10 升级请沿用原签名团队和 Bundle ID。
+> **1.11 新版**：见 [回顾与收藏、恋爱统计卡和外观设置](https://github.com/Douxiaozhu/partner-app/releases/tag/v1.11)。从 1.10 升级请沿用原签名团队和 Bundle ID。
 
-> **1.10 新版**：见 [1.10 更新及实测范围](RELEASE-1.10.md)。升级前先备份，再使用原 Team 与 Bundle ID 覆盖安装。以下较早版本章节为发布历史。
+> **1.10 新版**：见 [1.10 更新及实测范围](https://github.com/Douxiaozhu/partner-app/releases/tag/v1.10)。升级前先备份，再使用原 Team 与 Bundle ID 覆盖安装。以下较早版本章节为发布历史。
 
 # 伴侣 · Partner
 
@@ -42,12 +53,12 @@
 ## 1.5：设置归位与新图标
 
 - **我们 → 昵称与头像**保留双方昵称、头像与恋爱开始日期；编辑资料不会覆盖颜色。颜色只在 **我们 → 语言与颜色** 更改，按「应用外观」保存。
-- 重做了原有六款主屏幕图标：同一对交叠的珠光圆环，六种配色，每款均有浅色和深色资源。「深色预览」同时切换预览卡与图标缩略图。见 [Icon-Preview.png](Icon-Preview.png)。图标的光感来自设计，不是原生动态折射。
+- 重做了原有六款主屏幕图标：同一对交叠的珠光圆环，六种配色，每款均有浅色和深色资源。「深色预览」同时切换预览卡与图标缩略图。见 `Icon-Preview.png`（旧版设计稿，未随本版归档）。图标的光感来自设计，不是原生动态折射。
 - SwiftData、备份格式、Bundle ID、图标标识均与 1.4 一致。升级仍请先导出备份，再使用原 Team 和 Bundle ID 覆盖安装，不要卸载旧版。
 
 ## 1.4：外观、多语言、每周计划与历史汇率
 
-- **我们 → 语言与颜色**（1.5 起的新名称）：6 款简洁图标（含默认款）、10 种主题色。应用前可以预览浅色、深色、图标和所选语言，不会生成真实手帐记录。应用内预览卡和控件使用系统 Liquid Glass；主屏幕替换图标使用带深色版本的 Xcode 资源目录，不是 iOS 27 专用的 Icon Composer 动态折射图标。附件内的 [Icon-Preview.png](Icon-Preview.png) 是图标设计稿，不是系统截图。此工程仍以 iOS 26 为最低版本；iOS 27 效果需在装有该系统的模拟器或 iPhone 上检查。
+- **我们 → 语言与颜色**（1.5 起的新名称）：6 款简洁图标（含默认款）、10 种主题色。应用前可以预览浅色、深色、图标和所选语言，不会生成真实手帐记录。应用内预览卡和控件使用系统 Liquid Glass；主屏幕替换图标使用带深色版本的 Xcode 资源目录，不是 iOS 27 专用的 Icon Composer 动态折射图标。附件内的 `Icon-Preview.png`（旧版设计稿，未随本版归档） 是图标设计稿，不是系统截图。此工程仍以 iOS 26 为最低版本；iOS 27 效果需在装有该系统的模拟器或 iPhone 上检查。
 - 语言可选简体中文、繁体中文、English、日本語、한국어。切换界面和日期显示，不会翻译或改变已保存的私人内容。内置词条离线可用，关键界面术语已校订，长尾界面译文使用了离线辅助翻译；系统弹窗语言仍按 iOS 设置。
 - **计划 → 约会 → 批量添加约会**：填写用途、时间、地点，选每隔 1–4 周、星期几、要生成的场次（1–52 次）及活动时长；先查看日期预览，再一次保存。相同标题、时间与地点的未取消计划不会重复创建。仍可单独改期、完成或取消一场。
 - 如启用 **同时同步到 Apple 日历**，先授权并明确选目标日历，再确认写入。App 请求的是完整日历权限，因为只写权限无法重新打开后定位并更新已添加的事件。代码只获取可写日历的名称，并按记录的 ID 和自有标记读写本 App 创建的事件，不扫描无关日程。手帐改期会尝试更新对应事件；确认取消/删除时才删除已验证的关联事件。日历变化不会反向改手帐。单次「添加到 Apple 日历」仍使用系统编辑器，无需完整访问。共享或 iCloud 日历可能分享、同步地点与活动。如果关联已失效，可在详情解除关联并保留日历现状。
@@ -140,3 +151,5 @@ xcodebuild -project BetweenUs.xcodeproj -scheme BetweenUs -sdk iphonesimulator -
 - `HomeDates.swift`、`Places.swift`、`Plans.swift`、`Settings.swift`、`Memories.swift`：功能页面。
 
 数据库 schema 仍为 v1；1.9 的备份格式为 v5，兼容导入旧 iPhone v1–v4。将来修改 SwiftData 实体时应新增 VersionedSchema 和迁移阶段；修改 Codable 字段时需保留兼容解码或在备份读取时明确升级版本，不能用删除数据库代替迁移。首版无旧库，故没有声称已验证跨版本迁移。
+
+</details>

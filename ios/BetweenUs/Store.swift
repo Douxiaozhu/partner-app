@@ -44,6 +44,7 @@ struct DiaryMirrorScope: Hashable {
 final class DiaryStore {
     let mirrorScope: DiaryMirrorScope?
     private(set) var nativeRevision = UUID()
+    @ObservationIgnored private(set) var lastCommitWasLocal = false
     private(set) var syncCheckpoint: Data?
     private(set) var retired = false
     private let syncCheckpointKey = "journal-checkpoint-v1"
@@ -271,6 +272,7 @@ final class DiaryStore {
             for (key, row) in inserted { persistedRows[key] = row }
             for key in removedKeys { persistedRows.removeValue(forKey: key) }
             if let checkpoint { syncCheckpoint=checkpoint }
+            lastCommitWasLocal = checkpoint == nil
             snapshot = draft; nativeRevision=UUID()
         } catch {
             context.rollback()

@@ -13,6 +13,7 @@ sources+=("$src/MemoryInsights.java" "$src/ThumbnailQueue.java" "$src/DiaryExcha
 sources+=("$src/PartnerOverview.java" "$src/LocalCopy.java")
 sources+=("$src/PlanFootprints.java" "$src/AppLockTrips.java" "$src/ReminderAuthority.java" "$src/AccountLocalCleanup.java")
 sources+=("$src/SyncPilot.java" "$src/AccountDetails.java" "$src/AccountPassword.java" "$src/Enrollment.java")
+sources+=("$src/SyncConnection.java" "$src/JournalBinding.java" "$src/JournalSchedule.java")
 sources+=("$src/SharedCipher.java")
 sources+=("$src/DiaryJournalProjection.java" "$src/DiaryJournalCipher.java")
 sources+=("$src/DiaryJournalOutbox.java")

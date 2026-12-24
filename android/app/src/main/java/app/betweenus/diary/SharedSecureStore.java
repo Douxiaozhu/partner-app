@@ -46,10 +46,6 @@ final class SharedSecureStore {
             synchronized(VAULT_WRITE){store(name,value);}
         }
     }
-    void restoreStagedKey(String name,String staged,String previous)throws Exception{
-        if(!name.startsWith("circle:"))throw new IllegalArgumentException();
-        synchronized(VAULT_WRITE){if(staged.equals(get(name)))store(name,previous);}
-    }
     private void store(String name,String value) throws Exception {
         if(value==null){if(!prefs.edit().remove(name).commit())throw new IllegalStateException();return;}
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());

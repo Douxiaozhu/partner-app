@@ -206,6 +206,7 @@
 输入对方发来的完整绑定码|Enter the full pairing code from your partner|輸入另一半傳來的完整綁定碼|相手から受け取ったペアコードをすべて入力|상대방에게 받은 전체 연결 코드 입력
 确认绑定|Confirm pairing|確認綁定|ペア設定を確認|연결 확인
 刷新绑定状态|Refresh pairing status|重新整理綁定狀態|ペア設定の状態を更新|연결 상태 새로고침
+请先撤销自己生成的绑定码，再使用对方的绑定码。|Revoke your own pairing code before using your partner’s code.|請先撤銷自己產生的綁定碼，再使用對方的綁定碼。|自分のペアコードを無効にしてから、相手のコードを使ってください。|내가 만든 연결 코드를 먼저 취소한 후 상대방의 코드를 사용하세요.
 撤销未使用的绑定码|Revoke unused pairing code|撤銷未使用的綁定碼|未使用のペアコードを無効にする|사용하지 않은 연결 코드 취소
 恢复手帐同步密钥|Restore journal sync key|復原手帳同步金鑰|手帳の同期キーを復元|일기 동기화 키 복구
 粘贴你备份的手帐同步密钥|Paste your backed-up journal sync key|貼上已備份的手帳同步金鑰|バックアップした手帳の同期キーを貼り付け|백업한 일기 동기화 키를 붙여넣기
@@ -279,3 +280,15 @@
 正在处理手帐，请稍后再同步。|The journal is busy. Try syncing again shortly.|正在處理手帳，請稍後再同步。|手帳を処理中です。しばらくしてから同期してください。|일기를 처리 중입니다. 잠시 후 다시 동기화해 주세요.
 请在私人手帐中恢复备份。|Restore the backup in the private journal.|請在私人手帳中復原備份。|個人用手帳でバックアップを復元してください。|비공개 일기에서 백업을 복구해 주세요.
 居家|At home|居家|おうち|집에서
+检查同步连接|Check sync connection|檢查同步連線|同期の接続を確認|동기화 연결 확인
+正在检查连接…|Checking connection…|正在檢查連線…|接続を確認中…|연결 확인 중…
+账号登录|Account sign-in|帳號登入|アカウントのログイン|계정 로그인
+伴侣绑定|Partner pairing|伴侶配對|パートナーとのペアリング|파트너 연결
+手帐同步|Journal sync|手帳同步|手帳の同期|다이어리 동기화
+连接正常|Reachable|連線正常|接続できます|연결 가능
+服务未就绪|Service not ready|服務尚未就緒|サービス準備中|서비스 준비 중
+未检查|Not checked|尚未檢查|未確認|확인 안 함
+服务可达。此次检查未登录账号，也未收发手帐记录。|The services are reachable. This check did not sign in or transfer journal entries.|可以連上服務。本次檢查沒有登入帳號，也沒有收發手帳記錄。|サービスに接続できました。この確認ではログインや手帳の記録の送受信は行っていません。|서비스에 연결할 수 있습니다. 이번 확인에서는 로그인하거나 다이어리 기록을 주고받지 않았습니다.
+本次检查未使用账号或手帐数据。可切换无线局域网和移动数据后再试。|This check used no account or journal data. Switch between Wi-Fi and mobile data and try again.|本次檢查未使用帳號或手帳資料。請切換 Wi-Fi 和行動數據後再試。|アカウントや手帳のデータは使用していません。Wi-Fi とモバイル通信を切り替えてもう一度お試しください。|계정이나 다이어리 데이터를 사용하지 않았습니다. Wi-Fi와 모바일 데이터를 전환한 후 다시 시도해 주세요.
+已保存在本机，等待同步。|Saved on this device. Waiting to sync.|已儲存在本機，等待同步。|この端末に保存しました。同期待ちです。|이 기기에 저장했습니다. 동기화 대기 중입니다.
+立即同步|Sync Now|立即同步|今すぐ同期|지금 동기화

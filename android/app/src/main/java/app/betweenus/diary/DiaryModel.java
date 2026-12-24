@@ -138,6 +138,9 @@ final class DiaryModel {
         return city.isEmpty() || normalized(city).equals(normalized(name)) ? name : name + " · " + city;
     }
     String resolve(String existing, String name, String city, String address, Double lat, Double lon) {
+        return resolve(existing,name,city,address,lat,lon,"其他");
+    }
+    String resolve(String existing, String name, String city, String address, Double lat, Double lon,String category) {
         if (get("places",existing) != null) return existing;
         if (name.trim().isEmpty()) return "";
         List<JSONObject> same = new ArrayList<>();
@@ -148,7 +151,7 @@ final class DiaryModel {
         } else if (same.size()==1) return str(same.get(0),"id");
         else if (same.size()>1) throw new IllegalArgumentException("同名地点不止一个，请从已有地点选择或填写地址。");
         String id = id();
-        save("places",object("id",id,"name",name.trim(),"city",city.trim(),"streetAddress",address.trim(),"latitude",lat,"longitude",lon,"category","其他"));
+        save("places",object("id",id,"name",name.trim(),"city",city.trim(),"streetAddress",address.trim(),"latitude",lat,"longitude",lon,"category",category));
         return id;
     }
     private static final java.util.regex.Pattern CIVIL_DATE=java.util.regex.Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");

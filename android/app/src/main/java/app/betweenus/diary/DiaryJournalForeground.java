@@ -11,7 +11,7 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 
 final class DiaryJournalForeground {
-    static String agreement(String u,String s){return "journal-agree:"+u+":"+s;}
+    static String agreement(String u,String s){return JournalBinding.agreement(u,s);}
     static final class Result {
         final DiaryStore mirror; final String status; final boolean detached, more;
         Result(DiaryStore d,String text,boolean gone){this(d,text,gone,false);}
@@ -48,23 +48,32 @@ final class DiaryJournalForeground {
         if(saved==null){ReminderReceiver.detach(app,null,true);return detached("");}
         JSONObject localSession=new JSONObject(saved);
         user=SharedCipher.username(localSession.getString("name"));token=SharedCipher.key(localSession.getString("token"));
-        if(!"yes-v1".equals(vault.get("journal-enabled:"+user))){ReminderReceiver.detach(app,null,true);return detached("");}
+        JournalBinding binding=new JournalBinding(vault::get,vault::put,ReminderReceiver.class);
+        if(!binding.enabled(user)&&vault.get(JournalBinding.pending(user))==null){ReminderReceiver.detach(app,null,true);return detached("");}
         JSONObject pair;
         try{pair=SyncPilot.sharedCall("me",null,token);}
         catch(SyncPilot.Problem p){
-            if(p.status==401){ReminderReceiver.detach(app,user,false);return detached("登录已失效，请重新登录。");}
-            if("pair_required".equals(p.code)||"space_changed".equals(p.code))ReminderReceiver.detach(app,user,false);
+            if(p.endsJournalSession()){
+                if(!running.getAsBoolean())throw stale();
+                synchronized(ReminderReceiver.class){
+                    binding.current(user,token);
+                    ReminderReceiver.detach(app,user,false);
+                }
+                if("login_required".equals(p.code))return detached("登录已失效，请重新登录。");
+            }
             throw p;
         }
+        if(!running.getAsBoolean())throw stale();
         space=pair.optString("space","");
         if(!(pair.opt("bound") instanceof Boolean)){ReminderReceiver.detach(app,user,false);throw stale();}
+        binding.observe(user,token,pair);
         if(!pair.optBoolean("bound")){ReminderReceiver.detach(app,null,true);return detached("");}
         if(!SharedCipher.isID(space)){ReminderReceiver.detach(app,user,false);throw stale();}
         ReminderReceiver.confirmPair(app,user,space);
         circle=vault.get("circle:"+user+":"+space);
         if(circle==null){ReminderReceiver.detach(app,user,false);return detached("请先恢复共同空间密钥。");}
         SharedCipher.key(circle);
-        if(!"yes-v1".equals(vault.get(agreement(user,space)))){ReminderReceiver.detach(app,user,false);return detached("");}
+        if(!binding.accepted(user,space)){ReminderReceiver.detach(app,user,false);return detached("");}
         active();
         if(!retainedScope.equals(user+":"+space+":"+circle)){retainedScope=user+":"+space+":"+circle;inbox.clear();mediaMemo.clear();cursor=0;}
         if(requested!=null){

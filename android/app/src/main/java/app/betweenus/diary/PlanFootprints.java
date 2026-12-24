@@ -75,12 +75,22 @@ final class PlanFootprints {
     }
 
     static boolean matchesPlace(JSONObject item,String query) {
+        return matchesWish(item,null,query);
+    }
+
+    static boolean matchesWish(JSONObject place,JSONObject wish,String query) {
         String keywords=normalized(query);
         if(keywords.isEmpty())return true;
-        String fields=normalized(str(item,"name")+" "+str(item,"city")+" "+str(item,"streetAddress")
-            +" "+str(item,"category")+" "+str(item,"note"));
+        String fields=normalized(str(place,"name")+" "+str(place,"city")+" "+str(place,"streetAddress")
+            +" "+str(place,"category")+" "+str(place,"note")+" "+str(wish,"note"));
         for(String word:keywords.split(" "))if(!fields.contains(word))return false;
         return true;
+    }
+
+    static boolean containsWishForPlace(List<JSONObject> wishes,String placeId) {
+        if(placeId.isEmpty())return false;
+        for(JSONObject wish:wishes)if(placeId.equals(str(wish,"place")))return true;
+        return false;
     }
 
     static JSONArray photosForVisits(List<JSONObject> visits,int limit) {

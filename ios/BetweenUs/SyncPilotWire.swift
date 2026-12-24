@@ -7,6 +7,43 @@ import FoundationNetworking
 #endif
 
 enum SyncPilotWire {
+    /// A foreground wake can supersede an old connection failure, but never a server limit.
+    struct JournalRetry {
+        enum Link { case offline, wifi, cellular, other }
+        private var link: Link?
+        private var failures = 0
+        private var throttled = false
+        private(set) var deadline = Date.distantPast
+        private(set) var revision = 0
+
+        mutating func wake() {
+            revision &+= 1
+            if !throttled { succeeded() }
+        }
+        mutating func resumed() {
+            link = nil
+            wake()
+        }
+        mutating func changed(to newLink: Link) -> Bool {
+            defer { link = newLink }
+            guard let link, link != newLink, newLink != .offline else { return false }
+            wake()
+            return true
+        }
+        mutating func succeeded() {
+            deadline = .distantPast
+            failures = 0
+            throttled = false
+        }
+        mutating func failed(attempt: Int, rateLimited: Bool, now: Date = Date()) -> Bool {
+            guard rateLimited || attempt == revision else { return false }
+            failures = rateLimited ? 0 : min(2, failures + 1)
+            throttled = rateLimited
+            deadline = now.addingTimeInterval(rateLimited ? 70 : Double(16 << failures))
+            return true
+        }
+    }
+
     static let titles = ["测试：湖边散步", "测试：周末电影", "测试：下午茶", "测试：时间已调整"]
     static let kinds = ["date", "plan"]
     static let dedicated = "https://partner-sync.shidoudou.ccwu.cc"
@@ -30,6 +67,7 @@ enum SyncPilotWire {
             case "password_changed": L("密码已在其他设备更新，请重试。")
             case "password_auth_failed", "invalid_proof", "bad_password": L("伴侣 ID 或密码不正确。")
             case "already_bound": L("此账号已经绑定，请刷新绑定状态。")
+            case "own_invite_pending": L("请先撤销自己生成的绑定码，再使用对方的绑定码。")
             case "not_pending": L("没有待使用的绑定码。")
             case "invalid_pairing_text": L("请复制以 partner3. 开头的完整绑定码，不要填写账号恢复密钥。")
             case "space_changed": L("绑定已变化，请刷新绑定状态后再试。")
@@ -282,6 +320,8 @@ enum SyncPilotWire {
         var username: String?
         var bound: Bool?
         var space: String?
+        var role: String?
+        var ownsPendingInvite: Bool { bound == false && role == "owner" && space != nil }
         var invite: String?
         var expires: Int64?
         var id: String?
@@ -362,7 +402,7 @@ enum SyncPilotWire {
         return bytes
     }
 
-    private static func transport(_ host: String, _ path: String, body: Data?, token: String?, method: String? = nil) async throws -> Data {
+    private static func jsonRequest(_ host: String, _ path: String) throws -> URLRequest {
         guard let url = URL(string: try endpoint(host) + path) else {
             throw Problem(status: 0, code: "endpoint")
         }
@@ -370,6 +410,11 @@ enum SyncPilotWire {
         request.setValue("PartnerSync-iOS/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        return request
+    }
+
+    private static func transport(_ host: String, _ path: String, body: Data?, token: String?, method: String? = nil) async throws -> Data {
+        var request = try jsonRequest(host, path)
         if let token { request.setValue("Bearer " + (try key(token)), forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpMethod = method ?? "POST"
@@ -406,6 +451,84 @@ enum SyncPilotWire {
 }
 
 extension SyncPilotWire {
+    enum SyncService: String, CaseIterable {
+        case account = "/v5/password/health"
+        case pairing = "/v3/health"
+        case journal = "/v4/health"
+
+        var title: String {
+            switch self {
+            case .account: L("账号登录")
+            case .pairing: L("伴侣绑定")
+            case .journal: L("手帐同步")
+            }
+        }
+
+        fileprivate func ready(_ data: Data) throws -> Bool {
+            struct Health: Decodable {
+                let ready: Bool
+                let iterations, version: Int?
+                let ok, storeFeatures: Bool?
+                let mode: String?
+            }
+            let unexpected = Problem(status: 200, code: "unexpected_response")
+            guard let reply = try? JSONDecoder().decode(Health.self, from: data) else { throw unexpected }
+            switch self {
+            case .account:
+                guard reply.iterations == Password.iterations else { throw unexpected }
+            case .pairing:
+                guard reply.ok == true, reply.version == 3, reply.mode == "partner-shared" else { throw unexpected }
+                if reply.storeFeatures == false { return false }
+            case .journal:
+                guard reply.ok == true, reply.version == 4 else { throw unexpected }
+            }
+            return reply.ready
+        }
+    }
+
+    enum ProbeState: Equatable {
+        case checking, ready, skipped, limited
+        case failed(String)
+    }
+
+    /// Runs only on explicit request. These three routes share one origin and need no session.
+    @MainActor static func checkServices(
+        load: (URLRequest, Int) async throws -> (Data, URLResponse) = { try await boundedData(for: $0, limit: $1) },
+        update: (SyncService, ProbeState) -> Void
+    ) async {
+        var stop = false
+        for service in SyncService.allCases {
+            guard !Task.isCancelled else { return }
+            if stop { update(service, .skipped); continue }
+            update(service, .checking)
+            do {
+                var request = try jsonRequest(dedicated, service.rawValue)
+                request.timeoutInterval = 5
+                request.httpShouldHandleCookies = false
+                let (data, response) = try await load(request, 8192)
+                try Task.checkCancellation()
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status == 200, response.url == request.url, response.mimeType?.lowercased() == "application/json"
+                else { throw Problem(status: status, code: "unexpected_response") }
+                update(service, try service.ready(data) ? .ready : .failed(L("服务未就绪")))
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                if let issue = error as? Problem, issue.status == 429 || issue.code == "slow_down" {
+                    stop = true
+                    update(service, .limited)
+                } else if let issue = error as? Problem, issue.status > 0 {
+                    // Only expose the numeric HTTP status, never a gateway body or headers.
+                    update(service, .failed(LF("服务器返回了无法识别的响应（HTTP {0}）。", String(issue.status))))
+                } else {
+                    stop = true
+                    update(service, .failed(L(connectionMessage(error) ?? "当前网络无法连接同步服务器。")))
+                }
+            }
+        }
+    }
+}
+
+extension SyncPilotWire {
     // Additive transport kept separate from the currently shipping v3 screens.
     struct DiaryReply: Decodable, Sendable {
         struct Row: Decodable, Sendable {
@@ -432,6 +555,18 @@ extension SyncPilotWire {
             throw Problem(status: 0, code: "space_changed")
         }; return space
     }
+    // A regex with a 250000 upper bound traps in Swift's matcher on macOS 15.
+    // Check the same wire length and Base64URL alphabet before storage and upload.
+    static func hasDiaryCipherFormat(_ cipher: String) -> Bool {
+        let bytes = cipher.utf8
+        guard (39...250_000).contains(bytes.count) else { return false }
+        return bytes.allSatisfy { byte in
+            switch byte {
+            case 65...90, 97...122, 48...57, 45, 95: return true // A-Z, a-z, 0-9, - and _
+            default: return false
+            }
+        }
+    }
     static func diaryStatus(token: String) async throws -> DiaryReply {
         try await diary("status", token: token)
     }
@@ -448,7 +583,7 @@ extension SyncPilotWire {
     static func diaryPush(space: String, id: String, base: Int, cipher: String, deleted: Bool, token: String) async throws -> DiaryReply {
         struct Mutation: Encodable { let space: String; let id: String; let base: Int; let cipher: String; let deleted: Bool }
         guard try key(id) == id, (0..<1_000_000_000).contains(base), !deleted || base>0,
-              cipher.range(of: #"\A[A-Za-z0-9_-]{39,250000}\z"#, options: .regularExpression) != nil else {
+              hasDiaryCipherFormat(cipher) else {
             throw Problem(status: 0, code: "bad_entry")
         }
         let mutation = Mutation(space:try journalScope(space), id:id, base:base, cipher:cipher, deleted:deleted)

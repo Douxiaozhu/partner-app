@@ -13,7 +13,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Strict synthetic protocol; never takes a DiaryModel or resolves a server-supplied URL. */
+/** HTTPS transport for the app and synthetic checks. Never resolves a server-supplied URL. */
 final class SyncPilot {
     static final String[] TITLES = {"测试：湖边散步","测试：周末电影","测试：下午茶","测试：时间已调整"};
     static final String[] KINDS = {"date","plan"};
@@ -59,6 +59,9 @@ final class SyncPilot {
         final int status; final String code; final String diagnostic;
         Problem(int status,String code){this(status,code,"");}
         Problem(int status,String code,String diagnostic){this.status=status;this.code=code;this.diagnostic=diagnostic;}
+        boolean endsJournalSession(){
+            return "login_required".equals(code)||"pair_required".equals(code)||"space_changed".equals(code);
+        }
     }
     static String diagnostic(int status,String ray,String type,String origin,String mitigated,String contentType,String body){
         boolean challenge="challenge".equalsIgnoreCase(mitigated);
@@ -127,7 +130,7 @@ final class SyncPilot {
     static JSONObject updateAccountProfile(String token,AccountDetails profile) throws Exception {
         return transport(DEDICATED,"/v4/profile",profile.wire(),token,"PUT");
     }
-    // Whole-diary transport preview. Not called by the production UI.
+    // Foreground whole-diary sync uses the same HTTPS origin as login and binding.
     static JSONObject journalStatus(String token) throws Exception {
         return transport(DEDICATED,"/v4/journal/status",null,token);
     }
@@ -154,11 +157,45 @@ final class SyncPilot {
         return transport(host,path,request,token,request==null?"GET":"POST");
     }
     private static JSONObject transport(String host,String path,JSONObject request,String token,String method) throws Exception {
+        return send(method,()->exchange(host,path,request,token,method,10000,12000));
+    }
+    interface Attempt { JSONObject run() throws Exception; }
+
+    // A pooled connection can disappear during a Wi-Fi/mobile handoff. Retry a fast
+    // transport failure once on a fresh connection, never a write or an HTTP error.
+    static JSONObject send(String method,Attempt attempt) throws Exception {
+        long start=System.nanoTime();
+        try{return attempt.run();}
+        catch(IOException e){
+            if(!"GET".equals(method)||Thread.currentThread().isInterrupted()||
+               System.nanoTime()-start>3_000_000_000L||!canRetryRead(e))throw e;
+            try{Thread.sleep(350);}
+            catch(InterruptedException cancelled){Thread.currentThread().interrupt();throw e;}
+            return attempt.run();
+        }
+    }
+    private static boolean canRetryRead(IOException e) {
+        return e instanceof java.net.SocketException || e instanceof java.net.UnknownHostException
+            || e instanceof java.net.SocketTimeoutException || lostConnection(e);
+    }
+    // On some devices a socket reset during the handshake is wrapped in SSLException.
+    // Don't infer a reset from arbitrary messages or treat certificate errors as transient.
+    static boolean lostConnection(Exception failure) {
+        Throwable cause=failure instanceof javax.net.ssl.SSLException ? failure.getCause() : failure;
+        return cause instanceof java.io.EOFException || (cause instanceof java.net.SocketException
+            && !(cause instanceof java.net.ConnectException) && !(cause instanceof java.net.NoRouteToHostException));
+    }
+    static JSONObject checkService(SyncConnection.Service service) throws Exception {
+        // Match the real transport's timeouts. This single attempt never attaches a session.
+        return exchange(DEDICATED,service.path,null,null,"GET",10000,12000);
+    }
+    private static JSONObject exchange(String host,String path,JSONObject request,String token,String method,
+                                       int connectTimeout,int readTimeout) throws Exception {
         HttpsURLConnection c=(HttpsURLConnection)new URL(endpoint(host)+path).openConnection();
         c.setInstanceFollowRedirects(false);
         c.setUseCaches(false);
-        c.setConnectTimeout(10000);
-        c.setReadTimeout(12000);
+        c.setConnectTimeout(connectTimeout);
+        c.setReadTimeout(readTimeout);
         c.setRequestProperty("User-Agent","PartnerSync-Android/1.0");
         c.setRequestProperty("Accept","application/json");
         c.setRequestProperty("Cache-Control","no-cache");
@@ -188,8 +225,8 @@ final class SyncPilot {
             catch(JSONException e){throw unexpected(c,status,body);}
             if(status<200||status>=300){
                 // Worker rejections use an `error` string, distinct from provider error objects.
-                String code=result.optString("error","");
-                if(code.matches("[a-z][a-z_]{1,35}"))throw new Problem(status,code);
+                Object code=result.opt("error");
+                if(code instanceof String&&((String)code).matches("[a-z][a-z_]{1,35}"))throw new Problem(status,(String)code);
                 String cfCode=result.optString("code","");
                 if(cfCode.matches("1[0-9]{3}") && result.has("ray_id"))
                     throw new Problem(status,"unexpected_response",diagnostic(status,c.getHeaderField("CF-Ray"),cfCode,
@@ -208,8 +245,9 @@ final class SyncPilot {
     static String connectionMessage(Exception error) {
         if(error instanceof java.net.UnknownHostException)return "找不到同步服务器的地址。";
         if(error instanceof java.net.SocketTimeoutException)return "连接同步服务器超时。";
+        if(lostConnection(error))return "连接中断，请切换网络后重试。";
         if(error instanceof javax.net.ssl.SSLException)return "无法验证同步服务器的安全连接。";
-        if(error instanceof java.net.SocketException)return "当前网络无法连接同步服务器。";
+        if(error instanceof java.net.SocketException||error instanceof java.io.EOFException)return "当前网络无法连接同步服务器。";
         if(error instanceof Problem){
             int status=((Problem)error).status;
             if(status>=500&&status<=599)return "同步服务暂不可用，请稍后再试。";
@@ -251,6 +289,8 @@ final class SyncPilot {
                 case "invalid_salt":case "password_conflict":return "密码设置未完成，请重新验证后重试。";
                 case "pair_required":return "请先和另一半绑定。";
                 case "already_bound":return "已经绑定，请刷新。";
+                case "own_invite_pending":return "请先撤销自己生成的绑定码，再使用对方的绑定码。";
+                case "join_unconfirmed":return "上次绑定结果尚未确认。请刷新绑定状态，或在上次尝试 30 分钟后再换码。";
                 case "invalid_invite_or_already_bound":return "绑定码已失效、已使用，或账号已经加入空间。";
                 case "edit_conflict":return "对方刚改过这条记录。你的内容没覆盖对方，请刷新对比后再编辑。";
                 case "space_limit":return "共同空间已达当前上限。";
