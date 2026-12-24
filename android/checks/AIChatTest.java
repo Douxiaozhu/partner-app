@@ -17,6 +17,31 @@ public final class AIChatTest {
     public static void main(String[] args)throws Exception {
         LocalCopy.loadIfNeeded(()->Files.readAllBytes(Paths.get("app/src/main/res/raw/partner_copy.json")));
         check(AIChat.Channel.LOCAL.available() && !AIChat.Channel.GUIDED.available() && !AIChat.Channel.ORIGINAL.available());
+        String localToken="a".repeat(64);
+        for(String invalid:new String[]{"", "host.test","-bad","bad-","a\n","a:b","a@b","a/b","A","用户","a".repeat(64)}){
+            try { new AIChat.Pilot(invalid,localToken);throw new AssertionError(); }catch(IllegalArgumentException expected){}
+        }
+        AIChat.Pilot pilot=new AIChat.Pilot("example",localToken);
+        check(pilot.reviewID.equals("da8cff6a639f929f968f6f8710d9285f"));
+        check(pilot.approvalLine(java.time.LocalDate.of(2026,12,1)).equals("adult-pro-unbilled:JP:2026-12-01:"+pilot.reviewID));
+        check(!new AIChat.Pilot("different",localToken).reviewID.equals(pilot.reviewID));
+        AIChat.Selection picked=AIChat.select("zh-Hans","SYNTHETIC_DIARY private@example.invalid 约会",null);
+        for(String tone:AIChat.TONES){
+            AIChat.Request task=new AIChat.Request("zh-Hans",picked,null,pilot,tone);
+            String auth=pilot.authorize(task,localToken);
+            check(auth.startsWith("PartnerQA ") && !auth.contains(localToken) && !auth.contains(pilot.reviewID));
+            JSONObject fields=task.payload();
+            check(fields.length()==5 && tone.equals(fields.get("tone")) && "date".equals(fields.get("topic")));
+            check(!fields.toString().contains("SYNTHETIC") && !fields.toString().contains("@"));
+            fields.put("source","gemini").put("text","Synthetic result").put("version",1).put("kind","chat");
+            check(task.parse(bytes(fields),200).live);
+            reject(task,bytes(fields.put("tone","invalid")),200);
+            try { pilot.authorize(task,"b".repeat(64)); throw new AssertionError(); }catch(PartnerAI.Problem expected){}
+        }
+        try {
+            new AIChat.Request("zh-Hans",null,new AIChat.Original("SYNTHETIC",new ArrayList<>()),pilot,"warm");
+            throw new AssertionError();
+        } catch(IllegalArgumentException expected){}
         JSONArray vectors=new JSONArray(Files.readString(Paths.get("../server/ai/chat-vectors.json")));
         for(int i=0;i<vectors.length();i++){
             JSONObject fields=vectors.getJSONObject(i);

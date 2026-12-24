@@ -22,6 +22,45 @@ final class AIChat {
                 (this == GUIDED ? GUIDED_ENABLED : ORIGINAL_ENABLED));
         }
     }
+    static final String[] TONES = {"warm","playful","practical"};
+    static final String[] TONE_LABELS = {"温柔真诚","轻松俏皮","具体实用"};
+
+    /** Private QA approval for this login and this Worker. No Partner bearer on this path. */
+    static final class Pilot {
+        static final String QA_SUBDOMAIN="douxiaozhudehao";
+        final String origin, reviewID;
+        String approvalLine(java.time.LocalDate day) {
+            return "adult-pro-unbilled:JP:"+day+":"+reviewID;
+        }
+        Pilot(String slug,String token) throws Exception {
+            if (slug==null || !slug.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"))
+                throw new IllegalArgumentException();
+            origin="https://partner-ai-free-qa."+slug+".workers.dev";
+            reviewID=fingerprint(header(token));
+        }
+        private static String hex(byte[] bytes) {
+            StringBuilder out=new StringBuilder();
+            for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b&255));
+            return out.toString();
+        }
+        private String header(String token) throws Exception {
+            if(token==null || !token.matches("[0-9a-f]{64}"))throw new PartnerAI.Problem(401);
+            javax.crypto.Mac mac=javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(token.getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
+            return "PartnerQA "+hex(mac.doFinal(("partner-free-qa-v1:"+origin).getBytes(StandardCharsets.UTF_8)));
+        }
+        private static String fingerprint(String value) throws Exception {
+            return hex(java.security.MessageDigest.getInstance("SHA-256").digest(
+                ("partner-ai-v1:"+value).getBytes(StandardCharsets.UTF_8))).substring(0,32);
+        }
+        String authorize(Request request,String token) throws Exception {
+            if(request.original!=null || request.pilot!=this)throw new PartnerAI.Problem(403);
+            String auth=header(token);
+            if(!reviewID.equals(fingerprint(auth)))throw new PartnerAI.Problem(401);
+            return auth;
+        }
+    }
+
     static final class Topic {
         final String id, question, matches, extra;
         final String[] replies;
@@ -173,12 +212,21 @@ final class AIChat {
         final String language;
         final Selection choice;
         final Original original;
+        final Pilot pilot;
+        final String tone;
         Request(String language,Selection choice,Original original) {
+            this(language,choice,original,null,null);
+        }
+        Request(String language,Selection choice,Original original,Pilot pilot,String tone) {
+            if (pilot!=null && (original!=null || !java.util.Arrays.asList(TONES).contains(tone)))
+                throw new IllegalArgumentException();
+            this.pilot=pilot; this.tone=tone;
             if ((choice==null)==(original==null) || !LocalCopy.supported(language)) throw new IllegalArgumentException();
             this.language=language; this.choice=choice; this.original=original;
         }
         Channel channel() { return original!=null ? Channel.ORIGINAL : Channel.GUIDED; }
         JSONObject payload() throws Exception {
+            if(pilot!=null)return choice.fields(language).put("tone",tone);
             return original!=null ? original.fields(language) : choice.fields(language);
         }
         Answer parse(byte[] bytes,int status) throws Exception {
@@ -188,7 +236,8 @@ final class AIChat {
             JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
             if (!Integer.valueOf(1).equals(data.get("version")) || !language.equals(data.get("language"))) throw bad;
             if (choice!=null) {
-                if (data.length()!=8 || !"chat".equals(data.get("kind")) ||
+                if (pilot!=null && (!tone.equals(data.get("tone")) || !"gemini".equals(data.get("source")))) throw bad;
+                if (data.length()!=(pilot==null?8:9) || !"chat".equals(data.get("kind")) ||
                     !choice.topic.id.equals(data.get("topic")) || !choice.mode.equals(data.get("mode")) ||
                     !String.valueOf(choice.variant).equals(data.get("variant"))) throw bad;
                 if ("mock".equals(data.get("source")) && data.has("text") && data.isNull("text"))

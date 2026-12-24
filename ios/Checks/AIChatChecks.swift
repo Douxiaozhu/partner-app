@@ -5,6 +5,37 @@ enum AIChatChecks {
         let language = AppCopy.current
         defer { AppCopy.current = language }
         precondition(AIChat.Channel.local.available && !AIChat.Channel.original.available && !AIChat.Channel.guided.available)
+        let localToken = String(repeating:"a",count:64)
+        for invalid in ["", "host.test", "-bad","bad-","a\n","a:b","a@b","a/b","A","用户",String(repeating:"a",count:64)] {
+            precondition(AIChat.Pilot(slug:invalid,token:localToken) == nil)
+        }
+        let pilot = AIChat.Pilot(slug:"example",token:localToken)!
+        precondition(pilot.reviewID == "da8cff6a639f929f968f6f8710d9285f")
+        precondition(pilot.approvalLine(on:Date(timeIntervalSince1970:0)) == "adult-pro-unbilled:JP:1970-01-01:" + pilot.reviewID)
+        precondition(AIChat.Pilot(slug:"different",token:localToken)!.reviewID != pilot.reviewID)
+        let picked = AIChat.select("SYNTHETIC_DIARY private@example.invalid 约会",after:nil)!
+        let task = AIChat.Request.guided(picked,.simplified)
+        for tone in AIChat.Tone.allCases {
+            let built = try pilot.prepare(task,token:localToken,tone:tone)
+            precondition(built.url?.absoluteString == pilot.origin + "/v1/ai/chat" && !built.httpShouldHandleCookies)
+            let auth = built.value(forHTTPHeaderField:"Authorization")!
+            precondition(auth.hasPrefix("PartnerQA ") && !auth.contains(localToken) && !auth.contains(pilot.reviewID))
+            var fields = try JSONDecoder().decode([String:String].self,from:built.httpBody!)
+            precondition(fields.removeValue(forKey:"tone") == tone.rawValue && fields == picked.fields(.simplified))
+            var reply:[String:Any] = fields
+            reply["tone"] = tone.rawValue
+            reply["source"] = "gemini"
+            reply["text"] = "Synthetic result"
+            reply["version"] = 1
+            reply["kind"] = "chat"
+            let data = try JSONSerialization.data(withJSONObject:reply)
+            let answer = try AIChat.parse(data,status:200,for:task,pilotTone:tone)
+            precondition(answer.live && answer.text == "Synthetic result")
+            precondition((try? AIChat.parse(data,status:200,for:task,pilotTone:tone == .warm ? .playful : .warm)) == nil)
+        }
+        let denied = AIChat.Request.original(.init(language:.simplified,message:"SYNTHETIC_DIARY",history:[]))
+        precondition((try? pilot.prepare(denied,token:localToken,tone:.warm)) == nil)
+        precondition((try? pilot.prepare(task,token:String(repeating:"b",count:64),tone:.warm)) == nil)
         let vectors = try JSONDecoder().decode([[String:String]].self,
             from: Data(contentsOf:URL(fileURLWithPath:"../server/ai/chat-vectors.json")))
         for fields in vectors {

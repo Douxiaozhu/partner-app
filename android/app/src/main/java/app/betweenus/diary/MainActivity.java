@@ -1352,6 +1352,8 @@ public final class MainActivity extends Activity {
         final ArrayList<AIChat.Pair> history=new ArrayList<>();
         AIChat.Channel channel=AIChat.Channel.LOCAL;
         AIChat.Selection choice;
+        AIChat.Pilot pilot;
+        int toneIndex;
         java.util.concurrent.Future<?> pending;
         String waiting, issue;
         AlertDialog popup;
@@ -1443,14 +1445,16 @@ public final class MainActivity extends Activity {
             List<AIChat.Channel> modes=new ArrayList<>();
             List<String> rows=new ArrayList<>();
             for(AIChat.Channel mode:AIChat.Channel.values()) if(mode.available()){
-                modes.add(mode); rows.add((mode==channel?"✓  ":"")+t(mode.title));
+                modes.add(mode); rows.add((mode==channel && pilot==null?"✓  ":"")+t(mode.title));
             }
+            rows.add((pilot!=null?"✓  ":"")+t("Gemini 免费内测"));
             boolean offlinePreview=channel!=AIChat.Channel.ORIGINAL;
             if(offlinePreview)rows.add(t("离线预览原文"));
             rows.add(t("清空对话"));
             show(new PrivateBuilder().setTitle(t("回答方式")).setItems(rows.toArray(new String[0]),(d,i)->{
                 if(!ready())return;
-                if(offlinePreview && i==modes.size()) {
+                if(i==modes.size()) { setupPilot();return; }
+                if(offlinePreview && i==modes.size()+1) {
                     if(input().isEmpty()){toast(t("请先在输入框中写一条消息。"));return;}
                     show(new PrivateBuilder().setTitle(t("离线预览原文"))
                         .setMessage(t("仅供预览，未发送。这是当前输入框中的文字，先前的本机对话不会加入。")+"\n\n"+input())
@@ -1465,8 +1469,56 @@ public final class MainActivity extends Activity {
                 } else changeMode(modes.get(i));
             }));
         }
+        void setupPilot() {
+            if(pending!=null || !ready())return;
+            try {
+                String session=new SharedSecureStore(getApplicationContext()).get("last_session");
+                if(session==null)throw new PartnerAI.Problem(401);
+                AIChat.Pilot access=new AIChat.Pilot(AIChat.Pilot.QA_SUBDOMAIN,new JSONObject(session).optString("token"));
+                LinearLayout info=column();info.setPadding(dp(22),dp(12),dp(22),0);
+                hint(info,t("仅限身在日本、年满 18 岁的开发人员内测。请勿在手机中填写 API 密钥。"));
+                hint(info,access.origin);
+                info.addView(label("PILOT_REVIEW",13,muted,true));
+                TextView id=label(access.approvalLine(java.time.LocalDate.now(java.time.ZoneOffset.UTC)),15,ink,true);
+                id.setTextIsSelectable(true);id.setSaveEnabled(false);info.addView(id);
+                hint(info,t("管理员核实后可复制整行到 Cloudflare，授权自当天起有效七个 UTC 日。切换模式不会发送数据。"));
+                ScrollView sheet=new ScrollView(MainActivity.this);sheet.addView(info);
+                show(new PrivateBuilder().setTitle(t("Gemini 免费内测")).setView(sheet)
+                    .setNegativeButton(t("取消"),null).setPositiveButton(t("使用话题模式"),(a,b)->{
+                        if(!ready() || pending!=null)return;
+                        pilot=access;channel=AIChat.Channel.GUIDED;
+                        choice=null;history.clear();issue=null;showTopics=true;refresh();
+                    }));
+            } catch(Exception error){toast(t("请登录后重试，或使用本机模拟。"));}
+        }
+        void reviewPilot(String question,AIChat.Selection next) {
+            AIChat.Pilot access=pilot;
+            draft.setText(question);draft.setSelection(question.length());
+            LinearLayout info=column();info.setPadding(dp(22),dp(8),dp(22),0);
+            hint(info,t("将发送的通用话题"));
+            info.addView(label(t(next.topic.question),17,ink,true));
+            TextView summary=label("",13,muted,false);info.addView(summary);
+            Spinner tone=select(info,t("回复语气"),AIChat.TONE_LABELS,AIChat.TONE_LABELS[toneIndex]);
+            tone.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(android.widget.AdapterView<?> a,View v,int i,long id){
+                    summary.setText(language+" · "+next.topic.id+" · "+next.variant+" · "+next.mode+" · "+AIChat.TONES[i]);
+                }
+                public void onNothingSelected(android.widget.AdapterView<?> a){}
+            });
+            hint(info,t("只发送上方选项。Google 可能保存或人工审核提示和回答。手帐原文不会上传。"));
+            hint(info,access.origin);
+            ScrollView sheet=new ScrollView(MainActivity.this);sheet.addView(info);
+            show(new PrivateBuilder().setTitle(t("发送前预览")).setView(sheet)
+                .setNegativeButton(t("取消"),null).setPositiveButton(t("发给 Gemini"),(d,n)->{
+                    if(!ready() || access!=pilot || channel!=AIChat.Channel.GUIDED || !question.equals(input()))return;
+                    toneIndex=tone.getSelectedItemPosition();
+                    if(toneIndex>=0 && toneIndex<AIChat.TONES.length)
+                        remote(question,new AIChat.Request(language,next,null,access,AIChat.TONES[toneIndex]));
+                }));
+        }
         void changeMode(AIChat.Channel mode) {
-            if(mode==channel || !mode.available() || pending!=null)return;
+            if((mode==channel && pilot==null) || !mode.available() || pending!=null)return;
+            pilot=null;
             channel=mode;choice=null;history.clear();issue=null;showTopics=true;refresh();
         }
         void sources() {
@@ -1521,8 +1573,8 @@ public final class MainActivity extends Activity {
             chips.addView(control(text,task));chips.addView(new View(MainActivity.this),dp(7),1);
         }
         void refresh() {
-            notice.setText(t(channel.title)+" · "+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
-                channel==AIChat.Channel.GUIDED?"只发送通用话题、语言、版本和长短选项。输入原文留在本机。":
+            notice.setText((pilot==null?t(channel.title):t("Gemini 免费内测"))+" · "+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
+                channel==AIChat.Channel.GUIDED?"发送前先核对话题。原文和聊天记录留在本机。":
                 "只有确认过的原文会发给 Gemini。退出本页会清空对话。"));
             bottom.removeAllViews();chips.removeAllViews();
             boolean empty=messages.getChildCount()==0;
@@ -1583,7 +1635,9 @@ public final class MainActivity extends Activity {
             }
             AIChat.Selection next=AIChat.select(language,question,choice);
             if(channel==AIChat.Channel.GUIDED && next!=null){
-                remote(question,new AIChat.Request(language,next,null));return;
+                if(pilot!=null)reviewPilot(question,next);
+                else remote(question,new AIChat.Request(language,next,null));
+                return;
             }
             draft.setText("");bubble(question,null);
             if(next!=null)choice=next;
@@ -1603,7 +1657,7 @@ public final class MainActivity extends Activity {
             waiting=null;
         }
         void remote(String question,AIChat.Request request) {
-            if(!ready() || pending!=null || request.channel()!=channel || !channel.available())return;
+            if(!ready() || pending!=null || request.channel()!=channel || request.pilot!=pilot || (pilot==null && !channel.available()))return;
             int current=++ticket;
             waiting=question;draft.setText("");bubble(question,null);
             pending=ideaNetwork.submit(()->{

@@ -7,6 +7,17 @@
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
+## 2.7.17 · 未发布的免费话题内测
+
+[iPhone 56](ios/RELEASE-2.7.17.md) 和 [Android 体验版 60](android/RELEASE-2.7.17.md) 保留原应用标识、签名流程和本机回复。
+
+- 增加[独立 Gemini 内测入口](server/ai/FREE.md)，只接受通用话题、语言、版本、长短和语气。手机先识别话题，逐次预览。手帐、问题原文、账号令牌和对话历史不进入此接口。
+- 新 Worker 通过管理员审核的临时设备授权、实际地区核对、入口限流和统一次数限制开放。默认关闭，无付费回退，不接触原同步服务。
+- 繁體中文　免費內測限獲准的成年開發人員。每次先確認話題和語氣，原文留在裝置。
+- English　Approved adult developers can preview a topic and tone before sending. The free pilot keeps all journal text on the device.
+- 日本語　承認された成人開発者向けに、話題と口調を確認して送信する無料テストを追加。原文は端末内に残ります。
+- 한국어　승인된 성인 개발자가 주제와 어조를 확인한 뒤 보낼 수 있는 무료 테스트를 추가했습니다. 원문은 기기에만 남습니다.
+
 ## 2.7.16 · 未发布的 AI 聊天测试版
 
 [iPhone 55](ios/RELEASE-2.7.16.md) 与 [Android 体验版 59](android/RELEASE-2.7.16.md) 继续使用原应用标识，保留重连、经期追踪、共享手帐及原 AI 灵感。

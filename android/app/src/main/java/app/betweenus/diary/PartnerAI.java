@@ -237,6 +237,10 @@ final class PartnerAI {
     }
 
     static AIChat.Answer chat(AIChat.Request request, String token) throws Exception {
+        if (request.pilot!=null) {
+            String auth=request.pilot.authorize(request,token);
+            return request.parse(sendJSON(request.pilot.origin,"/v1/ai/chat",request.payload(),auth,4096),200);
+        }
         if (!request.channel().available()) throw new Problem(403);
         String path = request.original == null ? "/v1/ai/chat" : "/v1/ai/conversation";
         return request.parse(post(path, request.payload(), token, 4096), 200);
@@ -245,7 +249,11 @@ final class PartnerAI {
     private static byte[] post(String path, JSONObject fields, String token, int limit) throws Exception {
         if (token == null || !token.matches("[0-9a-f]{64}")) throw new Problem(401);
         if (!ORIGIN.matches("https://(?:[a-z0-9-]+[.])+[a-z]{2,63}")) throw new Problem(503);
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(ORIGIN + path).openConnection();
+        return sendJSON(ORIGIN,path,fields,"Bearer " + token,limit);
+    }
+
+    private static byte[] sendJSON(String origin,String path,JSONObject fields,String authorization,int limit) throws Exception {
+        HttpsURLConnection connection = (HttpsURLConnection) new URL(origin + path).openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
@@ -254,7 +262,7 @@ final class PartnerAI {
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json");
-            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Authorization", authorization);
             byte[] body = fields.toString().getBytes(StandardCharsets.UTF_8);
             if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
             connection.setFixedLengthStreamingMode(body.length);

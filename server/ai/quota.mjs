@@ -11,8 +11,8 @@ export class AIQuota {
   }
 
   async fetch(request) {
-    const { subject, charge, ceiling } = await request.json();
-    const result = this.reserve(subject, charge, ceiling, Date.now());
+    const { subject, charge, ceiling, pilot } = await request.json();
+    const result = this.reserve(subject, charge, ceiling, Date.now(), pilot);
     if (result === 200 && await this.storage.getAlarm() === null) {
       await this.storage.setAlarm((Math.floor(Date.now() / 86400000) + 1) * 86400000);
     }
@@ -26,7 +26,7 @@ export class AIQuota {
     }
   }
 
-  reserve(subject, charge, ceiling, now) {
+  reserve(subject, charge, ceiling, now, pilot = false) {
     const day = Math.floor(now / 86400000);
     const minute = Math.floor(now / 60000);
     return this.storage.transactionSync(() => {
@@ -36,6 +36,8 @@ export class AIQuota {
       };
       const user = read(subject);
       const all = read("global");
+      // Shared across all approved devices and PoPs, including upstream failures.
+      if (pilot && (all.burst >= 2 || all.calls >= 10 || charge !== 0 || ceiling !== 0)) return 429;
       if (user.burst >= 4 || user.calls >= 20 || all.calls >= 500) return 429;
       if (charge > 0 && all.cost + charge > ceiling) return 403;
       for (const [key, row] of [[subject, user], ["global", all]]) {

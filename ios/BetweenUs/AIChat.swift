@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Conversation state lives on the chat screen. Only TextRequest can carry prose.
 enum AIChat {
@@ -20,6 +21,58 @@ enum AIChat {
             case .guided: L("话题模式")
             case .original: L("原文模式")
             }
+        }
+    }
+
+    enum Tone: String, CaseIterable {
+        case warm, playful, practical
+        var title: String {
+            switch self {
+            case .warm: L("温柔真诚")
+            case .playful: L("轻松俏皮")
+            case .practical: L("具体实用")
+            }
+        }
+    }
+
+    /// A private QA capability scoped to one login and one Workers subdomain.
+    /// Only the approval fingerprint is displayed. Never forward a Partner session.
+    struct Pilot {
+        let origin, reviewID: String
+        static let qaSubdomain = "douxiaozhudehao"
+        func approvalLine(on now:Date = Date()) -> String {
+            let utc = ISO8601DateFormatter().string(from:now).prefix(10)
+            return "adult-pro-unbilled:JP:" + String(utc) + ":" + reviewID
+        }
+        init?(slug:String, token:String?) {
+            guard slug.range(of:#"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z"#,options:.regularExpression) != nil,
+                  let token, token.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil else { return nil }
+            origin = "https://partner-ai-free-qa." + slug + ".workers.dev"
+            reviewID = Self.fingerprint(Self.header(origin,token))
+        }
+        private static func fingerprint(_ authorization:String) -> String {
+            SHA256.hash(data:Data(("partner-ai-v1:" + authorization).utf8))
+                .prefix(16).map { String(format:"%02x",$0) }.joined()
+        }
+        private static func header(_ origin:String,_ token:String) -> String {
+            let key = SymmetricKey(data:Data(token.utf8))
+            let tag = HMAC<SHA256>.authenticationCode(for:Data(("partner-free-qa-v1:" + origin).utf8),using:key)
+            return "PartnerQA " + tag.map { String(format:"%02x",$0) }.joined()
+        }
+        func prepare(_ input:Request, token:String, tone:Tone) throws -> URLRequest {
+            guard case let .guided(choice,language) = input,
+                  let url = URL(string:origin + "/v1/ai/chat") else { throw Failure(status:403) }
+            let authorization = Self.header(origin,token)
+            guard Self.fingerprint(authorization) == reviewID else { throw Failure(status:401) }
+            var fields = choice.fields(language)
+            fields["tone"] = tone.rawValue
+            var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:18)
+            request.httpMethod = "POST"
+            request.httpShouldHandleCookies = false
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.setValue(authorization,forHTTPHeaderField:"Authorization")
+            request.httpBody = try JSONEncoder().encode(fields)
+            return request
         }
     }
 
@@ -180,7 +233,7 @@ enum AIChat {
         let live: Bool
     }
     private struct Version: Decodable { let version: Int }
-    static func parse(_ data: Data, status: Int, for request: Request) throws -> Answer {
+    static func parse(_ data: Data, status: Int, for request: Request, pilotTone: Tone? = nil) throws -> Answer {
         guard status == 200 else { throw Failure(status:status) }
         let bad = Failure(status:502)
         guard data.count <= 4096, let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
@@ -188,20 +241,31 @@ enum AIChat {
               json["language"] as? String == request.language else { throw bad }
         switch request {
         case let .guided(choice, lang):
-            guard json.count == 8, json["kind"] as? String == "chat",
+            if let pilotTone {
+                guard json["tone"] as? String == pilotTone.rawValue, json["source"] as? String == "gemini" else { throw bad }
+            }
+            guard json.count == (pilotTone == nil ? 8 : 9), json["kind"] as? String == "chat",
                   choice.fields(lang).allSatisfy({json[$0.key] as? String == $0.value}) else { throw bad }
             if json["source"] as? String == "mock", json["text"] is NSNull {
                 return Answer(text:choice.reply,live:false)
             }
         case .original:
-            guard json.count == 5, json["kind"] as? String == "conversation" else { throw bad }
+            guard pilotTone == nil, json.count == 5, json["kind"] as? String == "conversation" else { throw bad }
         }
         guard json["source"] as? String == "gemini", let value = json["text"] as? String,
               safe(value,max:600), value.range(of:#"(?i)[<>@]|(?:https?|tel|mailto|data|javascript):|www\.|(?:\d[\s.-]*){7}"#, options:.regularExpression) == nil
         else { throw bad }
         return Answer(text:value,live:true)
     }
-    static func remote(_ input: Request, token: String?) async throws -> Answer {
+    static func remote(_ input: Request, token: String?, pilot: Pilot? = nil, tone: Tone = .warm) async throws -> Answer {
+        if let pilot {
+            guard let token else { throw Failure(status:401) }
+            let request = try pilot.prepare(input,token:token,tone:tone)
+            try Task.checkCancellation()
+            let (bytes,response) = try await SyncPilotWire.boundedData(for:request,limit:4096)
+            guard let http = response as? HTTPURLResponse, http.url == request.url else { throw Failure(status:503) }
+            return try parse(bytes,status:http.statusCode,for:input,pilotTone:tone)
+        }
         guard input.channel.available else { throw Failure(status:403) }
         guard let token, (try? SyncPilotWire.key(token)) == token else { throw Failure(status:401) }
         let path = input.channel == .original ? "/v1/ai/conversation" : "/v1/ai/chat"

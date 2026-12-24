@@ -7,6 +7,10 @@ struct AIChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var writing: Bool
     @State private var channel = AIChat.Channel.local
+    @State private var setup = false
+    @State private var pilot: AIChat.Pilot?
+    @State private var review: AIChat.Selection?
+    @State private var tone = AIChat.Tone.warm
     @State private var draft = ""
     @State private var bubbles = [Bubble]()
     @State private var history = [AIChat.Pair]()
@@ -24,10 +28,11 @@ struct AIChatView: View {
         let source: String?
     }
     private let tint = Color(red: 0.37, green: 0.31, blue: 0.84)
+    private var modeName: String { pilot == nil ? channel.title : L("Gemini 免费内测") }
     private var notice: String {
         switch channel {
         case .local: L("本机模式只识别常见话题，退出页面后对话清空。")
-        case .guided: L("只发送通用话题、语言、版本和长短选项。输入原文留在本机。")
+        case .guided: L("发送前先核对话题。原文和聊天记录留在本机。")
         case .original: L("只有确认过的原文会发给 Gemini。退出本页会清空对话。")
         }
     }
@@ -37,7 +42,7 @@ struct AIChatView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: channel == .local ? "iphone" : "globe")
-                Text(channel.title).fontWeight(.semibold)
+                Text(modeName).fontWeight(.semibold)
                 Text(notice).foregroundStyle(.secondary).frame(maxWidth: .infinity,alignment:.leading)
             }.font(.caption).padding(.horizontal).padding(.vertical,10).background(.bar)
             ScrollViewReader { reader in
@@ -81,12 +86,18 @@ struct AIChatView: View {
             ToolbarItem(placement:.topBarTrailing) {
                 Menu {
                     Section(L("回答方式")) {
-                        ForEach(AIChat.Channel.allCases,id:\.self) { mode in
+                        ForEach(AIChat.Channel.allCases.filter { $0.available },id:\.self) { mode in
                             Button { setChannel(mode) } label: {
-                                Label(mode.title,systemImage:mode == channel ? "checkmark" : mode == .local ? "iphone" : "globe")
+                                Label(mode.title,systemImage:mode == channel && pilot == nil ? "checkmark" : mode == .local ? "iphone" : "globe")
                             }.disabled(!mode.available || job != nil)
                         }
                     }
+                    Button {
+                        writing = false
+                        setup = true
+                    } label: {
+                        Label(L("Gemini 免费内测"),systemImage:pilot == nil ? "lock.shield" : "checkmark")
+                    }.disabled(job != nil)
                     if channel != .original {
                         Button(L("离线预览原文"),systemImage:"doc.text.magnifyingglass") {
                             guard !text.isEmpty else { issue = L("请先在输入框中写一条消息。"); return }
@@ -102,6 +113,10 @@ struct AIChatView: View {
         .confirmationDialog(L("清空这次 AI 对话？"),isPresented:$confirmClear,titleVisibility:.visible) {
             Button(L("清空对话"),role:.destructive) { clear() }
         } message: { Text(L("只清空本页的问答和草稿。")) }
+        .sheet(isPresented:$setup) { pilotSetup }
+        .sheet(isPresented:Binding(get:{review != nil},set:{if !$0 {review = nil}})) {
+            if let selection = review { pilotReview(selection) }
+        }
         .sheet(isPresented:$showSources) {
             if let store { ChatSourcePicker(snapshot:store.snapshot,insert:insert) }
         }
@@ -131,11 +146,67 @@ struct AIChatView: View {
             }
         }
         .privacySensitive()
-        .onChange(of:account.session) { _, _ in clear(); channel = .local }
+        .onChange(of:account.session) { _, _ in clear(); pilot = nil; channel = .local }
         .onChange(of:scene) { _, phase in
-            if phase == .background { pending = nil; showSources = false; stop(restore:true) }
+            if phase == .background { setup = false; review = nil; pending = nil; showSources = false; stop(restore:true) }
         }
         .onDisappear { clear() }
+    }
+
+    private var pilotSetup: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(L("仅限身在日本、年满 18 岁的开发人员内测。请勿在手机中填写 API 密钥。"))
+                }
+                if account.session == nil {
+                    Text(L("请登录后重试，或使用本机模拟。"))
+                } else if let access = AIChat.Pilot(slug:AIChat.Pilot.qaSubdomain,token:account.session?.token) {
+                    Section {
+                        Text(verbatim:access.origin).font(.footnote.monospaced())
+                        Text(verbatim:access.approvalLine()).font(.callout.monospaced()).textSelection(.enabled)
+                    } header: { Text(verbatim:"PILOT_REVIEW") }
+                      footer: { Text(L("管理员核实后可复制整行到 Cloudflare，授权自当天起有效七个 UTC 日。切换模式不会发送数据。")) }
+                    Button(L("使用话题模式")) {
+                        guard scene == .active, job == nil else { return }
+                        pilot = access
+                        channel = .guided
+                        history.removeAll()
+                        choice = nil
+                        issue = nil
+                        topicsVisible = true
+                        setup = false
+                    }
+                }
+            }.navigationTitle(L("Gemini 免费内测")).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.cancellationAction) { Button(L("取消")) { setup = false } } }
+        }.privacySensitive()
+    }
+    private func pilotReview(_ selection:AIChat.Selection) -> some View {
+        let language = AppCopy.current
+        return NavigationStack {
+            Form {
+                Section {
+                    Text(L(selection.topic.question)).font(.headline)
+                    Text(verbatim:[language.rawValue,selection.topic.id,String(selection.variant),selection.mode.rawValue,tone.rawValue].joined(separator:" · "))
+                        .font(.footnote.monospaced()).foregroundStyle(.secondary)
+                    Picker(L("回复语气"),selection:$tone) {
+                        ForEach(AIChat.Tone.allCases,id:\.self) { value in Text(value.title).tag(value) }
+                    }
+                } header: { Text(L("将发送的通用话题")) }
+                Section {
+                    Text(L("只发送上方选项。Google 可能保存或人工审核提示和回答。手帐原文不会上传。"))
+                    if let pilot { Text(verbatim:pilot.origin).font(.footnote.monospaced()).foregroundStyle(.secondary) }
+                }
+                Button(L("发给 Gemini")) {
+                    guard scene == .active, channel == .guided, pilot != nil, review == selection,
+                          !text.isEmpty, language == AppCopy.current else { return }
+                    review = nil
+                    send(text,request:.guided(selection,language),selection:selection)
+                }
+            }.navigationTitle(L("发送前预览")).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.cancellationAction) { Button(L("取消")) { review = nil } } }
+        }.privacySensitive()
     }
 
     private var introduction: some View {
@@ -220,7 +291,8 @@ struct AIChatView: View {
         issue = nil
     }
     private func setChannel(_ mode: AIChat.Channel) {
-        guard mode.available, job == nil, mode != channel else { return }
+        guard mode.available, job == nil, mode != channel || pilot != nil else { return }
+        pilot = nil
         channel = mode
         history.removeAll()
         issue = nil
@@ -244,7 +316,13 @@ struct AIChatView: View {
         }
         let next = AIChat.select(question, after:choice)
         if channel == .guided, let next {
-            send(question,request:.guided(next,AppCopy.current),selection:next)
+            if pilot != nil {
+                writing = false
+                draft = question
+                review = next
+            } else {
+                send(question,request:.guided(next,AppCopy.current),selection:next)
+            }
         } else {
             draft = ""
             choice = next ?? choice
@@ -258,13 +336,13 @@ struct AIChatView: View {
         bubbles.append(Bubble(text:text,source:source))
     }
     private func send(_ question:String,request:AIChat.Request,selection:AIChat.Selection?) {
-        guard job == nil, request.channel == channel, channel.available else { return }
+        guard job == nil, request.channel == channel, channel.available || (pilot != nil && channel == .guided) else { return }
         let session = account.session
         draft = ""
         append(question,source:nil)
         job = Task { @MainActor in
             do {
-                let answer = try await AIChat.remote(request,token:session?.token)
+                let answer = try await AIChat.remote(request,token:session?.token,pilot:pilot,tone:tone)
                 guard !Task.isCancelled, session == account.session else { return }
                 job = nil
                 if request.channel == .original {
@@ -291,6 +369,8 @@ struct AIChatView: View {
         stop(restore:false)
         draft = ""
         pending = nil
+        review = nil
+        setup = false
         showSources = false
         issue = nil
         bubbles.removeAll()

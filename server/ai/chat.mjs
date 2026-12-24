@@ -26,6 +26,19 @@ export function validateChat(body) {
   return Object.freeze({ language, topic, variant, mode });
 }
 
+const tones = new Map([
+  ["warm", "Kind, sincere, everyday language."],
+  ["playful", "Light and playful, with a little gentle humour."],
+  ["practical", "Practical, specific and simple. Avoid metaphors."]
+]);
+
+export function validatePilot(body) {
+  if (!objectWith(body, "language,mode,tone,topic,variant") || !tones.has(body.tone)) return null;
+  const { tone, ...fields } = body;
+  const input = validateChat(fields);
+  return input && Object.freeze({ ...input, tone });
+}
+
 export function chatPrompt(input) {
   // All source strings below are Worker constants. Same focus on follow-up turns.
   return {
@@ -34,7 +47,8 @@ export function chatPrompt(input) {
       "Do not infer private facts, give medical advice, impersonate a partner, or ask for personal information. " +
       "Give a concise example instead of asking the user for details. Keep the entire reply below 400 characters." }] },
     contents: [{ role: "user", parts: [{ text: "Reply in " + languages.get(input.language) + ". Topic: " +
-      focuses.get(input.topic)[Number(input.variant)] + ". " + lengths.get(input.mode) }] }],
+      focuses.get(input.topic)[Number(input.variant)] + ". " + lengths.get(input.mode) +
+      (tones.has(input.tone) ? " " + tones.get(input.tone) : "") }] }],
     generationConfig: { candidateCount: 1, maxOutputTokens: 768 }
   };
 }
