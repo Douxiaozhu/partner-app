@@ -53,6 +53,28 @@ enum AIChatChecks {
             precondition(answer.live && answer.text == "Synthetic result")
             precondition((try? AIChat.parse(data,status:200,for:task,pilotTone:tone == .warm ? .playful : .warm)) == nil)
         }
+        let questions = try JSONDecoder().decode([String:[String]].self,
+            from:Data(contentsOf:URL(fileURLWithPath:"../server/ai/question-vectors.json")))
+        for line in questions["bad"]! + [String(repeating:"字",count:601)] {
+            precondition(!AIChat.Question.allowed(line))
+            precondition(AIChat.Question("Hello",context:[line],language:.english,tone:.warm) == nil)
+        }
+        precondition(AIChat.Question("Hello",context:["1","2","3"],language:.english,tone:.warm) == nil)
+        for line in questions["good"]! {
+            let item = AIChat.Question(line,context:["Hello"],language:.english,tone:.practical)!
+            let ask = AIChat.Request.question(item)
+            let req = try automatic.prepare(ask,token:localToken,tone:.practical)
+            precondition(req.url?.path == "/v1/ai/install/ask")
+            precondition((try? ask.payload()) == nil && (try? pilot.prepare(ask,token:localToken,tone:.practical)) == nil)
+            let data = try JSONSerialization.jsonObject(with:req.httpBody!) as! [String:Any]
+            precondition(data.count == 4 && data["question"] as? String == line && data["context"] as? [String] == ["Hello"])
+            var reply:[String:Any] = ["version":1,"source":"gemini","language":"en","tone":"practical","kind":"answer","text":"Test"]
+            let response = try AIChat.parse(JSONSerialization.data(withJSONObject:reply),status:200,for:ask,pilotTone:.practical)
+            precondition(response.live && response.text == "Test")
+            reply["question"] = "echo"
+            precondition((try? AIChat.parse(JSONSerialization.data(withJSONObject:reply),status:200,for:ask,pilotTone:.practical)) == nil)
+        }
+        print("PASS: five-language public questions, privacy guards, isolated context, private authorization and answer envelope")
         let denied = AIChat.Request.original(.init(language:.simplified,message:"SYNTHETIC_DIARY",history:[]))
         precondition((try? pilot.prepare(denied,token:localToken,tone:.warm)) == nil)
         precondition((try? automatic.prepare(denied,token:localToken,tone:.warm)) == nil)

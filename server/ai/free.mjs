@@ -1,6 +1,6 @@
-// Separate development-only entry point. No account, diary, paid or raw-text route.
+// Separate development-only entry point. No account, diary, personal conversation or paid route.
 import { Failure, fail, reply, readJSON, digest, timed, infer } from "./provider.mjs";
-import { validatePilot, chatPrompt, chatText } from "./chat.mjs";
+import { validatePilot, chatPrompt, chatText, validateQuestion, questionPrompt } from "./chat.mjs";
 export { AIQuota } from "./quota.mjs";
 
 const model = "gemini-3.1-flash-lite";
@@ -48,7 +48,8 @@ export function createPilot(send = fetch, clock = Date.now) {
             !/^partner-ai-free-qa\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(url.hostname))
           fail(400, "invalid_request");
         if (url.pathname === "/v1/ai/health" && request.method === "GET") return reply({ok:true});
-        const deviceChat = url.pathname === "/v1/ai/install/chat";
+        const ask = url.pathname === "/v1/ai/install/ask";
+        const deviceChat = ask || url.pathname === "/v1/ai/install/chat";
         if (!deviceChat && url.pathname !== "/v1/ai/chat") fail(404, "not_found");
         if (request.method !== "POST") fail(405, "method_not_allowed");
         const key = await digest(request.headers.get("CF-Connecting-IP") || "unknown");
@@ -56,13 +57,14 @@ export function createPilot(send = fetch, clock = Date.now) {
         const auth = request.headers.get("Authorization") ?? "";
         if (!deviceChat && !/^PartnerQA [0-9a-f]{64}$/.test(auth)) fail(401,"approval_required");
         if (deviceChat && !auth) fail(401,"approval_required");
-        if (!env.GEMINI_API_KEY || env.GEMINI_SERVICE_TIER !== "free" ||
+        if ((ask && env.QUESTIONS_ENABLED !== "true") || !env.GEMINI_API_KEY || env.GEMINI_SERVICE_TIER !== "free" ||
             env.ORIGINAL_TEXT_ENABLED !== "false" || env.PILOT_ENABLED !== "true") fail(403,"local_only");
         const {subject,install} = deviceChat
           ? await installation(auth,env,request.cf?.country,clock())
           : {subject:(await digest(auth)).slice(0,32)};
         if (!deviceChat && !reviewed(env.PILOT_REVIEW,request.cf?.country,subject,clock())) fail(403,"local_only");
-        const input = validatePilot(await timed(2500, () => readJSON(request, 512, 400)));
+        const body = await timed(2500, () => readJSON(request, ask ? 8192 : 512, 400));
+        const input = ask ? validateQuestion(body) : validatePilot(body);
         if (!input) fail(400,"invalid_request");
         const limiter = env.QUOTA.get(env.QUOTA.idFromName("free-qa-v1"));
         const receipt = await timed(2000, signal => limiter.fetch("https://quota.internal/reserve", {
@@ -74,9 +76,11 @@ export function createPilot(send = fetch, clock = Date.now) {
         if (receipt.status === 429) fail(429,"limited");
         if (receipt.status !== 200) fail(503,"unavailable");
         const project = {GEMINI_MODEL:model,GEMINI_API_KEY:env.GEMINI_API_KEY};
-        const result = await timed(14000, signal => infer(project,send,chatPrompt(input),signal,16384));
+        const prompt = ask ? questionPrompt(input) : chatPrompt(input);
+        const result = await timed(14000, signal => infer(project,send,prompt,signal,16384));
         const text = chatText(result);
         if (text === null) fail(502,"unavailable");
+        if (ask) return reply({version:1,kind:"answer",source:"gemini",language:input.language,tone:input.tone,text});
         return reply({version:1,kind:"chat",source:"gemini",...input,text});
       } catch (error) {
         return error instanceof Failure ? reply({error:error.message}, error.status) : reply({error:"unavailable"},503);

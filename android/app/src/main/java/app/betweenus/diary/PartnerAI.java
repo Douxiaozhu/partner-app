@@ -241,7 +241,7 @@ final class PartnerAI {
             for(int step=0;step<2;step++) {
                 String auth=request.pilot.authorize(request,token,step==1);
                 try {
-                    return request.parse(sendJSON(request.pilot.origin,request.pilot.path(),request.payload(),auth,4096),200);
+                    return request.parse(sendJSON(request.pilot.origin,request.pilotPath(),request.payload(),auth,4096),200);
                 } catch(Problem problem) {
                     if(problem.status!=428 || !request.pilot.automatic || step!=0)throw problem;
                 }
@@ -277,7 +277,7 @@ final class PartnerAI {
             int status = connection.getResponseCode();
             if (status == 428) {
                 // Only the explicit, pre-inference activation challenge allows a repeat.
-                if (!"/v1/ai/install/chat".equals(path)) throw new Problem(503);
+                if (!"/v1/ai/install/chat".equals(path) && !"/v1/ai/install/ask".equals(path)) throw new Problem(503);
                 byte[] expected="{\"error\":\"invite_required\"}".getBytes(StandardCharsets.UTF_8);
                 try (InputStream error=connection.getErrorStream()) {
                     if(error==null)throw new Problem(503);

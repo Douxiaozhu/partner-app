@@ -106,3 +106,42 @@ export function conversationPrompt(input) {
     contents, generationConfig: {candidateCount:1, maxOutputTokens:1024}
   };
 }
+
+// Private free QA accepts only public questions. This heuristic catches common
+// leaks, not every possible disclosure. Neither Partner records nor model
+// outputs are permitted inputs. Recheck each earlier question independently.
+const privateMarkers = [
+  /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff@]/iu,
+  /(?:https?|ftp|mailto|tel|data|javascript):|www\.|(?:[0-9][ ()+.\-]*){7}|(?:[0-9]{1,3}\.){3}[0-9]{1,3}|[0-9]+\.[0-9]{4,} *[, ] *-?[0-9]+\./iu,
+  /[a-z0-9_-]{32}|(?:api[ _-]?key|password|access[ _-]?token|secret[ _-]?key|private[ _-]?key|bearer +|passcode|otp\b|token *[:=]|sk-[a-z0-9-]{8}|confidential|synthetic[ _-]?(?:private|diary))/iu,
+  /\b(?:my (?:name|address|location|phone|email|number|partner|boyfriend|girlfriend|husband|wife|patient|diagnosis|period|symptoms?|account|birthday|bank|card)|i (?:live|reside|work) (?:at|in)|i am called|private (?:chat|message)|chat (?:history|log)|diary|journal entry|ssn|social security|credit card|diagnos(?:e|is)|prescription|dosage|medical advice)\b/iu,
+  /私聊|聊天记录|聊天記錄|聊天紀錄|聊天原文|手帐|手帳|手账|日记|日記|隐私|隱私|保密|密码|密碼|口令|验证码|驗證碼|金鑰|密钥|密鑰|身份证|身分證|身份證|银行卡|銀行卡|账号|賬號|帳號|手机号|手機號|电话|電話|微信|邮箱|郵箱|電郵|住址|家庭地址|定位坐标|我(?:叫|姓|家住|住在|的名字|的地址|的爱人|的愛人|的男友|的女友|男朋友|女朋友)|经期|經期|月经|月經|病历|病歷|诊断|診斷|用药|用藥|吃什么药|吃什麼藥/iu,
+  /チャット履歴|個人情報|私の(?:名前|住所|症状)|パスワード|暗証番号|メールアドレス|診断|処方|生理周期|일기|대화 (?:내용|기록)|개인정보|비밀번호|전화번호|계좌번호|이메일|내 주소|제 이름|내 이름|진단|생리 주기|처방/iu,
+];
+function publicLine(value) {
+  if (!message(value,600) || value !== value.trim()) return false;
+  const normalized = value.normalize("NFKC");
+  return message(normalized,600) && !privateMarkers.some(pattern => pattern.test(normalized));
+}
+
+export function validateQuestion(body) {
+  if (!objectWith(body,"context,language,question,tone") || !languages.has(body.language) ||
+      !tones.has(body.tone) || !publicLine(body.question) || !Array.isArray(body.context) ||
+      body.context.length > 2 || !body.context.every(publicLine)) return null;
+  const {language, tone, question, context} = body;
+  return {language, tone, question, context};
+}
+
+export function questionPrompt({language,tone,question,context}) {
+  const parts = context.map(text => ({text:"Earlier public question: " + text}));
+  parts.push({text:question});
+  return {
+    systemInstruction: {parts:[{text:"You are an AI assistant for general questions. " +
+      "Answer the last question naturally, using the earlier questions only for context. " +
+      "Respond in " + languages.get(language) + " unless asked for another language. " + tones.get(tone) +
+      " Use plain text, under 400 characters. Do not give medical advice, diagnose, solicit or repeat private details, " +
+      "or make up live data. You cannot access apps, records, messages or tools. No links or contact details."}]},
+    contents: [{role:"user",parts}],
+    generationConfig:{candidateCount:1,maxOutputTokens:768}
+  };
+}

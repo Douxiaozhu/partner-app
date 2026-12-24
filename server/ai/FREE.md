@@ -1,23 +1,29 @@
 # Partner · 美国与日本开发内测
 
-iPhone 2.7.20（59）与 Android 2.7.20-preview（63）使用独立的 `partner-ai-free-qa`。仅限实际身处美国或日本、年满 18 岁并经管理员逐人核验的开发人员。不可向公众分发此内测或向可能有未成年人访问的服务开放。未通过审核时可选择本机回复。请勿通过代理、更改语言或选择城市来代替地区核验。
+iPhone 2.7.21（60）与 Android 2.7.21-preview（64）使用独立的 `partner-ai-free-qa`。仅限实际身处美国或日本、年满 18 岁并经管理员逐人核验的开发人员。不可向公众分发此内测或向可能有未成年人访问的服务开放。未通过审核时可选择本机回复。请勿通过代理、更改语言或选择城市来代替地区核验。
 
-- 繁體中文　限定在美國或日本的成年開發人員內測。符合的話題點一下就能傳送，可在頂端調整語氣。原文留在手機，金鑰只在 Cloudflare 輸入。
-- English　Private development testing in the US or Japan for approved adults only. Send a matched topic in one tap. Choose the tone in the header. Journal text stays on device. Enter the key only in Cloudflare.
-- 日本語　米国または日本国内の承認済み成人開発者向けです。対応する話題はワンタップで送信でき、口調は上部で変更できます。原文は端末内に残し、キーは Cloudflare だけに入力します。
-- 한국어　미국 또는 일본 내 승인된 성인 개발자 전용입니다. 인식된 주제를 한 번에 전송하고 상단에서 말투를 바꿀 수 있어요. 일기 원문은 기기에 남으며 키는 Cloudflare에서만 입력합니다.
+- 繁體中文　美國成年開發人員的私人版可直接向 Gemini 提出各類一般問題。送出時，這次提問與最近兩個成功送出的問題會經測試 Worker 傳給 Google。點「切換話題」即可清除後續提問的上下文。請勿輸入個人、機密或敏感資料。手帳、私聊與本機草稿和一般問答分開。美日手動授權與離線回覆保留原有話題。
+- English　Private builds for approved adult developers in the US accept general questions beyond the original topics. Tapping Send passes the question and up to two prior successful questions through the test Worker to Google. Switch topics to reset that context. Never enter personal, sensitive or confidential information. Diary entries, private chats and local drafts stay separate. Offline replies and manual enrollment in the US and Japan retain the topic menu.
+- 日本語　米国内の承認済み成人開発者向け限定版では、話題を限定せず一般的な質問ができます。送信時に今回と直近2件までの送信に成功した質問をテスト用 Worker 経由で Google に送ります。話題を切り替えると文脈がリセットされます。個人情報や機密情報を入力しないでください。手帳、個人間の会話、端末内の下書きは質問に含めません。日米の手動承認とオフライン回答では従来の話題を使います。
+- 한국어　미국의 승인된 성인 개발자용 비공개 빌드에서 주제에 제한 없이 일반 질문을 할 수 있어요. 보내기를 누르면 현재 질문과 최근 전송에 성공한 질문 최대 2개를 테스트 Worker를 통해 Google로 보내요. 주제를 바꾸면 이전 질문을 제외해요. 개인·민감·기밀 정보는 입력하지 마세요. 일기, 개인 채팅, 기기 내 초안은 별도로 보관해요. 미국과 일본의 수동 승인과 오프라인 답변에는 기존 주제가 유지돼요.
 
-## 2.7.20 美国私人包自动绑定
+## 2.7.21 美国私人包普通问答
 
-1. 获准的成年开发人员在美国用原签名覆盖安装，保留有效登录或正常登录。打开「首页 → AI 灵感 → AI 聊天」，确认显示「Gemini 私人内测」。可以改用本机回复。打开页面、输入、插入手帐文字、离线预览或调整语气都不会触发 AI 请求。
-2. 用“下雨天去哪约会”试问。输入框上方显示匹配的话题。如果想换语气，点顶部「温柔真诚」选择。点发送箭头即可请求回复，首次联网发送会自动激活当前安装。点推荐话题、追问或重试也会直接发送，不再弹窗。2.7.19 的授权和原始邀请期限保持不变。每个平台仅一台设备，邀请从签发起七天内可首次使用。**请勿转发工程、安装包或邀请。** 邀请与本机凭据都不应上传 Git 或进入日志。服务只核验安装授权和美国网络来源，不读取账号资料或登录令牌。
+1. 获准的成年开发人员在美国用原签名覆盖安装，保留有效登录或正常登录。打开「首页 → AI 灵感 → AI 聊天」，确认显示「Gemini 私人内测」。可以改用本机回复。打开页面、输入、在本机模式插入手帐文字、离线预览或调整语气都不会触发 AI 请求。
+2. 试问“为什么天空是蓝色的？”。点一次发送后即可等待回复，语气可在顶部调整。首次使用时由 Worker 绑定本机，每个平台限一台，邀请自签发起七天内有效。2.7.19 和 2.7.20 的授权与原始期限不变。**请勿转发工程、安装包或邀请。** 只核验设备授权和美国网络来源，不读取账号或登录令牌。不要将授权信息放入 Git 或日志。
 3. 绑定属于这台设备的当前安装。在同一安装更换账号不会撤销授权，只限已审核测试者使用。重装、清除数据或更换手机可能丢失授权。撤销时从测试 Worker 移除 `PILOT_INSTALL` 或更换对应平台的邀请摘要。若资格改变或需要交给其他人，先撤销。其它情况无需重复配对。
+
+### 发送范围
+
+- 点击发送、追问、推荐问题或重试后，当前问题原文与本轮最近两条成功发送的普通问题会经自有测试 Worker 发给 Google。模型回复不会作为下一轮输入。点「切换话题」、切换模式或清空、关闭页面会清除后续请求使用的上下文。已发出的请求无法撤回。
+- 每个问题最多 600 个 UTF-16 单元，限单行。**只问公开、非敏感的问题。** 不要输入手帐、私聊或任何个人、敏感、机密信息，不用于医疗建议。Google 可能保存并人工审核问答。客户端和 Worker 都检查常见联系方式、凭据、敏感词和隐藏控制符。规则无法识别所有隐私，不能保证自动脱敏。
+- 私人问答无手帐导入按钮。切换到本机回复后可用加号选择草稿。切回时本机草稿不会带入联网输入框。手帐和私聊不接入模型。
 
 ### 管理员说明
 
 - 仓库内 `PartnerQAInvite.txt` 仅为停用标记。常规源码和自动构建不会自动授权。仅在隔离的私有打包副本中，为 iPhone 与 Android 分别生成 32 个随机字节，以 64 位小写十六进制写入 `ios/BetweenUs/PartnerQAInvite.txt` 和 `android/app/src/main/assets/PartnerQAInvite.txt`，无换行。不要修改或提交工作树中的占位文件。没有 Google 密钥或长期设备凭据随包分发。首次激活前，持有私包的人可能抢先绑定。
-- 只在受限的开发测试 Worker 上设 `PILOT_ENABLED` 与 `INSTALL_ENABLED` 为字符串 `true`。保留 `GEMINI_SERVICE_TIER=free` 和 `ORIGINAL_TEXT_ENABLED=false`。审核项目及开发人员后，使用 Workers Secret `PILOT_INSTALL` 保存 `US:签发时的十位Unix秒数:iOS邀请摘要:Android邀请摘要`。摘要为 `digest("invite-v1:" + platform + ":" + invite)`，使用本目录 provider.mjs 的函数，平台为 `ios` 或 `android`。轮换时两个摘要均不能重复使用。保留 `GEMINI_API_KEY`，无需 `PILOT_REVIEW`。
-- 手机独立生成安装凭据并保存在 iOS 本机钥匙串或 Android Keystore 加密存储中。普通 `POST /v1/ai/install/chat` 只带安装凭据及五项选项。只有服务在调用模型前明确返回 428 和 `invite_required`，客户端才补交一次邀请。Worker 仅向独立的 SQLite Durable Object 发送摘要，首次登记与额度预留在一个事务完成。另一台设备竞争同一张邀请会被拒绝。未激活的邀请到期失效，已激活设备可继续使用，直至撤销。按日清理的是用量计数，绑定摘要独立保留以防再用。没有使用手机硬件标识、账号、原数据库或第三方登录服务。首次绑定不会额外消耗推理次数。
+- 只在受限的开发测试 Worker 上设 `PILOT_ENABLED` 与 `INSTALL_ENABLED` 为字符串 `true`。启用普通问答还需在同一独立测试 Worker 设置 `QUESTIONS_ENABLED="true"`。该开关在仓库中默认关闭，关闭后旧版通用话题授权仍可使用。保留 `GEMINI_SERVICE_TIER=free` 和 `ORIGINAL_TEXT_ENABLED=false`。审核项目及开发人员后，使用 Workers Secret `PILOT_INSTALL` 保存 `US:签发时的十位Unix秒数:iOS邀请摘要:Android邀请摘要`。摘要为 `digest("invite-v1:" + platform + ":" + invite)`，使用本目录 provider.mjs 的函数，平台为 `ios` 或 `android`。轮换时两个摘要均不能重复使用。保留 `GEMINI_API_KEY`，无需 `PILOT_REVIEW`。
+- 手机独立生成安装凭据并保存在 iOS 本机钥匙串或 Android Keystore 加密存储中。新版 `POST /v1/ai/install/ask` 仅接受 `language`、`tone`、`question` 和字符串数组 `context`。旧版 `POST /v1/ai/install/chat` 只带安装凭据及五项选项。两者共用同一安装授权、次数和限流器。只有服务在调用模型前明确返回 428 和 `invite_required`，客户端才补交一次邀请。Worker 仅向独立的 SQLite Durable Object 发送摘要，首次登记与额度预留在一个事务完成。另一台设备竞争同一张邀请会被拒绝。未激活的邀请到期失效，已激活设备可继续使用，直至撤销。按日清理的是用量计数，绑定摘要独立保留以防再用。没有使用手机硬件标识、账号、原数据库或第三方登录服务。首次绑定不会额外消耗推理次数。
 
 ## 传统设备授权与免费项目设置
 
@@ -40,7 +46,7 @@ iPhone 2.7.20（59）与 Android 2.7.20-preview（63）使用独立的 `partner-
 ## 数据范围与限制
 
 - [Gemini 免费服务条款](https://ai.google.dev/gemini-api/terms)禁止提交个人、机密或敏感信息。输入和输出可能被 Google 保留、人工审核或用于改进产品。实际所在地须符合[可用地区](https://ai.google.dev/gemini-api/docs/available-regions)。本次额外限定美国和日本。每行只授权一个地区。Cloudflare 的国家判断是补充检查，无法取代管理员对实际地区、年龄和用途的核实。
-- 手机只在本机识别九种话题。匹配后，点发送才会提交五个枚举值 `language`、`topic`、`variant`、`mode`、`tone`。Worker 仅使用预定义词汇拼出提示。问题、历史、日记、双方私聊、照片、经期、位置、账号及礼物开销不会作为提示发送。无任意原文接口，无自动保存或代发。手帐辅助限于本机识别话题。
+- 仅对旧包和美日手动授权，手机在本机识别九种话题。匹配后，点发送才会提交五个枚举值 `language`、`topic`、`variant`、`mode`、`tone`。Worker 仅使用预定义词汇拼出提示。这些旧接口不接收问题、历史、日记、双方私聊、照片、经期、位置、账号及礼物开销。手帐辅助限于本机识别话题。
 - 传统手动授权模式把登录会话与目标地址通过 HMAC-SHA256 派生为独立测试凭据。仅将该专用凭据放在请求头中发给测试 Worker。显示的授权行只含管理员核准格式、UTC 日期和凭据摘要，格式为 `adult-pro-unbilled:US:YYYY-MM-DD:32位小写十六进制摘要` 或 `adult-pro-unbilled:JP:YYYY-MM-DD:32位小写十六进制摘要`。客户端不能自行签发服务端许可。此机制不查询原账号服务，不验证长期账号状态，也不绑定物理设备硬件。不要分享授权行或凭据。Worker 不把登录信息、授权、国家或客户端请求头复制到模型请求。
 - 默认采用 [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) 标准免费层，单候选，上限 768 个输出 token、14 秒超时。拒绝被拦截、截断、含链接、工具调用或异常格式的回复。只接受最多 600 个 UTF-16 单元的文本，不重试、不切换付费模型。API 本身无法凭密钥在本 Worker 内验证计费状态，须持续核对[项目结算层级](https://ai.google.dev/gemini-api/docs/billing)。调用次数限制不能替代禁用结算。
 - 入口按 IP 摘要每 60 秒限制 12 次。独立 SQLite Durable Object 对所有测试设备合计每个固定分钟 2 次、每个 UTC 日 10 次，失败也计次。只存限流摘要和计数，按日清理，不记录请求正文。实际 Google 配额可能更低。429 时等待后重试。401 检查登录，403 检查授权、地区、密钥和开关，其他错误可返回本机。Google 或 Cloudflare 不可用时，原账号、同步和本机功能不受影响。
@@ -56,11 +62,11 @@ wrangler secret put PILOT_REVIEW --name partner-ai-free-qa --config wrangler.fre
 
 更新 `PILOT_REVIEW` 会替换整份名单。要保留两台设备时，先在两台手机上核对并重取各自的授权行。配置变更后等约一分钟再试，避免在不同节点仍使用旧授权时反复请求。结束临时登录后执行 `wrangler logout`。若 Google 提示密钥无效，核对项目及密钥状态，从 AI Studio 使用复制按钮获取完整密钥，勿使用遮罩、名称、项目编号或带引号的配置行。
 
-[独立配置](wrangler.free.toml) 默认关闭。测试部署可在隔离副本中把 `PILOT_ENABLED` 设为字符串 `true`，仍须 Google 密钥、相应模式的授权和匹配的网络来源才会调用。仓库中的常规配置和付费原文开关与此入口分离。使用官方 Wrangler，保留 `fetch_redirect_error` 兼容标志，确认新环境的限流命名空间未占用。不要误套用到已有服务。
+[独立配置](wrangler.free.toml) 默认关闭。测试部署可在隔离副本中按上方说明开启所需开关，仍须 Google 密钥、相应模式的授权和匹配的网络来源才会调用。仓库中的常规配置和付费原文开关与此入口分离。使用官方 Wrangler，保留 `fetch_redirect_error` 兼容标志，确认新环境的限流命名空间未占用。不要误套用到已有服务。
 
 ```sh
 node --test server/ai/worker.test.mjs server/ai/free.test.mjs
 wrangler deploy --dry-run --config server/ai/wrangler.free.toml
 ```
 
-匿名健康接口仅返回服务进程状态，不能证明 Gemini 已开通。无凭证的两种 POST 聊天都返回 401，原文与通用生成路径返回 404。真实成功需在实机上看到标注 Gemini 的回答。请勿将密钥、设备授权行、私人记录或日志提交到仓库。
+匿名健康接口仅返回服务进程状态，不能证明 Gemini 已开通。无凭证的三个 POST 入口均应返回 401，原文与通用生成路径返回 404。真实成功需在实机上看到标注 Gemini 的回答。请勿将密钥、设备授权行、私人记录或日志提交到仓库。

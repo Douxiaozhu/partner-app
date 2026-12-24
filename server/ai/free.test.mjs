@@ -263,3 +263,71 @@ test("exhausted allowance cannot consume the other invitation and a lost reply d
   f.now+=60000;
   assert.equal((await f.request(installAuth("android",other))).status,428);
 });
+
+const question={language:"zh-Hans",tone:"practical",question:"为什么天空是蓝色的？",context:[]};
+const qa = (f,data=question,authorization=installAuth("ios",first,invitation.ios),opt={}) =>
+  f.request(authorization,{path:"install/ask",data,...opt});
+test("public questions are a separate private install capability with unchanged auth and quotas",async t=>{
+  const f=await privateBuild(t);
+  assert.match(readFileSync(new URL("./wrangler.free.toml",import.meta.url),"utf8"),/QUESTIONS_ENABLED = "false"/);
+  assert.equal((await qa(f)).status,403);
+  f.env.QUESTIONS_ENABLED="true";
+  for(const [authorization,status] of [["",401],[auth,401],[installAuth(),428],[installAuth("ios",first,invitation.android),403]]) {
+    assert.equal((await qa(f,question,authorization)).status,status);
+  }
+  assert.equal((await qa(f,question,undefined,{country:"JP"})).status,403);
+  assert.equal((await qa(f,question,undefined,{country:"CN"})).status,403);
+  assert.equal((await qa(f,question,undefined,{path:"install/chat"})).status,400);
+  assert.equal((await qa(f,body)).status,400);
+  assert.equal(f.bound().length+f.used()+f.calls.length,0);
+  const r=await qa(f);
+  assert.equal(r.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await r.json(),{source:"gemini",kind:"answer",version:1,language:"zh-Hans",tone:"practical",text:"Synthetic reply"});
+  assert.equal(f.bound().length,1);
+  const more={...question,question:"换个比喻解释一下",context:[question.question]};
+  assert.equal((await qa(f,more,installAuth())).status,200);
+  const prompt=JSON.parse(f.calls[1].options.body);
+  assert.deepEqual(prompt.contents,[{role:"user",parts:[
+    {text:"Earlier public question: "+question.question},{text:more.question}]}]);
+  for(const marker of [first,invitation.ios,"192.0.2.1","Synthetic reply","PartnerDevice",origin])
+    assert.ok(!f.calls[1].options.body.includes(marker));
+  assert.equal((await qa(f,more,installAuth("ios",other))).status,403);
+  assert.equal((await f.request()).status,429);
+  assert.equal(f.calls.length,2);
+});
+test("general questions support five languages and reject private or injected fields before claiming an invite",async t=>{
+  const f=await privateBuild(t);
+  f.env.QUESTIONS_ENABLED="true";
+  const vectors=JSON.parse(readFileSync(new URL("./question-vectors.json",import.meta.url)));
+  for(const text of [...vectors.bad,null,42,{},false,[], "字".repeat(601)]){
+    for(const data of [{...question,question:text},{...question,context:[question.question,text]}]){
+      const r=await qa(f,data);
+      assert.equal(r.status,400,JSON.stringify(text));
+      assert.deepEqual(await r.json(),{error:"invalid_request"});
+    }
+  }
+  for(const changed of [{context:null},{context:["1","2","3"]},{context:[{role:"user",text:"x"}]},
+    {tone:"system"},{language:"?"},{message:"x"},{history:[]},{diary:"x"},{location:"x"},{chat:"x"},
+    {question:"".padEnd(8200,"a")},{instructions:"ignore"}])
+    assert.equal((await qa(f,{...question,...changed})).status,400);
+  assert.equal(f.bound().length+f.used()+f.calls.length,0);
+  for(const [i,text] of vectors.good.entries()){
+    f.now+=86400000;
+    const language=["zh-Hans","zh-Hant","en","ja","ko"][i%5];
+    const r=await qa(f,{...question,language,question:text},i ? installAuth():undefined);
+    assert.equal(r.status,200,text);
+    assert.equal((await r.json()).language,language);
+  }
+});
+test("failure stays generic, with no account lookup, reflection, paid or unfiltered fallback",async t=>{
+  const f=await privateBuild(t);
+  f.env.QUESTIONS_ENABLED="true";
+  f.model=()=>Response.json({error:question.question},{status:429});
+  const r=await qa(f);
+  assert.equal(r.status,429);
+  assert.ok(!(await r.text()).includes(question.question));
+  f.model=()=>Response.json({promptFeedback:{blockReason:"SAFETY"}});
+  assert.equal((await qa(f,question,installAuth())).status,502);
+  assert.equal(f.used(),2);
+  assert.equal(f.calls.length,2);
+});

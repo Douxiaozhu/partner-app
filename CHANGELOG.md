@@ -7,6 +7,16 @@
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
+## 2.7.21 · 未发布的 Gemini 普通问答内测
+
+[iPhone 60](ios/RELEASE-2.7.21.md) 和 [Android 体验版 64](android/RELEASE-2.7.21.md) 沿用[免费内测](server/ai/FREE.md)的美国私人安装授权和总额度。
+
+- 简体中文　私人包可直接提普通问题，最多带上最近两条问题。手帐和私聊不接入。输入框与本机草稿隔离。
+- 繁體中文　私人版可直接提出一般問題，最多附上最近兩個問題。手帳、私聊與本機草稿保持分開。
+- English　Private builds accept general questions with up to two prior questions. Diary entries, private chats and local drafts stay separate.
+- 日本語　限定版で一般的な質問ができます。直近2件までの質問を含めます。手帳、個人間の会話、端末内の下書きは含めません。
+- 한국어　비공개 빌드에서 일반 질문을 할 수 있어요. 이전 질문 최대 2개만 포함하고 일기, 개인 대화, 기기 내 초안은 제외해요.
+
 ## 2.7.20 · 未发布的单击发送内测
 
 [iPhone 59](ios/RELEASE-2.7.20.md) 与 [Android 体验版 63](android/RELEASE-2.7.20.md) 沿用[免费内测](server/ai/FREE.md)的设备授权、限额和九类话题。

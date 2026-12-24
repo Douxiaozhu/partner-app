@@ -12,6 +12,7 @@ enabled = false
 [vars]
 PILOT_ENABLED = "false"
 INSTALL_ENABLED = "false"
+QUESTIONS_ENABLED = "false"
 GEMINI_SERVICE_TIER = "free"
 ORIGINAL_TEXT_ENABLED = "false"
 

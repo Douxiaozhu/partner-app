@@ -16,7 +16,7 @@
 
 ### 下载或自己构建
 
-**2.7.20 为未发布的真机整合测试版。** [iPhone 59](ios/RELEASE-2.7.20.md) 和 [华为体验版 63](android/RELEASE-2.7.20.md) 包含 AI 聊天、经期追踪、重连修复和本机灵感。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
+**2.7.21 为未发布的真机整合测试版。** [iPhone 60](ios/RELEASE-2.7.21.md) 和 [华为体验版 64](android/RELEASE-2.7.21.md) 包含 AI 聊天、经期追踪、重连修复和本机灵感。下表是已公开的 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)，不包含本次改动。覆盖升级请沿用原签名，已安装更高版本请勿降级。
 
 | 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
@@ -27,7 +27,7 @@
 
 ### 首页 → AI 灵感 → AI 聊天
 
-美国成年开发人员的私人包首次联网发送时自动绑定本机。输入时会显示匹配的 Gemini 话题或「本机回复」。点一次发送、推荐话题、追问或重试即可，回复语气在顶部选择。只会发送九类话题的通用选项。原文留在本机，AI 服务不接收账号或登录令牌。保留美日手动授权。[内测设置](server/ai/FREE.md)
+美国成年开发人员的私人包支持直接向 Gemini 提普通问题，可跨话题提问。点发送后，问题原文和本轮最近两条成功发送的问题会经测试 Worker 发给 Google。用「切换话题」清除后续提问的上下文。不要输入个人、机密或敏感内容。手帐、私聊和本机草稿不接入普通问答。美日手动授权和离线回复保留原有话题。[内测设置](server/ai/FREE.md)
 
 ### 首页 → 经期追踪
 
@@ -54,7 +54,7 @@
 2. 双方同意共享后，先用一条虚构日记验证自动同步。两端保持解锁、应用在前台，等对方收到后再改回一条内容。首次共享前请核对将合并的历史记录。
 3. 若没有收到，在登录页或账号页打开「检查同步连接」。2.7.12 使用系统 DNS，线路变慢时用匿名健康检查选择备用入口。切换网络后会重新检查。系统挂起或强制退出时无法保证实时更新。
 
-### 2.7.20 重连测试
+### 2.7.21 重连测试
 
 Android 手动检查会重新尝试同一网络中暂时失败的线路，工作线程忙时在原超时范围内重试。iPhone 在线路过期后先匿名检查，再发送账号或会话请求。手动诊断会复用检查结果，两端继续遵守服务端限流。[Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时会跳过联网探测。中国广电热点下的登录和双向同步仍待双机验证。
 
@@ -74,13 +74,13 @@ Android 手动检查会重新尝试同一网络中暂时失败的线路，工作
 
 ## 繁體中文
 
-本分支的 2.7.20 為未發行的實機測試版（iPhone 59、Android 63），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
+本分支的 2.7.21 為未發行的實機測試版（iPhone 60、Android 64），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。
 
 Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原限時內重試。iPhone 在連線過期後先匿名檢查，再傳送帳號請求。兩端遵守限流。[Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command) 偵測到網路隧道時會略過連線探測。中國廣電熱點下的實機同步仍待驗證。
 
 ### 首頁 → AI 靈感 → AI 聊天
 
-美國成年開發人員的私人版首次連線傳送時自動綁定裝置。輸入時可看到符合的 Gemini 話題或「本機回覆」。傳送、建議話題、追問及重試只要點一下，可在頂端調整語氣。僅傳送九類話題的一般選項。原文留在裝置上，AI 服務不會收到帳號或登入權杖。保留美日手動授權。[內測設定](server/ai/FREE.md)
+美國成年開發人員的私人版可直接向 Gemini 提出各類一般問題。送出時，這次提問與最近兩個成功送出的問題會經測試 Worker 傳給 Google。點「切換話題」即可清除後續提問的上下文。請勿輸入個人、機密或敏感資料。手帳、私聊與本機草稿和一般問答分開。美日手動授權與離線回覆保留原有話題。[內測設定](server/ai/FREE.md)
 
 ### 首頁 → 經期追蹤
 
@@ -127,13 +127,13 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 
 ## English
 
-This branch contains the unreleased 2.7.20 device test (iPhone 59 and Android 63). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
+This branch contains the unreleased 2.7.21 device test (iPhone 60 and Android 64). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes.
 
 Android manual checks reconsider temporary failures and retry busy workers within the original deadline. iPhone renews expired routes with anonymous probes before account or session requests. Both respect rate limits. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when it detects a tunnel. Sync on two phones using a China Broadnet hotspot remains unverified.
 
 ### Home → AI ideas → AI Chat
 
-Private builds for approved adult developers in the US pair the device on the first online send. As you type, the app shows a Gemini topic or an on-device reply label. Tap once to send, choose a suggestion, follow up or retry. Change the tone in the header. Only preset options for nine topics go online. Your text stays on the device and the AI service receives no account or login token. Manual enrollment remains available in the US and Japan. [Pilot setup](server/ai/FREE.md)
+Private builds for approved adult developers in the US accept general questions beyond the original topics. Tapping Send passes the question and up to two prior successful questions through the test Worker to Google. Switch topics to reset that context. Never enter personal, sensitive or confidential information. Diary entries, private chats and local drafts stay separate. Offline replies and manual enrollment in the US and Japan retain the topic menu. [Pilot setup](server/ai/FREE.md)
 
 ### Home → Cycle Tracking
 
@@ -180,13 +180,13 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 
 ## 日本語
 
-このブランチは実機テスト用の未リリース版 2.7.20（iPhone 59、Android 63）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
+このブランチは実機テスト用の未リリース版 2.7.21（iPhone 60、Android 64）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。
 
 Android は手動接続チェック時に経路を再選択し、処理が混み合っても既存の制限時間内で再試行します。iPhone は経路の期限が切れるとアカウント操作の前に匿名で接続を確認します。両端末ともリクエスト制限を守ります。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると通信テストを行いません。中国広電のテザリング環境での同期は未検証です。
 
 ### ホーム → AI アイデア → AI チャット
 
-米国内の承認済み成人開発者向け限定版は、初めてオンラインで送信すると端末を自動登録します。入力中に Gemini の話題か端末内の回答かを表示します。送信、候補の選択、追加の質問、再試行はワンタップです。上部で口調を変更できます。送信するのは9種類の話題に対応する選択項目のみです。原文は端末内に残り、アカウント情報は AI サービスに送信しません。日米の手動承認も利用できます。[設定](server/ai/FREE.md)
+米国内の承認済み成人開発者向け限定版では、話題を限定せず一般的な質問ができます。送信時に今回と直近2件までの送信に成功した質問をテスト用 Worker 経由で Google に送ります。話題を切り替えると文脈がリセットされます。個人情報や機密情報を入力しないでください。手帳、個人間の会話、端末内の下書きは質問に含めません。日米の手動承認とオフライン回答では従来の話題を使います。[設定](server/ai/FREE.md)
 
 ### ホーム → 周期記録
 
@@ -233,13 +233,13 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 
 ## 한국어
 
-이 브랜치는 실제 기기 테스트용 2.7.20 버전(iPhone 59, Android 63)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
+이 브랜치는 실제 기기 테스트용 2.7.21 버전(iPhone 60, Android 64)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요.
 
 Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 확인하고 작업이 몰리면 기존 제한 시간 안에서 재시도해요. iPhone은 경로 유효 기간이 지나면 계정 요청 전에 익명으로 연결을 확인해요. 두 기기 모두 요청 제한을 지켜요. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 검사를 건너뛰어요. 중국 광전 핫스팟에서의 기기 간 동기화는 아직 확인하지 않았어요.
 
 ### 홈 → AI 아이디어 → AI 채팅
 
-미국의 승인된 성인 개발자용 비공개 빌드는 처음 온라인으로 전송할 때 기기를 자동 등록해요. 입력 중에 Gemini 주제 또는 기기 내 답변 표시가 보여요. 보내기, 추천 주제, 추가 질문, 재시도는 한 번만 누르면 돼요. 상단에서 말투를 바꿀 수 있어요. 9가지 주제의 정해진 옵션만 전송해요. 원문은 기기에 남으며 AI 서비스는 계정 정보나 로그인 토큰을 받지 않아요. 미국과 일본 수동 승인도 지원해요. [설정](server/ai/FREE.md)
+미국의 승인된 성인 개발자용 비공개 빌드에서 주제에 제한 없이 일반 질문을 할 수 있어요. 보내기를 누르면 현재 질문과 최근 전송에 성공한 질문 최대 2개를 테스트 Worker를 통해 Google로 보내요. 주제를 바꾸면 이전 질문을 제외해요. 개인·민감·기밀 정보는 입력하지 마세요. 일기, 개인 채팅, 기기 내 초안은 별도로 보관해요. 미국과 일본의 수동 승인과 오프라인 답변에는 기존 주제가 유지돼요. [설정](server/ai/FREE.md)
 
 ### 홈 → 생리 주기 추적
 

@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-/// Conversation state lives on the chat screen. Only TextRequest can carry prose.
+/// Conversation state lives on the chat screen. Public questions and the disabled personal-text route use distinct types.
 enum AIChat {
     // Opt in separately in reviewed builds. No destination can be set from the UI.
     static let guidedEnabled = false
@@ -79,12 +79,22 @@ enum AIChat {
             return "PartnerQA " + tag.map { String(format:"%02x",$0) }.joined()
         }
         func prepare(_ input:Request, token:String, tone:Tone, claim:Bool = false) throws -> URLRequest {
-            guard case let .guided(choice,language) = input,
-                  let url = URL(string:origin + (automatic ? "/v1/ai/install/chat" : "/v1/ai/chat")) else { throw Failure(status:403) }
+            let path: String, body: Data
+            switch input {
+            case let .guided(choice,language):
+                path = automatic ? "/v1/ai/install/chat" : "/v1/ai/chat"
+                var fields = choice.fields(language)
+                fields["tone"] = tone.rawValue
+                body = try JSONEncoder().encode(fields)
+            case let .question(item):
+                guard automatic, item.tone == tone.rawValue else { throw Failure(status:403) }
+                path = "/v1/ai/install/ask"
+                body = try JSONEncoder().encode(item)
+            case .original: throw Failure(status:403)
+            }
+            guard let url = URL(string:origin + path) else { throw Failure(status:403) }
             let authorization = Self.header(origin,token)
             guard Self.fingerprint(authorization) == reviewID else { throw Failure(status:401) }
-            var fields = choice.fields(language)
-            fields["tone"] = tone.rawValue
             var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:18)
             request.httpMethod = "POST"
             request.httpShouldHandleCookies = false
@@ -95,7 +105,7 @@ enum AIChat {
                 guard !claim else { throw Failure(status:403) }
                 request.setValue(authorization,forHTTPHeaderField:"Authorization")
             }
-            request.httpBody = try JSONEncoder().encode(fields)
+            request.httpBody = body
             return request
         }
     }
@@ -222,17 +232,51 @@ enum AIChat {
         text.utf16.count <= max && !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
         text.range(of:#"(?i)[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]|\bBearer\s+\S+|\b[a-f0-9]{64}\b|AIza[0-9a-z_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|password|密码|密碼|パスワード|비밀번호|token)\s*[:=：]\s*\S+"#,options:.regularExpression) == nil
     }
+    // An explicit draft for public QA. App records and replies never enter this type.
+    struct Question: Encodable, Equatable {
+        let language, tone, question: String
+        let context: [String]
+        static let starters = ["为什么天空是蓝色的？","写一首关于星空的短诗","如何开始学摄影？"]
+        private static let markers = [
+            #"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff@]"#,
+            #"(?:https?|ftp|mailto|tel|data|javascript):|www\.|(?:[0-9][ ()+.\-]*){7}|(?:[0-9]{1,3}\.){3}[0-9]{1,3}|[0-9]+\.[0-9]{4,} *[, ] *-?[0-9]+\."#,
+            #"[a-z0-9_-]{32}|(?:api[ _-]?key|password|access[ _-]?token|secret[ _-]?key|private[ _-]?key|bearer +|passcode|otp\b|token *[:=]|sk-[a-z0-9-]{8}|confidential|synthetic[ _-]?(?:private|diary))"#,
+            #"\b(?:my (?:name|address|location|phone|email|number|partner|boyfriend|girlfriend|husband|wife|patient|diagnosis|period|symptoms?|account|birthday|bank|card)|i (?:live|reside|work) (?:at|in)|i am called|private (?:chat|message)|chat (?:history|log)|diary|journal entry|ssn|social security|credit card|diagnos(?:e|is)|prescription|dosage|medical advice)\b"#,
+            #"私聊|聊天记录|聊天記錄|聊天紀錄|聊天原文|手帐|手帳|手账|日记|日記|隐私|隱私|保密|密码|密碼|口令|验证码|驗證碼|金鑰|密钥|密鑰|身份证|身分證|身份證|银行卡|銀行卡|账号|賬號|帳號|手机号|手機號|电话|電話|微信|邮箱|郵箱|電郵|住址|家庭地址|定位坐标|我(?:叫|姓|家住|住在|的名字|的地址|的爱人|的愛人|的男友|的女友|男朋友|女朋友)|经期|經期|月经|月經|病历|病歷|诊断|診斷|用药|用藥|吃什么药|吃什麼藥"#,
+            #"チャット履歴|個人情報|私の(?:名前|住所|症状)|パスワード|暗証番号|メールアドレス|診断|処方|生理周期|일기|대화 (?:내용|기록)|개인정보|비밀번호|전화번호|계좌번호|이메일|내 주소|제 이름|내 이름|진단|생리 주기|처방"#,
+        ].map { try? NSRegularExpression(pattern:$0,options:.caseInsensitive) }
+        static func allowed(_ value:String) -> Bool {
+            guard value.utf16.count <= 600, value == value.trimmingCharacters(in:.whitespacesAndNewlines),
+                  AIChat.safe(value,max:600) else { return false }
+            let line = value.precomposedStringWithCompatibilityMapping
+            let range = NSRange(line.startIndex...,in:line)
+            return AIChat.safe(line,max:600) && markers.allSatisfy { marker in
+                guard let marker else { return false }
+                return marker.firstMatch(in:line,range:range) == nil
+            }
+        }
+        init?(_ value:String, context:[String], language:SupportedLocale, tone:Tone) {
+            guard Self.allowed(value), context.count <= 2, context.allSatisfy(Self.allowed) else { return nil }
+            self.language = language.rawValue
+            self.tone = tone.rawValue
+            self.question = value
+            self.context = context
+        }
+    }
+
     enum Request: Equatable {
+        case question(Question)
         case guided(Selection, SupportedLocale)
         case original(TextRequest)
         var channel: Channel {
-            switch self { case .guided: .guided; case .original: .original }
+            switch self { case .guided, .question: .guided; case .original: .original }
         }
         var language: String {
-            switch self { case let .guided(_, lang): lang.rawValue; case let .original(body): body.language }
+            switch self { case let .question(item): item.language; case let .guided(_, lang): lang.rawValue; case let .original(body): body.language }
         }
         func payload() throws -> Data {
             switch self {
+            case .question: throw Failure(status:403) // Only an installed pilot may prepare this.
             case let .guided(choice, language): return try JSONEncoder().encode(choice.fields(language))
             case let .original(data):
                 guard data.valid else { throw Failure(status: 400) }
@@ -264,6 +308,9 @@ enum AIChat {
               (try? JSONDecoder().decode(Version.self,from:data).version) == 1,
               json["language"] as? String == request.language else { throw bad }
         switch request {
+        case let .question(item):
+            guard let pilotTone, pilotTone.rawValue == item.tone, json.count == 6,
+                  json["kind"] as? String == "answer", json["tone"] as? String == item.tone else { throw bad }
         case let .guided(choice, lang):
             if let pilotTone {
                 guard json["tone"] as? String == pilotTone.rawValue, json["source"] as? String == "gemini" else { throw bad }

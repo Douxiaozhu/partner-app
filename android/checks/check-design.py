@@ -37,3 +37,10 @@ assert 'remote(question,' in guided and 'AIChat.TONES[toneIndex]' in guided and 
 assert 'reviewPilot' not in chat and 'pending!=null' in submit and '!ready()' in submit
 assert 'AIChat.fallback(language,question)' in submit and 'AIChat.Channel.ORIGINAL' in submit
 print("PASS: direct topic send and retry with no network action from the route label")
+
+assert 'add.setVisibility(asking()?View.GONE:View.VISIBLE)' in chat
+assert 'draft.setText(otherDraft)' in chat and 'otherDraft=previous' in chat
+assert 'issue=blocked(question);' in submit
+assert submit.index('AIChat.Request.ask(language,question,publicQuestions') < submit.index('AIChat.select(language,question')
+assert 'if(publicQuestions.size()>2)publicQuestions.remove(0);' in chat
+print("PASS: private QA composer isolated from imported records and on-device drafts")

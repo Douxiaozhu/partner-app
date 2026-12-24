@@ -60,6 +60,32 @@ public final class AIChatTest {
             new AIChat.Request("zh-Hans",null,new AIChat.Original("SYNTHETIC",new ArrayList<>()),pilot,"warm");
             throw new AssertionError();
         } catch(IllegalArgumentException expected){}
+        JSONObject questions=new JSONObject(Files.readString(Paths.get("../server/ai/question-vectors.json")));
+        JSONArray invalid=questions.getJSONArray("bad").put("字".repeat(601));
+        for(int i=0;i<invalid.length();i++) {
+            String line=invalid.getString(i);
+            check(!AIChat.Question.allowed(line));
+            try { AIChat.Request.ask("en","Hello",java.util.List.of(line),automatic,"warm");throw new AssertionError(); }
+            catch(IllegalArgumentException expected){}
+        }
+        try { AIChat.Request.ask("en","Hello",java.util.List.of("1","2","3"),automatic,"warm");throw new AssertionError(); }
+        catch(IllegalArgumentException expected){}
+        try { AIChat.Request.ask("en","Hello",java.util.List.of(),pilot,"warm");throw new AssertionError(); }
+        catch(IllegalArgumentException expected){}
+        JSONArray allowed=questions.getJSONArray("good");
+        for(int i=0;i<allowed.length();i++){
+            String line=allowed.getString(i);
+            AIChat.Request ask=AIChat.Request.ask("en",line,java.util.List.of("Hello"),automatic,"practical");
+            check(ask.pilotPath().equals("/v1/ai/install/ask"));
+            JSONObject data=ask.payload();
+            check(data.length()==4 && data.getString("question").equals(line) &&
+                  data.getJSONArray("context").similar(new JSONArray().put("Hello")));
+            JSONObject reply=new JSONObject().put("version",1).put("source","gemini").put("language","en")
+                .put("tone","practical").put("kind","answer").put("text","Test");
+            check(ask.parse(bytes(reply),200).live);
+            reject(ask,bytes(reply.put("question","echo")),200);
+        }
+        System.out.println("PASS five-language public questions, private install, privacy guards and context bounds");
         JSONArray vectors=new JSONArray(Files.readString(Paths.get("../server/ai/chat-vectors.json")));
         for(int i=0;i<vectors.length();i++){
             JSONObject fields=vectors.getJSONObject(i);

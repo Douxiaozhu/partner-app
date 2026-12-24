@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Ephemeral messages. Only Original serializes user prose. */
+/** Ephemeral messages. Public questions and the disabled personal-text route use separate types. */
 final class AIChat {
     static final boolean GUIDED_ENABLED = false;
     static final boolean ORIGINAL_ENABLED = false;
@@ -230,7 +230,34 @@ final class AIChat {
         }
     }
 
+    /** Only explicitly typed public questions. Never import a record or a reply. */
+    static final class Question {
+        static final String[] STARTERS={"为什么天空是蓝色的？","写一首关于星空的短诗","如何开始学摄影？"};
+        private static final Pattern MARKERS=Pattern.compile(
+            "[\\x00-\\x1f\\x7f-\\x9f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff@]|" +
+            "(?:https?|ftp|mailto|tel|data|javascript):|www\\.|(?:[0-9][ ()+.\\-]*){7}|(?:[0-9]{1,3}\\.){3}[0-9]{1,3}|[0-9]+\\.[0-9]{4,} *[, ] *-?[0-9]+\\.|" +
+            "[a-z0-9_-]{32}|(?:api[ _-]?key|password|access[ _-]?token|secret[ _-]?key|private[ _-]?key|bearer +|passcode|otp\\b|token *[:=]|sk-[a-z0-9-]{8}|confidential|synthetic[ _-]?(?:private|diary))|" +
+            "\\b(?:my (?:name|address|location|phone|email|number|partner|boyfriend|girlfriend|husband|wife|patient|diagnosis|period|symptoms?|account|birthday|bank|card)|i (?:live|reside|work) (?:at|in)|i am called|private (?:chat|message)|chat (?:history|log)|diary|journal entry|ssn|social security|credit card|diagnos(?:e|is)|prescription|dosage|medical advice)\\b|" +
+            "私聊|聊天记录|聊天記錄|聊天紀錄|聊天原文|手帐|手帳|手账|日记|日記|隐私|隱私|保密|密码|密碼|口令|验证码|驗證碼|金鑰|密钥|密鑰|身份证|身分證|身份證|银行卡|銀行卡|账号|賬號|帳號|手机号|手機號|电话|電話|微信|邮箱|郵箱|電郵|住址|家庭地址|定位坐标|我(?:叫|姓|家住|住在|的名字|的地址|的爱人|的愛人|的男友|的女友|男朋友|女朋友)|经期|經期|月经|月經|病历|病歷|诊断|診斷|用药|用藥|吃什么药|吃什麼藥|" +
+            "チャット履歴|個人情報|私の(?:名前|住所|症状)|パスワード|暗証番号|メールアドレス|診断|処方|生理周期|일기|대화 (?:내용|기록)|개인정보|비밀번호|전화번호|계좌번호|이메일|내 주소|제 이름|내 이름|진단|생리 주기|처방",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        static boolean allowed(String value) {
+            if(!safe(value,600) || !value.trim().equals(value))return false;
+            String normalized=java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFKC);
+            return safe(normalized,600) && normalized.trim().equals(normalized) && !MARKERS.matcher(normalized).find();
+        }
+        final String text;
+        final List<String> context;
+        Question(String text,List<String> context) {
+            if(!allowed(text) || context==null || context.size()>2)throw new IllegalArgumentException();
+            for(String prior:context)if(!allowed(prior))throw new IllegalArgumentException();
+            this.text=text;
+            this.context=java.util.Collections.unmodifiableList(new ArrayList<>(context));
+        }
+    }
+
     static final class Request {
+        final Question question;
         final String language;
         final Selection choice;
         final Original original;
@@ -240,14 +267,26 @@ final class AIChat {
             this(language,choice,original,null,null);
         }
         Request(String language,Selection choice,Original original,Pilot pilot,String tone) {
+            this(language,choice,original,pilot,tone,null);
+        }
+        static Request ask(String language,String text,List<String> context,Pilot pilot,String tone) {
+            return new Request(language,null,null,pilot,tone,new Question(text,context));
+        }
+        private Request(String language,Selection choice,Original original,Pilot pilot,String tone,Question question) {
+            if(question!=null && (pilot==null || !pilot.automatic))throw new IllegalArgumentException();
+            this.question=question;
             if (pilot!=null && (original!=null || !java.util.Arrays.asList(TONES).contains(tone)))
                 throw new IllegalArgumentException();
             this.pilot=pilot; this.tone=tone;
-            if ((choice==null)==(original==null) || !LocalCopy.supported(language)) throw new IllegalArgumentException();
+            int sources=(choice==null?0:1)+(original==null?0:1)+(question==null?0:1);
+            if (sources!=1 || !LocalCopy.supported(language))throw new IllegalArgumentException();
             this.language=language; this.choice=choice; this.original=original;
         }
+        String pilotPath() { return question==null?pilot.path():"/v1/ai/install/ask"; }
         Channel channel() { return original!=null ? Channel.ORIGINAL : Channel.GUIDED; }
         JSONObject payload() throws Exception {
+            if(question!=null)return new JSONObject().put("language",language).put("tone",tone)
+                .put("question",question.text).put("context",new JSONArray(question.context));
             if(pilot!=null)return choice.fields(language).put("tone",tone);
             return original!=null ? original.fields(language) : choice.fields(language);
         }
@@ -257,7 +296,9 @@ final class AIChat {
             if (bytes.length>4096) throw bad;
             JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
             if (!Integer.valueOf(1).equals(data.get("version")) || !language.equals(data.get("language"))) throw bad;
-            if (choice!=null) {
+            if (question!=null) {
+                if (data.length()!=6 || !"answer".equals(data.get("kind")) || !tone.equals(data.get("tone")))throw bad;
+            } else if (choice!=null) {
                 if (pilot!=null && (!tone.equals(data.get("tone")) || !"gemini".equals(data.get("source")))) throw bad;
                 if (data.length()!=(pilot==null?8:9) || !"chat".equals(data.get("kind")) ||
                     !choice.topic.id.equals(data.get("topic")) || !choice.mode.equals(data.get("mode")) ||

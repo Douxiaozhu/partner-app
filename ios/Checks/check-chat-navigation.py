@@ -41,3 +41,10 @@ assert 'job == nil' in submit and 'pending == nil' in submit and 'scene == .acti
 assert 'AIChat.select(text,after:choice)' in chat and 'pilotReview' not in chat
 assert 'AIChat.fallback(question)' in submit and 'pending = request' in submit
 print("PASS: one-tap topic send and retry, local fallback, separate original-text preview")
+
+assert 'if store != nil && !asking' in chat and 'guard !asking else' in chat
+assert 'draft = otherDraft' in chat and 'otherDraft = previous' in chat
+assert 'AIChat.Question(question,context:publicQuestions' in submit
+assert submit.index('request:.question(item)') < submit.index('AIChat.select(question')
+assert 'publicQuestions = Array((item.context + [item.question]).suffix(2))' in chat
+print("PASS: private QA composer isolated from imported records and on-device drafts")
