@@ -1,11 +1,14 @@
 # 《伴侣》版本史
 
-从早期「我们的时光」到「伴侣」2.7.12 预览版，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+[项目介绍](README.md) · [按版本找下载、源码和构建号](docs/versions/README.md) · [公开附件与 SHA-256](docs/versions/assets.csv)
 
-- [项目介绍与当前用法](README.md)
-- [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
+**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.21 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
 
-**怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
+早期 iPhone 和 Android 分别编号。例如，iPhone 1.12 与 Android 2.1 属于同一轮同步试验。同名 APK 可能对应不同构建，需核对包名、versionCode 和签名。
+
+[早期合辑](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [合辑内部文件清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
+
+版本说明优先采用当时随工程提供的 README 和 RELEASE。标注「源码对照」的内容来自文件或配置比较。若只留下安装包，可核对清单和相邻版本资料，无法据此还原每项改动。
 
 ## 2.7.21 · 免费内测服务端更新
 
@@ -130,9 +133,9 @@
 
 | 开发版本 | iPhone 构建号 | Android 体验版构建号 | 主要变化 |
 | --- | ---: | ---: | --- |
-| 2.7.9 | 48 | 52 | 登录前检查连接、手动同步和换网后恢复。改进日历与照片加载，修复 iPhone 待发队列校验崩溃。 |
-| 2.7.10 | 49 | 53 | 账号、绑定和手帐优先检查同一服务。聊天独立选择线路。写入结果不明时不立即换线重发。 |
-| 2.7.11 | 50 | 54 | 优化聊天和附件恢复，增加本人可选的私人加密云备份。连接检查区分聊天、附件和私人备份。 |
+| [2.7.9](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.9-source) | 48 | 52 | 登录前检查连接、手动同步和换网后恢复。改进日历与照片加载，修复 iPhone 待发队列校验崩溃。 |
+| [2.7.10](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.10-source) | 49 | 53 | 账号、绑定和手帐优先检查同一服务。聊天独立选择线路。写入结果不明时不立即换线重发。 |
+| [2.7.11](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.11-source) | 50 | 54 | 优化聊天和附件恢复，增加本人可选的私人加密云备份。连接检查区分聊天、附件和私人备份。 |
 | 2.7.12 | 51 | 55 | 仅用系统 DNS，冷启动和换网时用匿名请求选择线路。短暂断连后尽早重试手帐同步，遵守服务器限流。修复部分弹窗关闭后 Android 手帐不再同步的问题。 |
 
 两端离线互测覆盖日记、约会、消息、照片、语音、丢失回执及冲突。原签名覆盖升级、旧数据保留和蜂窝网络下的双向收发仍需按[真机验收步骤](docs/testing/paired-acceptance.md)核对。
@@ -249,7 +252,7 @@
 
 ## 测试、兼容与未覆盖项
 
-- 历史说明中的域逻辑测试、构建、签名与模拟器结果各有边界。本次是文档整理，不重编译全部旧版本。2.6.7 的回归及签名校验已完成，**完整 iPhone ↔ Android 双真机同步仍待验证**。
+- 归档时重新运行了 2.7.9、2.7.10 和 2.7.11 的 Swift 与 Java 回归，并完成双端无签名构建。其他早期版本的测试结果来自当时的记录。2.6.7 的回归及签名校验已完成，**完整 iPhone ↔ Android 双真机同步仍待验证**。
 - iPhone 历史归档公开的是 Xcode 工程，不发布含个人设备配置的开发签名 IPA。Android 旧包按不同包名和签名渠道保存；同版本号不代表能覆盖。不建议为装旧包先卸载现有 App。
 - 从 GitHub 下载到的「版本归档」与旧手帐的「数据备份」是两种文件。备份恢复有版本和平台限制，恢复会替换并非合并；现实数据不要用作旧版本验收样本。
 - 早期仅有安装包、未留独立发布说明或只留中间联调稿的条目，已注明依据和缺口。下载索引按文件出现，同版本的不同平台、渠道与材料不算多个发行版本。
