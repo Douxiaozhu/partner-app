@@ -24,7 +24,10 @@ assert 'android:exported="false"' in (main/'AndroidManifest.xml').read_text().sp
 print('PASS:',len(keys),'account and home keys in all five supported locales, placeholders and activity flags.')
 
 direct=(src/'GeminiActivity.java').read_text()
-assert 'PartnerAI.chat(payload,null)' in direct and 'AIChat.Request.withImage' in direct
+assert 'call.send(payload)' in direct and 'AIChat.Request.withImage' in direct
+assert 'call.health(build)' in direct and 'outgoing.cancel(closer)' in direct
+check=direct.split('private void checkConnection(){',1)[1].split('private void load(){',1)[0]
+assert 'send(' not in check and 'question()' not in check and 'jpeg' not in check
 assert 'threads.size()>20' in direct and 'turns.length()>24' in direct
 assert 'Math.max(0,turns.length()-2)' in direct and 'Intent.ACTION_OPEN_DOCUMENT' in direct
 assert all(word not in direct for word in ['getString("token")','CycleLog','DiaryModel','ContactChat','getSimCountryIso','getNetworkCountryIso'])

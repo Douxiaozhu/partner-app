@@ -367,6 +367,44 @@ final class AIChat {
         final boolean live;
         Answer(String text,boolean live) {this.text=text; this.live=live;}
     }
+    enum LinkIssue {
+        OFFLINE("当前没有可用网络。",true),
+        DNS("无法解析 AI 服务器域名。",true),
+        UNREACHABLE("无法连接 AI 服务器。",true),
+        INTERRUPTED("网络连接中断，未收到完整回复。",true),
+        TLS("无法验证 AI 服务器的安全连接。",false),
+        TIMEOUT("手机等待 AI 服务器响应超时。",true),
+        UNEXPECTED("未收到 AI 服务器的有效响应。",true),
+        FORBIDDEN("AI 服务器拒绝了请求，请检查内测版本和服务资格。",false),
+        INVALID("请缩短问题或检查图片和隐私信息。",false),
+        UNAVAILABLE("AI 服务器暂时不可用。",true),
+        LIMITED("已达到使用上限，请稍后再试。",false),
+        SERVER_TIMEOUT("AI 服务器处理请求超时。",true),
+        NO_ANSWER("AI 服务未返回可用回答。",true);
+        final String key;
+        final boolean retry;
+        LinkIssue(String key,boolean retry){this.key=key;this.retry=retry;}
+        static LinkIssue classify(Exception error){
+            if(error instanceof PartnerAI.Problem){
+                int status=((PartnerAI.Problem)error).status;
+                switch(status){
+                    case 400:case 413:case 422:return INVALID;
+                    case 401:case 403:return FORBIDDEN;
+                    case 408:case 504:case 524:return SERVER_TIMEOUT;
+                    case 429:return LIMITED;
+                    case 502:return NO_ANSWER;
+                    default:return status>=500&&status<600?UNAVAILABLE:UNEXPECTED;
+                }
+            }
+            if(error instanceof javax.net.ssl.SSLException || error instanceof java.security.cert.CertificateException)return TLS;
+            if(error instanceof java.net.SocketTimeoutException)return TIMEOUT;
+            if(error instanceof java.net.UnknownHostException)return DNS;
+            if(error instanceof java.net.NoRouteToHostException||error instanceof java.net.ConnectException)return UNREACHABLE;
+            if(error instanceof java.net.SocketException||error instanceof java.io.EOFException)return INTERRUPTED;
+            return UNEXPECTED;
+        }
+    }
+
     static String error(int code) {
         switch(code) {
             case 400: return "请检查消息长度并移除密码、密钥或登录凭证。";

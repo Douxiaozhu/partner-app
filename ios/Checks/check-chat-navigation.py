@@ -61,3 +61,6 @@ assert 'list.prefix(20)' in direct and 'thread.turns.suffix(24)' in direct
 assert 'PhotosPickerItem' in direct and 'image:photo' in direct
 assert all(word not in direct for word in ['session?.token','CycleLog','DiaryStore','ContactChat','CLLocation','regionCode'])
 print("PASS: direct question context, photo opt-in and per-device text history bounds")
+check=direct.split("private struct GeminiConnectionCheck:",1)[1]
+assert "AIChat.checkConnection(pilot)" in check
+assert all(x not in check for x in ["AIChat.remote", "send()", "thread.turns", "draft", "GeminiPhoto"])

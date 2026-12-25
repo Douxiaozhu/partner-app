@@ -40,6 +40,42 @@ enum AIChatChecks {
         precondition(outgoing.httpMethod == "POST" && !outgoing.httpShouldHandleCookies)
         let fields = try JSONSerialization.jsonObject(with:outgoing.httpBody!) as! [String:Any]
         precondition(fields.count == 4 && fields["question"] as? String == prompt && fields["context"] as? [String] == ["What is Swift?"])
+        // This endpoint tests the phone -> Worker hop, not model eligibility or an answer.
+        let health=try direct.healthRequest()
+        precondition(health.url?.absoluteString==direct.origin+"/v1/ai/health")
+        precondition(health.httpMethod=="GET" && health.httpBody==nil && !health.httpShouldHandleCookies)
+        precondition(health.value(forHTTPHeaderField:"Authorization")==nil && health.timeoutInterval==8)
+        precondition((try? automatic.healthRequest())==nil && (try? pilot.healthRequest())==nil)
+        precondition(outgoing.timeoutInterval==28)
+        func probe(_ body:String,_ status:Int=200,_ mime:String="application/json; charset=utf-8",url:URL?=nil) throws {
+            let http=HTTPURLResponse(url:url ?? health.url!,statusCode:status,httpVersion:"HTTP/1.1",
+                                     headerFields:["Content-Type":mime])!
+            try AIChat.validateHealth(Data(body.utf8),http,request:health)
+        }
+        let ok=#"{"ok":true}"#
+        try probe(ok)
+        for fake in [#"{"ok":false}"#,#"{"ok":"true"}"#,#"{"ok":true,"extra":1}"#,
+                     "<html>please sign in</html>",String(repeating:"a",count:129)] {
+            precondition((try? probe(fake))==nil)
+        }
+        precondition((try? probe(ok,200,"text/html"))==nil)
+        precondition((try? probe(ok,url:URL(string:"https://example.invalid/v1/ai/health")))==nil)
+        for code in [301,302,400,401,403,408,429,502,503,504] {
+            precondition((try? probe(ok,code))==nil)
+        }
+        typealias Issue=AIChat.LinkIssue
+        for (code,issue) in [(URLError.Code.notConnectedToInternet,Issue.offline),(.cannotFindHost,.dns),
+                             (.cannotConnectToHost,.unreachable),(.timedOut,.timedOut),
+                             (.networkConnectionLost,.interrupted),(.secureConnectionFailed,.tls),
+                             (.serverCertificateUntrusted,.tls)] {
+            precondition(Issue(URLError(code))==issue)
+        }
+        for (code,issue) in [(401,Issue.forbidden),(403,.forbidden),(400,.invalidInput),
+                             (429,.limited),(502,.noAnswer),(503,.unavailable),(504,.serverTimeout)] {
+            precondition(Issue(AIChat.Failure(status:code))==issue)
+        }
+        precondition(!Issue.forbidden.retry && !Issue.tls.retry && !Issue.limited.retry && Issue.interrupted.retry)
+        print("PASS: independent anonymous AI health request, response validation and actionable failures")
         let jpegFrame = Data([0xff,0xd8,0x02,0x03,0xff,0xd9])
         let withImage = AIChat.Question("Explain this image",context:[],language:.english,tone:.warm,direct:true,image:jpegFrame)!
         let imageRequest = try direct.directRequest(.question(withImage),tone:.warm)

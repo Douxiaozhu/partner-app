@@ -309,14 +309,14 @@ enum SyncPilotWire {
     }
     private static let transportDelegate = Transport()
     private static let session = ephemeralSession(delegate:transportDelegate)
-    private static func ephemeralSession(delegate:Transport) -> URLSession {
+    private static func ephemeralSession(delegate:Transport, resourceTimeout:TimeInterval = 20) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = requestTimeout
-        configuration.timeoutIntervalForResource = 20
+        configuration.timeoutIntervalForResource = resourceTimeout
         return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
     /// A replacement creates fresh native connections, without touching the
@@ -324,13 +324,21 @@ enum SyncPilotWire {
     private final class ServiceSession: @unchecked Sendable {
         private let delegate=Transport()
         private let session:URLSession
-        init() {session=ephemeralSession(delegate:delegate)}
+        init(resourceTimeout:TimeInterval = 20) {session=ephemeralSession(delegate:delegate,resourceTimeout:resourceTimeout)}
         deinit {session.finishTasksAndInvalidate()}
         func load(_ request:URLRequest,limit:Int) async throws -> (Data,URLResponse) {
             defer {withExtendedLifetime(self) {}}
             return try await boundedData(for:request,limit:limit,acceptPrefix:false,session:session,delegate:delegate)
         }
     }
+    // Keep image upload and model latency separate from the diary's deadline and connection pool.
+    private static let aiSession = ServiceSession(resourceTimeout:45)
+    private static let aiProbeSession = ServiceSession(resourceTimeout:10)
+    static func aiData(for request:URLRequest,limit:Int) async throws -> (Data,URLResponse) {
+        let session = request.httpMethod == "GET" ? aiProbeSession : aiSession
+        return try await session.load(request,limit:limit)
+    }
+
     // Delegate reads are indexed by session-local task id. Do not share the delegate
     // with the short-lived journal and chat requests.
     private static let vaultDelegate=Transport()

@@ -236,11 +236,90 @@ final class PartnerAI {
         return parse(post("/v1/ai/generate", input.fields(round), token, 1024), 200, input);
     }
 
+    /** One cancellable exchange with the fixed internal Worker. There is no POST replay. */
+    static final class DirectCall {
+        interface Open { HttpsURLConnection connect(URL url) throws Exception; }
+        private final Open open;
+        private HttpsURLConnection active;
+        private boolean cancelled,started;
+        DirectCall(){this(url->(HttpsURLConnection)url.openConnection());}
+        DirectCall(Open open){this.open=open;}
+
+        // Mark cancellation on the calling thread. Closing a socket can block on Android.
+        synchronized void cancel(java.util.concurrent.Executor closer){
+            cancelled=true;
+            HttpsURLConnection current=active;
+            if(current!=null)closer.execute(current::disconnect);
+        }
+        private synchronized void check() throws java.io.InterruptedIOException {
+            if(cancelled||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
+        }
+        int health(AIChat.Pilot pilot)throws Exception{
+            if(pilot==null||!pilot.direct)throw new Problem(403);
+            long start=System.nanoTime();
+            byte[] body=exchange(pilot,null,null);
+            if(!java.util.Arrays.equals(body,"{\"ok\":true}".getBytes(StandardCharsets.UTF_8)))throw new Problem(0);
+            return (int)Math.max(1,(System.nanoTime()-start)/1_000_000);
+        }
+        AIChat.Answer send(AIChat.Request request)throws Exception{
+            if(!request.direct())throw new Problem(403);
+            String build=request.pilot.authorize(request,null);
+            byte[] bytes=request.payload().toString().getBytes(StandardCharsets.UTF_8);
+            return request.parse(exchange(request.pilot,bytes,build),200);
+        }
+        private byte[] exchange(AIChat.Pilot pilot,byte[] bytes,String auth)throws Exception{
+            final boolean probe=bytes==null;
+            final int limit=probe?128:24576;
+            URL url=new URL(pilot.origin+(probe?"/v1/ai/health":"/v1/ai/ask"));
+            synchronized(this){
+                check();
+                if(started)throw new IllegalStateException();
+                started=true;
+            }
+            HttpsURLConnection c=open.connect(url);
+            try {
+                synchronized(this){check();active=c;}
+                c.setInstanceFollowRedirects(false);
+                c.setUseCaches(false);
+                c.setConnectTimeout(probe?5000:10000);
+                c.setReadTimeout(probe?8000:28000);
+                c.setRequestMethod(probe?"GET":"POST");
+                c.setRequestProperty("Accept","application/json");
+                if(!probe){
+                    c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type","application/json");
+                    c.setRequestProperty("Authorization",auth);
+                    c.setFixedLengthStreamingMode(bytes.length);
+                    check();
+                    try(OutputStream out=c.getOutputStream()){check();out.write(bytes);}
+                }
+                check();
+                int status=c.getResponseCode();
+                String type=c.getContentType();
+                if(!url.toExternalForm().equals(c.getURL().toExternalForm())||
+                    type==null||!"application/json".equalsIgnoreCase(type.split(";",2)[0].trim()))throw new Problem(0);
+                if(status!=200)throw new Problem(probe&&status<500&&status!=429&&status!=408?0:status);
+                ByteArrayOutputStream buffer=new ByteArrayOutputStream();
+                try(InputStream in=c.getInputStream()){
+                    byte[] block=new byte[1024];
+                    for(int n;(n=in.read(block))!=-1;){
+                        check();
+                        if(n>limit-buffer.size())throw new Problem(0);
+                        buffer.write(block,0,n);
+                    }
+                }
+                check();
+                return buffer.toByteArray();
+            }finally{
+                synchronized(this){active=null;}
+                c.disconnect();
+            }
+        }
+    }
+
     static AIChat.Answer chat(AIChat.Request request, String token) throws Exception {
         if (request.direct()) {
-            // Exactly one POST to our Worker. No session access, ticket claim or retry.
-            String auth=request.pilot.authorize(request,null);
-            return request.parse(sendJSON(request.pilot.origin,request.pilotPath(),request.payload(),auth,24576),200);
+            return new DirectCall().send(request);
         }
         if (request.pilot!=null) {
             for(int step=0;step<2;step++) {

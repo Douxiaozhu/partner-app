@@ -2,13 +2,25 @@
 
 [项目介绍](README.md) · [按版本找下载、源码和构建号](docs/versions/README.md) · [公开附件与 SHA-256](docs/versions/assets.csv)
 
-**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.23 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
+**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.24 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
 
 早期 iPhone 和 Android 分别编号。例如，iPhone 1.12 与 Android 2.1 属于同一轮同步试验。同名 APK 可能对应不同构建，需核对包名、versionCode 和签名。
 
 [早期合辑](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [合辑内部文件清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
 版本说明优先采用当时随工程提供的 README 和 RELEASE。标注「源码对照」的内容来自文件或配置比较。若只留下安装包，可核对清单和相邻版本资料，无法据此还原每项改动。
+
+## 2.7.24 · Gemini 连接检查和弱网优化
+
+[iPhone 63](ios/RELEASE-2.7.24.md) 和 [Android 体验版 67](android/RELEASE-2.7.24.md) 沿用原标识。仅更新客户端及测试说明，未部署或发版。
+
+- 在聊天顶部或失败提示中检查手机到 Cloudflare 的连接。检查不传问题或图片，不调用 Gemini，也不能验证模型可用性。
+- 问答最多等待 45 秒。手机将单张 JPEG 控制在 160 KiB 以内。发送失败时保留当前页面中的草稿，不自动重发。
+- 简体中文　聊天增加匿名连接检查。弱网下延长等待时间，缩小上传图片，区分网络故障和服务端错误。
+- 繁體中文　聊天新增匿名連線檢查。網路較慢時延長等待時間，縮小上傳圖片，分別提示網路與伺服器錯誤。
+- English　Chat adds an anonymous connection check, more time on slow networks, smaller uploads and separate network and server errors.
+- 日本語　チャットに匿名の接続確認を追加しました。低速回線の待ち時間を延長し、送信画像を小さくして、通信とサーバーのエラーを区別します。
+- 한국어　채팅에 익명 연결 확인 기능을 추가했어요. 느린 네트워크에서 대기 시간을 늘리고 이미지 크기를 줄였어요. 네트워크 오류와 서버 오류를 구분해 안내해요.
 
 ## 2.7.23 · 聊天图片和经期共享内测
 

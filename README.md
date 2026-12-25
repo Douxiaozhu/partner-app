@@ -12,7 +12,7 @@
 
 配对后，双方同意共享的手帐会自动双向同步。礼物开销、礼物备注和专属照片始终留在共同账本之外。
 
-> **先选对版本**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 提供公开的 Xcode 工程和 Android 未签名体验包。本分支的 [2.7.23](docs/versions/README.md#qa) 是未发布的测试源码，包含重连修复、AI 图片问答、本机对话历史和可选的双人经期共享。公开源码默认关闭真实模型，未附私人授权。
+> **先选对版本**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 提供公开的 Xcode 工程和 Android 未签名体验包。本分支的 [2.7.24](docs/versions/README.md#qa) 是未发布的测试源码，包含重连修复、AI 图片问答、本机对话历史和可选的双人经期共享。公开源码默认关闭真实模型，未附私人授权。
 
 | 聊天首页 | 双人对话 | 共同相册 |
 | :---: | :---: | :---: |
@@ -26,7 +26,7 @@
 
 ### 下载或自己构建
 
-本分支的 [iPhone 62](ios/RELEASE-2.7.23.md) 和 [华为体验版 66](android/RELEASE-2.7.23.md) 可从源码构建。下表提供公开预览版。保留现有应用，请勿降级。
+本分支的 [iPhone 63](ios/RELEASE-2.7.24.md) 和 [华为体验版 67](android/RELEASE-2.7.24.md) 可从源码构建。下表提供公开预览版。保留现有应用，请勿降级。
 
 | 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
@@ -62,13 +62,15 @@
 
 在私有内测包点首页「AI 聊天」或登录页「Gemini 在线聊天」，直接发送一般问题。点加号选择一张非私人测试图，点右上角头像查看数据说明，向左滑动可继续或删除本机对话。手机只请求 Cloudflare，由独立 Worker 调用 Gemini。新版通道不按 IP 地区筛选，无需登录、邀请码、绑定设备或逐条确认。仅供符合[使用条款](https://ai.google.dev/gemini-api/terms)和[地区要求](https://ai.google.dev/gemini-api/docs/available-regions)的成年开发者内测。免费服务可能人工审核，禁止发送个人、机密或敏感内容。详见[内测设置](server/ai/FREE.md)。
 
+点聊天页顶部「Gemini → 检查 AI 连接」，也可以在发送失败后点「检查 AI 连接」。这里只测手机到 Cloudflare 的连接和耗时，不传问题或图片，不调用 Gemini，也不占模型额度。连接成功仍需满足 Gemini 的地区、服务和配额要求。失败的消息由你决定是否重发。
+
 ### 首页 → 经期追踪（测试版）
 
 点选日期记录经期，也可在月历补记多天。默认只存本机。记录者可在「伴侣共享」开启与当前伴侣的加密共享。对方只读查看所有历史与后续日期、预测、流量、症状、妊娠测试、周期因素和绝经阶段。双方独立选择，换绑需重新开启。记录不进手帐备份或 AI，卸载可能丢失。详见[双端测试说明](docs/testing/cycle-tracking.md)。
 
 记录至少三次经期开始日期后，可查看[本机估算的下次开始范围](docs/testing/cycle-tracking.md)。间隔变化较大或选中周期因素、绝经阶段时会暂停。可在「选项」里关闭预测或清空记录。估算不能用于避孕或诊断。
 
-### 2.7.23 重连测试
+### 2.7.24 重连测试
 
 Android 手动检查会重新尝试同一网络中暂时失败的线路，工作线程忙时在原超时范围内重试。iPhone 在线路过期后先匿名检查，再发送账号或会话请求。手动诊断会复用检查结果，两端继续遵守服务端限流。[Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时会跳过联网探测。中国广电热点下的登录和双向同步仍待双机验证。
 
@@ -104,15 +106,17 @@ Android 手动检查会重新尝试同一网络中暂时失败的线路，工作
 2. 在「我們」開啟配對，產生邀請碼並由另一半確認。雙方同意後，共享手帳會自動雙向同步；重新開啟 App 或在前景恢復連線時會再檢查。系統暫停或強制關閉後不保證即時更新。從頭接收雲端記錄只用於排除同步問題。
 3. 約會支出可以同步，禮物花費、備註與專屬照片不會進入共同帳本。碰面定位由本人開啟，最長 30 分鐘。原始足跡不會自動分享給伴侶。私人加密雲端備份需另行啟用，請妥善保存復原金鑰。
 
-### 2.7.23 · 實機測試
+### 2.7.24 · 實機測試
 
-本分支的 2.7.23 為未發行的實機測試版（iPhone 62、Android 66），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。 公開原始碼預設關閉線上模型，不含私人測試邀請。
+本分支的 2.7.24 為未發行的實機測試版（iPhone 63、Android 67），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。 公開原始碼預設關閉線上模型，不含私人測試邀請。
 
 Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原限時內重試。iPhone 在連線過期後先匿名檢查，再傳送帳號請求。兩端遵守限流。[Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command) 偵測到網路隧道時會略過連線探測。中國廣電熱點下的實機同步仍待驗證。
 
 ### 首頁 → AI 聊天（內測）
 
 私有內測版可從首頁或登入頁直接開啟 Gemini 聊天。點加號選擇一張非私人測試圖，點右上角頭像查看資料說明，向左滑動可繼續或刪除本機對話。手機只連線至 Cloudflare，由 Worker 呼叫 Gemini。新通道不依 IP 地區篩選，無須登入、邀請碼、裝置綁定或逐次確認。僅供符合 Google 條款及地區資格的成年開發者內測。免費服務可能人工審查，請勿傳送個人、機密或敏感內容。
+
+點聊天頁頂端「Gemini → 檢查 AI 連線」，也可以在傳送失敗後檢查。只測量手機連到 Cloudflare 的時間，不傳送問題或圖片，也不會呼叫 Gemini 或使用模型額度。連線成功仍須符合 Gemini 的地區、服務及配額要求。失敗的訊息由你決定是否重送。
 
 ### 首頁 → 經期追蹤
 
@@ -159,15 +163,17 @@ Partner is a shared journal for iPhone and Android. Save a café you want to try
 2. Open pairing under **Us**, generate an invite, and have your partner accept it. After both agree, eligible journal entries sync both ways automatically. The app checks again when reopened or back online in the foreground. Sync isn’t guaranteed while the system suspends the app or after a force-quit. A full cloud replay is for troubleshooting, not everyday use.
 3. Date expenses can sync. Gift expenses, notes and gift-only photos stay out of the shared ledger. You can share a meetup location for up to 30 minutes. Raw location history is never shared automatically with your partner. Private encrypted cloud backup is opt-in. Keep your recovery key and a separate local backup.
 
-### 2.7.23 · Device testing
+### 2.7.24 · Device testing
 
-This branch contains the unreleased 2.7.23 device test (iPhone 62 and Android 66). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes. The public source disables online models by default and includes no active invitation.
+This branch contains the unreleased 2.7.24 device test (iPhone 63 and Android 67). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes. The public source disables online models by default and includes no active invitation.
 
 Android manual checks reconsider temporary failures and retry busy workers within the original deadline. iPhone renews expired routes with anonymous probes before account or session requests. Both respect rate limits. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when it detects a tunnel. Sync on two phones using a China Broadnet hotspot remains unverified.
 
 ### Home → AI Chat (internal test)
 
 Open Gemini from Home or sign-in in the private build. Tap + to attach a non-private test image, tap your avatar for privacy details or swipe left to resume or delete a local chat. The app sends one request to Cloudflare. The Worker calls Gemini without an IP country check on this channel. No sign-in, invitations, device enrollment or per-message confirmations are needed. Only eligible adult developers in [supported regions](https://ai.google.dev/gemini-api/docs/available-regions) may test. Free requests may be reviewed by people. Keep personal, confidential and sensitive content out of chat.
+
+Tap **Gemini → Check AI connection** at the top of chat or run the check after a failed send. It measures the time to reach Cloudflare without sending questions or images, contacting Gemini or using model quota. A successful check does not establish Gemini availability, regional eligibility or remaining quota. You choose whether to retry.
 
 ### Home → Cycle Tracking
 
@@ -214,15 +220,17 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 2. 「ふたり」から招待コードを発行し、相手が承認します。双方の同意後、対象の記録は双方向に自動同期されます。アプリの再起動時や、前面で通信が復旧したときに再確認します。OS による一時停止中や強制終了後の即時同期は保証されません。クラウドからの再取得はトラブル時に使います。
 3. デートの支出は同期できます。プレゼントの支出、メモ、専用写真は共有の家計簿に入りません。待ち合わせの位置共有は本人が開始し、最長 30 分間です。移動の生データが相手に自動送信されることはありません。個人用の暗号化クラウドバックアップは任意で有効にできます。復元キーは別途保管してください。
 
-### 2.7.23 · 実機テスト
+### 2.7.24 · 実機テスト
 
-このブランチは実機テスト用の未リリース版 2.7.23（iPhone 62、Android 66）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。 公開ソースではオンラインモデルは初期設定で無効です。有効なテスト招待は含まれません。
+このブランチは実機テスト用の未リリース版 2.7.24（iPhone 63、Android 67）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。 公開ソースではオンラインモデルは初期設定で無効です。有効なテスト招待は含まれません。
 
 Android は手動接続チェック時に経路を再選択し、処理が混み合っても既存の制限時間内で再試行します。iPhone は経路の期限が切れるとアカウント操作の前に匿名で接続を確認します。両端末ともリクエスト制限を守ります。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると通信テストを行いません。中国広電のテザリング環境での同期は未検証です。
 
 ### ホーム → AI チャット（内部テスト）
 
 非公開テスト版ではホームまたはログイン画面から Gemini を開けます。＋で公開可能なテスト画像を1枚添付し、右上のアイコンで送信内容を確認できます。左にスワイプすると端末の履歴から再開・削除できます。端末から Cloudflare に送信し、Worker が Gemini を呼び出します。この経路で IP の地域判定は行いません。ログイン、招待、端末登録、送信ごとの確認は不要です。利用規約と地域要件を満たす成人開発者のみが対象です。人による確認があり得るため、個人情報や機密・センシティブな内容を送信しないでください。
+
+チャット上部の「Gemini → AI の接続を確認」をタップします。送信に失敗したときも確認できます。端末から Cloudflare までの応答時間だけを測定し、質問や画像の送信、Gemini の呼び出し、モデルの割り当ての消費はありません。接続後も Gemini の地域条件や利用上限が適用されます。再送は手動です。
 
 ### ホーム → 周期記録
 
@@ -269,15 +277,17 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 2. **우리** 탭에서 초대 코드를 만들고 상대가 수락하면 됩니다. 두 사람 모두 동의하면 공유 대상 기록이 양쪽에 자동으로 동기화됩니다. 앱을 다시 열거나 앱을 사용하는 중에 연결이 돌아오면 다시 확인합니다. 시스템이 앱을 일시 중지했거나 강제 종료한 상태에서는 실시간 동기화를 보장하지 않습니다. 클라우드 기록을 처음부터 다시 받는 기능은 문제 해결용입니다.
 3. 데이트 지출은 동기화할 수 있습니다. 선물 지출, 메모와 선물 전용 사진은 공유 가계부에서 제외됩니다. 만남 위치는 본인이 직접 켜면 최대 30분간 공유됩니다. 원본 이동 기록은 상대에게 자동으로 공유되지 않습니다. 개인 암호화 클라우드 백업은 별도로 켜야 합니다. 복구 키는 따로 보관하세요.
 
-### 2.7.23 · 기기 테스트
+### 2.7.24 · 기기 테스트
 
-이 브랜치는 실제 기기 테스트용 2.7.23 버전(iPhone 62, Android 66)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요. 공개 소스는 기본적으로 온라인 모델을 사용하지 않으며 유효한 테스트 초대가 포함되어 있지 않아요.
+이 브랜치는 실제 기기 테스트용 2.7.24 버전(iPhone 63, Android 67)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요. 공개 소스는 기본적으로 온라인 모델을 사용하지 않으며 유효한 테스트 초대가 포함되어 있지 않아요.
 
 Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 확인하고 작업이 몰리면 기존 제한 시간 안에서 재시도해요. iPhone은 경로 유효 기간이 지나면 계정 요청 전에 익명으로 연결을 확인해요. 두 기기 모두 요청 제한을 지켜요. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 검사를 건너뛰어요. 중국 광전 핫스팟에서의 기기 간 동기화는 아직 확인하지 않았어요.
 
 ### 홈 → AI 채팅 (내부 테스트)
 
 비공개 테스트 버전의 홈이나 로그인 화면에서 Gemini를 여세요. ＋로 공개 가능한 테스트 이미지 한 장을 첨부하고 오른쪽 위 프로필에서 전송 항목을 확인할 수 있어요. 왼쪽으로 밀면 기기 대화를 이어 가거나 삭제할 수 있어요. 휴대폰이 Cloudflare로 보내면 Worker가 Gemini를 호출합니다. 이 경로에서는 IP 지역을 확인하지 않으며 로그인, 초대, 기기 등록, 매번 확인이 필요 없어요. Google 약관과 지역 조건을 충족하는 성인 개발자만 사용할 수 있어요. 사람이 검토할 수 있으므로 개인 정보, 기밀 또는 민감한 내용을 보내지 마세요.
+
+채팅 상단의 ‘Gemini → AI 연결 확인’을 누르세요. 전송에 실패한 경우에도 확인할 수 있어요. 기기에서 Cloudflare까지의 응답 시간만 측정해요. 질문이나 이미지를 보내지 않고 Gemini를 호출하거나 모델 할당량을 쓰지 않아요. 연결에 성공해도 Gemini의 서비스 지역과 사용 한도는 그대로 적용돼요. 다시 보낼지는 직접 결정할 수 있어요.
 
 ### 홈 → 생리 주기 추적
 

@@ -62,10 +62,18 @@ enum AIChat {
             ticket = nil
             reviewID = ""
         }
+        func healthRequest() throws -> URLRequest {
+            guard direct,let url=URL(string:origin+"/v1/ai/health") else { throw LinkIssue.forbidden }
+            var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
+            request.httpMethod="GET"
+            request.httpShouldHandleCookies=false
+            request.setValue("application/json",forHTTPHeaderField:"Accept")
+            return request
+        }
         func directRequest(_ input:Request, tone:Tone) throws -> URLRequest {
             guard let build, case let .question(item) = input, item.tone == tone.rawValue,
                   let url = URL(string:origin + "/v1/ai/ask") else { throw Failure(status:403) }
-            var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
+            var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:28)
             request.httpMethod = "POST"
             request.httpShouldHandleCookies = false
             request.setValue("application/json",forHTTPHeaderField:"Content-Type")
@@ -332,6 +340,87 @@ enum AIChat {
             }
         }
     }
+    /// Only locally defined categories are displayed. Never surface HTTP bodies or OS error descriptions.
+    enum LinkIssue: Error, Equatable {
+        case offline, dns, unreachable, interrupted, tls, timedOut, unexpected, forbidden
+        case invalidInput, unavailable, limited, serverTimeout, noAnswer
+        init(_ error: Error) {
+            if let issue=error as? LinkIssue { self=issue;return }
+            if let failure=error as? Failure { self.init(status:failure.status);return }
+            if let why=error as? URLError {
+                switch why.code {
+                case .notConnectedToInternet,.dataNotAllowed,.internationalRoamingOff: self = .offline
+                case .cannotFindHost,.dnsLookupFailed: self = .dns
+                case .cannotConnectToHost: self = .unreachable
+                case .networkConnectionLost: self = .interrupted
+                case .timedOut: self = .timedOut
+                case .secureConnectionFailed,.serverCertificateHasBadDate,.serverCertificateUntrusted,
+                     .serverCertificateHasUnknownRoot,.serverCertificateNotYetValid,.clientCertificateRejected,
+                     .clientCertificateRequired,.appTransportSecurityRequiresSecureConnection: self = .tls
+                default: self = .unexpected
+                }
+            } else { self = .unexpected }
+        }
+        init(status:Int) {
+            switch status {
+            case 400,413,422: self = .invalidInput
+            case 401,403: self = .forbidden
+            case 408,504,524: self = .serverTimeout
+            case 429: self = .limited
+            case 502: self = .noAnswer
+            case 500...599: self = .unavailable
+            default: self = .unexpected
+            }
+        }
+        var retry:Bool {
+            switch self {
+            case .tls,.invalidInput,.forbidden,.limited: false
+            default: true
+            }
+        }
+        var message:String {
+            switch self {
+            case .offline: L("当前没有可用网络。")
+            case .dns: L("无法解析 AI 服务器域名。")
+            case .unreachable: L("无法连接 AI 服务器。")
+            case .interrupted: L("网络连接中断，未收到完整回复。")
+            case .tls: L("无法验证 AI 服务器的安全连接。")
+            case .timedOut: L("手机等待 AI 服务器响应超时。")
+            case .unexpected: L("未收到 AI 服务器的有效响应。")
+            case .forbidden: L("AI 服务器拒绝了请求，请检查内测版本和服务资格。")
+            case .invalidInput: L("请缩短问题或检查图片和隐私信息。")
+            case .limited: L("已达到使用上限，请稍后再试。")
+            case .unavailable: L("AI 服务器暂时不可用。")
+            case .serverTimeout: L("AI 服务器处理请求超时。")
+            case .noAnswer: L("AI 服务未返回可用回答。")
+            }
+        }
+    }
+
+    static func validateHealth(_ bytes:Data, _ response:URLResponse, request:URLRequest) throws {
+        guard let http=response as? HTTPURLResponse,http.url==request.url else {throw LinkIssue.unexpected}
+        guard http.statusCode==200 else {
+            switch http.statusCode {
+            case 408,504,524: throw LinkIssue.serverTimeout
+            case 429: throw LinkIssue.limited
+            case 500...599: throw LinkIssue.unavailable
+            default: throw LinkIssue.unexpected
+            }
+        }
+        guard http.mimeType?.lowercased()=="application/json",bytes.count<=128,
+              bytes == Data(#"{"ok":true}"#.utf8) else {throw LinkIssue.unexpected}
+    }
+    /// A manual check cannot read drafts, send an authorization header, or invoke a model.
+    static func checkConnection(_ pilot:Pilot) async throws -> Int {
+        let request=try pilot.healthRequest()
+        let start=ProcessInfo.processInfo.systemUptime
+        try Task.checkCancellation()
+        let (data,response)=try await SyncPilotWire.aiData(for:request,limit:128)
+        try Task.checkCancellation()
+        try validateHealth(data,response,request:request)
+        return max(1,Int((ProcessInfo.processInfo.systemUptime-start)*1000))
+    }
+
     struct Failure: Error {
         let status: Int
         var message: String {
@@ -387,8 +476,10 @@ enum AIChat {
             if pilot.direct {
                 let request = try pilot.directRequest(input,tone:tone)
                 try Task.checkCancellation()
-                let (bytes,response) = try await SyncPilotWire.boundedData(for:request,limit:24576)
-                guard let http = response as? HTTPURLResponse, http.url == request.url else { throw Failure(status:503) }
+                let (bytes,response) = try await SyncPilotWire.aiData(for:request,limit:24576)
+                try Task.checkCancellation()
+                guard let http = response as? HTTPURLResponse, http.url == request.url,
+                      http.mimeType?.lowercased()=="application/json" else { throw LinkIssue.unexpected }
                 return try parse(bytes,status:http.statusCode,for:input,pilotTone:tone,direct:true)
             }
             guard let token else { throw Failure(status:401) }

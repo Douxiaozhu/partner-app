@@ -23,7 +23,10 @@ import java.util.concurrent.Future;
 /** Direct QA chat. The package marker is loaded by AccountActivity, never an account or API token. */
 public final class GeminiActivity extends PrivatePartnerActivity {
     private static final int PICK=9031;
-    private final ExecutorService network=Executors.newSingleThreadExecutor();
+    private final ExecutorService network=Executors.newFixedThreadPool(2);
+    private final ExecutorService closer=Executors.newSingleThreadExecutor();
+    private PartnerAI.DirectCall outgoing;
+    private Runnable deadline;
     private final ExecutorService files=Executors.newSingleThreadExecutor();
     private final ArrayList<JSONArray> threads=new ArrayList<>();
     private JSONArray turns=new JSONArray();
@@ -34,7 +37,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
     private FrameLayout root;
     private LinearLayout chat,list,preview;
     private ScrollView conversation;
-    private TextView note,retry;
+    private TextView note,retry,diagnose;
     private EditText input;
     private View shade,add,submit;
     private int paper,fill,ink,soft,accent,border,tone,generation,photoGeneration;
@@ -134,6 +137,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         TextView title=label("Gemini ﹀",19,ink);title.setGravity(Gravity.CENTER);title.setMinHeight(dp(46));
         title.setOnClickListener(v->{
             if(!busy)privateDialog().setTitle("Gemini 3.1 Flash-Lite · "+t("回复语气"))
+                .setNeutralButton(t("检查 AI 连接"),(d,i)->checkConnection())
                 .setSingleChoiceItems(new String[]{t(tones[0]),t(tones[1]),t(tones[2])},tone,
                     (d,i)->{tone=i;d.dismiss();}).show();
         });
@@ -156,10 +160,15 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         bar.addView(avatar,pos);chat.addView(bar,-1,-2);
         conversation=new ScrollView(this);list=box(true);conversation.addView(list);
         chat.addView(conversation,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout error=box(false);pad(error,18,0);
+        LinearLayout error=box(true);pad(error,18,0);
         note=label("",13,soft);retry=label(t("重试"),14,accent);retry.setGravity(Gravity.CENTER);
         retry.setOnClickListener(v->send());retry.setVisibility(View.GONE);
-        note.setVisibility(View.GONE);error.addView(note,flex());error.addView(retry,dp(64),dp(42));chat.addView(error,-1,-2);
+        note.setVisibility(View.GONE);note.setGravity(Gravity.CENTER);error.addView(note,-1,-2);
+        LinearLayout controls=box(false);controls.setGravity(Gravity.CENTER);
+        diagnose=label(t("检查 AI 连接"),14,accent);diagnose.setVisibility(View.GONE);
+        diagnose.setOnClickListener(v->checkConnection());pad(diagnose,10,10);
+        controls.addView(diagnose,-2,-2);pad(retry,10,10);controls.addView(retry,-2,-2);
+        error.addView(controls,-1,-2);chat.addView(error,-1,-2);
         TextView hint=label(t("仅发送公开问题和非私人图片。免费服务可能由人工审核。"),11,soft);
         hint.setGravity(Gravity.CENTER);pad(hint,14,5);chat.addView(hint,-1,-2);
         LinearLayout composer=box(true);pad(composer,11,9);composer.setBackground(round(fill,30));
@@ -168,6 +177,13 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         input.setHint(t("问问 Gemini"));input.setBackground(null);input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable s){
+                if(diagnose.getVisibility()==View.VISIBLE)message(null,false);
+            }
+        });
         input.setMaxLines(4);pad(input,12,6);composer.addView(input,-1,-2);
         LinearLayout actions=box(false);add=icon("添加图片",this::pick);actions.addView(add,dp(44),dp(44));
         actions.addView(new View(this),flex());submit=icon("发送",this::send);actions.addView(submit,dp(42),dp(42));
@@ -179,6 +195,74 @@ public final class GeminiActivity extends PrivatePartnerActivity {
     private void message(String s,boolean canRetry){
         note.setText(s);note.setVisibility(s==null?View.GONE:View.VISIBLE);
         retry.setVisibility(canRetry?View.VISIBLE:View.GONE);
+        diagnose.setVisibility(View.GONE);
+    }
+    private void linkError(AIChat.LinkIssue issue){
+        message(t(issue.key),issue.retry);
+        diagnose.setVisibility(View.VISIBLE);
+    }
+    private AIChat.LinkIssue classify(Exception failure){
+        AIChat.LinkIssue issue=AIChat.LinkIssue.classify(failure);
+        if(issue==AIChat.LinkIssue.DNS||issue==AIChat.LinkIssue.UNREACHABLE||issue==AIChat.LinkIssue.TIMEOUT){
+            try{
+                android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+                if(manager!=null&&manager.getActiveNetwork()==null)return AIChat.LinkIssue.OFFLINE;
+            }catch(SecurityException ignored){}
+        }
+        return issue;
+    }
+    private android.app.AlertDialog probeDialog;
+    private PartnerAI.DirectCall probe;
+    private Runnable probeTimeout;
+    private void closeCheck(){
+        if(probeTimeout!=null)root.removeCallbacks(probeTimeout);
+        probeTimeout=null;
+        if(probe!=null)probe.cancel(closer);
+        probe=null;
+    }
+    private void checkConnection(){
+        if(!isPrivateReady()||busy||probeDialog!=null)return;
+        hideKeyboard();
+        LinearLayout body=box(true);pad(body,22,12);
+        ProgressBar spinner=new ProgressBar(this);
+        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(36),dp(36));
+        size.gravity=Gravity.CENTER_HORIZONTAL;
+        body.addView(spinner,size);
+        TextView result=label("",17,ink);result.setGravity(Gravity.CENTER);pad(result,0,12);body.addView(result,-1,-2);
+        TextView description=label(t("仅检查手机到 Cloudflare 的连接。不发送问题或图片，也不调用 Gemini。"),14,soft);
+        description.setGravity(Gravity.CENTER);body.addView(description,-1,-2);
+        TextView again=label(t("重新检查"),16,accent);again.setGravity(Gravity.CENTER);pad(again,0,14);
+        body.addView(again,-1,-2);
+        android.app.AlertDialog dialog=privateDialog().setTitle(t("检查 AI 连接")).setView(body)
+            .setPositiveButton(t("关闭"),null).show();
+        probeDialog=dialog;
+        dialog.setOnDismissListener(d->{if(probeDialog==dialog){closeCheck();probeDialog=null;}});
+        again.setOnClickListener(v->{
+            if(probe!=null||!isPrivateReady())return;
+            PartnerAI.DirectCall call=new PartnerAI.DirectCall();
+            probe=call;again.setVisibility(View.GONE);spinner.setVisibility(View.VISIBLE);
+            result.setText(t("正在检查 AI 服务器连接…"));
+            probeTimeout=()->{
+                if(probe!=call)return;
+                closeCheck();spinner.setVisibility(View.GONE);again.setVisibility(View.VISIBLE);
+                result.setText(t(AIChat.LinkIssue.TIMEOUT.key));
+            };
+            root.postDelayed(probeTimeout,10000);
+            network.execute(()->{
+                String summary;
+                try{
+                    int elapsed=call.health(build);
+                    summary=t("已连接 AI 服务器，用时 {0} 毫秒。").replace("{0}",Integer.toString(elapsed));
+                }catch(Exception failure){summary=t(classify(failure).key);}
+                String text=summary;
+                runOnUiThread(()->{
+                    if(!isPrivateReady()||probe!=call||probeDialog!=dialog)return;
+                    root.removeCallbacks(probeTimeout);probeTimeout=null;probe=null;
+                    result.setText(text);spinner.setVisibility(View.GONE);again.setVisibility(View.VISIBLE);
+                });
+            });
+        });
+        again.performClick();
     }
     private void load(){
         try{
@@ -226,7 +310,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         else if(jpeg!=null&&!busy){
             ImageView img=new ImageView(this);img.setImageBitmap(BitmapFactory.decodeByteArray(jpeg,0,jpeg.length));
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);img.setBackground(round(soft,15));img.setClipToOutline(true);
-            preview.addView(img,dp(86),dp(70));preview.addView(icon("移除图片",()->{jpeg=null;render();}),dp(44),dp(44));
+            preview.addView(img,dp(86),dp(70));preview.addView(icon("移除图片",()->{jpeg=null;message(null,false);render();}),dp(44),dp(44));
         }
         if(turns.length()==0&&!busy){
             LinearLayout hello=box(true);hello.setPadding(dp(26),dp(70),dp(24),dp(16));
@@ -332,29 +416,42 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         }
         hideKeyboard();message(null,false);busy=true;render();
         int ticket=++generation;
+        PartnerAI.DirectCall call=new PartnerAI.DirectCall();
+        outgoing=call;
+        deadline=()->{
+            if(ticket!=generation||outgoing!=call)return;
+            cancel();linkError(AIChat.LinkIssue.TIMEOUT);
+        };
+        root.postDelayed(deadline,45000);
         request=network.submit(()->{
             try{
-                AIChat.Answer result=PartnerAI.chat(payload,null);
+                AIChat.Answer result=call.send(payload);
                 JSONObject item=new JSONObject().put("question",text).put("reply",result.text).put("includedImage",included);
                 runOnUiThread(()->{
                     if(!isPrivateReady()||ticket!=generation)return;
-                    busy=false;input.setText("");jpeg=null;
+                    endRequest();input.setText("");jpeg=null;
                     turns.put(item);if(turns.length()>24)turns.remove(0);
                     threads.remove(turns);threads.add(0,turns);if(threads.size()>20)threads.remove(20);
                     closeDrawer();persist();render();
                 });
             }catch(Exception failed){
-                int status=failed instanceof PartnerAI.Problem?((PartnerAI.Problem)failed).status:503;
+                AIChat.LinkIssue issue=classify(failed);
                 runOnUiThread(()->{
                     if(!isPrivateReady()||ticket!=generation)return;
-                    busy=false;render();message(t(AIChat.error(status==401?403:status)),true);
+                    endRequest();render();linkError(issue);
                 });
             }
         });
     }
+    private void endRequest(){
+        if(deadline!=null)root.removeCallbacks(deadline);
+        deadline=null;outgoing=null;request=null;busy=false;
+    }
     private void cancel(){
-        generation++;if(request!=null)request.cancel(true);request=null;
-        if(busy){busy=false;render();}
+        generation++;
+        if(outgoing!=null)outgoing.cancel(closer);
+        if(request!=null)request.cancel(true);
+        if(busy){endRequest();render();}
     }
     private void pick(){
         if(!isPrivateReady()||busy||reading)return;
@@ -417,16 +514,28 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         }catch(IOException unsupported){}
         Bitmap output=Bitmap.createBitmap(pixels,0,0,w,h,transform,true);
         try{
-            for(int quality:new int[]{83,68,48,30}){
+            for(int quality:new int[]{83,71,60}){
                 buffer.reset();
-                if(output.compress(Bitmap.CompressFormat.JPEG,quality,buffer)&&buffer.size()<=393216)return buffer.toByteArray();
+                if(output.compress(Bitmap.CompressFormat.JPEG,quality,buffer)&&buffer.size()<=160*1024)return buffer.toByteArray();
             }
-            throw new IOException();
+            float shrink=Math.min(1f,640f/Math.max(output.getWidth(),output.getHeight()));
+            Bitmap small=Bitmap.createScaledBitmap(output,Math.max(1,Math.round(output.getWidth()*shrink)),
+                Math.max(1,Math.round(output.getHeight()*shrink)),true);
+            try{
+                for(int quality:new int[]{74,60,46,30}){
+                    buffer.reset();
+                    if(small.compress(Bitmap.CompressFormat.JPEG,quality,buffer)&&buffer.size()<=160*1024)return buffer.toByteArray();
+                }
+                throw new IOException();
+            }finally{if(small!=output)small.recycle();}
         }finally{output.recycle();if(pixels!=output)pixels.recycle();}
     }
     @Override protected void onStop(){
-        if(root!=null){cancel();photoGeneration++;if(reading){reading=false;render();}}
+        if(root!=null){
+            closeCheck();
+            if(probeDialog!=null){probeDialog.dismiss();probeDialog=null;}
+            cancel();photoGeneration++;if(reading){reading=false;render();}}
         super.onStop();
     }
-    @Override protected void onDestroy(){network.shutdownNow();files.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){network.shutdownNow();files.shutdown();closer.shutdown();super.onDestroy();}
 }

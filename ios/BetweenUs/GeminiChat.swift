@@ -62,13 +62,15 @@ private enum GeminiPhoto {
     static func encoded(_ data:Data) -> Data? {
         guard data.count <= 20_000_000, let source = CGImageSourceCreateWithData(data as CFData,nil),
               CGImageSourceGetCount(source) > 0 else { return nil }
-        let config:[CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
-            kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:960]
-        guard let pixels=CGImageSourceCreateThumbnailAtIndex(source,0,config as CFDictionary) else { return nil }
-        // Re-render pixels so the original EXIF, location, names and thumbnails are not carried over.
-        let image=UIImage(cgImage:pixels)
-        for quality in [0.83,0.68,0.48,0.30] {
-            if let jpeg=image.jpegData(compressionQuality:quality), jpeg.count<=393216 {return jpeg}
+        // Leave enough upload time for a slow cellular link. Preserve resolution for text first.
+        for edge in [960,640] {
+            let config:[CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:edge]
+            guard let pixels=CGImageSourceCreateThumbnailAtIndex(source,0,config as CFDictionary) else {return nil}
+            let image=UIImage(cgImage:pixels)
+            for quality in edge==960 ? [0.83,0.71,0.60] : [0.74,0.60,0.46,0.30] {
+                if let jpeg=image.jpegData(compressionQuality:quality),jpeg.count<=160*1024 {return jpeg}
+            }
         }
         return nil
     }
@@ -91,6 +93,8 @@ struct GeminiChat: View {
     @State private var accountSheet=false
     @State private var removing:GeminiThread?
     @State private var error:String?
+    @State private var lastIssue:AIChat.LinkIssue?
+    @State private var showConnection=false
     @State private var tone=AIChat.Tone.warm
     @State private var sendTask:Task<Void,Never>?
     @State private var selected:PhotosPickerItem?
@@ -117,10 +121,19 @@ struct GeminiChat: View {
                 header
                 if thread.turns.isEmpty && !busy { welcome } else { conversation }
                 if let error {
-                    HStack {
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
-                        if (!trimmed.isEmpty || photo != nil) && !busy { Button(L("重试")) { send() }.font(.footnote.bold()) }
-                    }.padding(.horizontal).padding(.vertical,6)
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                        .padding(.horizontal).padding(.vertical,6)
+                }
+                if let issue=lastIssue,!busy {
+                    VStack(spacing:2) {
+                        Text(issue.message).font(.footnote).multilineTextAlignment(.center)
+                        HStack(spacing:22) {
+                            Button(L("检查 AI 连接")) {focus=false;showConnection=true}
+                            if issue.retry {Button(L("重试")) {send()}}
+                        }.font(.footnote.bold()).frame(minHeight:36)
+                    }.padding(.horizontal,15).padding(.vertical,5)
+                        .background(fill,in:RoundedRectangle(cornerRadius:16))
+                        .padding(.horizontal,14).accessibilityElement(children:.contain)
                 }
                 composer
             }.accessibilityHidden(panel)
@@ -156,6 +169,9 @@ struct GeminiChat: View {
             photo=bytes;selected=nil;isReading=false
             error=bytes==nil ? L("图片无法处理，请选择较小的图片。") : nil
         }
+        .onChange(of:draft) {_,_ in lastIssue=nil}
+        .onChange(of:photo) {_,_ in lastIssue=nil}
+        .sheet(isPresented:$showConnection) { GeminiConnectionCheck() }
         .sheet(isPresented:$accountSheet) { profile }
         .sheet(isPresented:$showLocal) {
             NavigationStack {
@@ -185,6 +201,7 @@ struct GeminiChat: View {
                 if allowRecords {
                     NavigationLink(L("AI 灵感")) { PartnerAIView().toolbar(.visible,for:.navigationBar) }
                 }
+                Button(L("检查 AI 连接"),systemImage:"network") {focus=false;showConnection=true}
                 Button(L("本机回复"),systemImage:"iphone") {showLocal=true}
             } label: {
                 HStack(spacing:5) {
@@ -350,7 +367,7 @@ struct GeminiChat: View {
         sendTask?.cancel();sendTask=nil
     }
     private func reset() {
-        cancel();thread=GeminiThread();error=nil;draft="";photo=nil;selected=nil;isReading=false;focus=false
+        cancel();thread=GeminiThread();error=nil;lastIssue=nil;showConnection=false;draft="";photo=nil;selected=nil;isReading=false;focus=false
     }
     private func send() {
         guard !busy,!isReading,owner==account.session?.username,let pilot=AIChat.Pilot.bundled,
@@ -361,7 +378,7 @@ struct GeminiChat: View {
                                         language:AppCopy.current,tone:tone,direct:true,image:photo) else {
             error=L("请去掉私人信息、凭据或链接后再发送。");return
         }
-        error=nil;focus=false
+        error=nil;lastIssue=nil;focus=false
         sendTask=Task { @MainActor in
             defer { if !Task.isCancelled {sendTask=nil} }
             do {
@@ -373,8 +390,54 @@ struct GeminiChat: View {
                 draft="";photo=nil;persist()
             } catch {
                 guard !Task.isCancelled,thread.id==current else {return}
-                self.error=(error as? AIChat.Failure)?.message ?? L("在线回复暂不可用，请稍后重试。")
+                lastIssue=AIChat.LinkIssue(error)
             }
         }
+    }
+}
+
+
+/// This probe is entirely separate from a chat task and never resubmits it.
+private struct GeminiConnectionCheck: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var attempt=0
+    @State private var result:Result<Int,AIChat.LinkIssue>?
+    private var success:Bool { if case .success = result {return true};return false }
+
+    var body:some View {
+        NavigationStack {
+            VStack(spacing:18) {
+                if let result {
+                    Image(systemName:success ? "checkmark.circle.fill" : "wifi.exclamationmark")
+                        .font(.system(size:36)).foregroundStyle(success ? Color.green : .orange)
+                    switch result {
+                    case .success(let ms): Text(LF("已连接 AI 服务器，用时 {0} 毫秒。",String(ms))).font(.headline)
+                    case .failure(let issue): Text(issue.message).font(.headline)
+                    }
+                } else {
+                    ProgressView().controlSize(.large)
+                    Text(L("正在检查 AI 服务器连接…"))
+                }
+                Text(L("仅检查手机到 Cloudflare 的连接。不发送问题或图片，也不调用 Gemini。"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if result != nil {
+                    Button(L("重新检查")) {result=nil;attempt+=1}.buttonStyle(.bordered)
+                }
+            }.multilineTextAlignment(.center).padding(22)
+                .navigationTitle(L("检查 AI 连接"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {ToolbarItem(placement:.confirmationAction) {Button(L("关闭")) {dismiss()}}}
+        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+            .task(id:attempt) {
+                guard let pilot=AIChat.Pilot.bundled else {result = .failure(.forbidden);return}
+                do {
+                    let ms=try await AIChat.checkConnection(pilot)
+                    if !Task.isCancelled {result = .success(ms)}
+                } catch {
+                    if !Task.isCancelled {result = .failure(.init(error))}
+                }
+            }
+            .onChange(of:phase) {_,p in if p == .background {dismiss()} }
     }
 }
