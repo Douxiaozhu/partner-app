@@ -40,3 +40,6 @@ __pycache__/
 # Private handoffs, signing kits and local acceptance data
 /work/
 /测试包/
+
+# Internal chat build markers belong only in private packaging workspaces
+/android/app/src/main/assets/PartnerQAInvite.txt

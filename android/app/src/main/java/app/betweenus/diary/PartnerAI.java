@@ -237,6 +237,11 @@ final class PartnerAI {
     }
 
     static AIChat.Answer chat(AIChat.Request request, String token) throws Exception {
+        if (request.direct()) {
+            // Exactly one POST to our Worker. No session access, ticket claim or retry.
+            String auth=request.pilot.authorize(request,null);
+            return request.parse(sendJSON(request.pilot.origin,request.pilotPath(),request.payload(),auth,24576),200);
+        }
         if (request.pilot!=null) {
             for(int step=0;step<2;step++) {
                 String auth=request.pilot.authorize(request,token,step==1);

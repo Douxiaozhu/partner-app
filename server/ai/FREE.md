@@ -1,5 +1,42 @@
 # Partner · 美国与日本开发内测
 
+## 2.7.22 内测包
+
+内部测试包的注册和登录页都有「Gemini 在线聊天」。已进入手帐可从「首页 → AI 灵感 → AI 聊天」打开。无需登录、邀请码、设备绑定或逐条确认。直接输入一般问题，点发送即可。仅限实际在美国或日本的成年开发人员。手机把当前提问和最近两条成功发送的问题交给 Cloudflare，由测试 Worker 调用 Gemini 后返回。不要输入个人、机密或敏感信息。手帐、私聊和本机草稿独立保留。点「切换话题」重置后续问题的上下文。两端共用免费项目配额。
+
+內部測試版可從註冊或登入頁直接開啟「Gemini 線上聊天」，也可前往「首頁 → AI 靈感 → AI 聊天」。限實際在美國或日本的成年開發人員，無須登入、邀請碼、裝置綁定或逐次確認。Cloudflare 會將本次提問和最近兩則成功送出的問題交給 Gemini。請勿輸入個人、機密或敏感資訊。手帳、私聊和本機草稿不會加入提問。點「切換話題」即可重置上下文。兩端共用免費專案額度。
+
+Adult developers testing the private build in the US or Japan can open Gemini chat from sign-up, sign-in or Home → AI ideas → AI Chat. Type a general question and tap Send. No account, invitation, device registration or confirmation is needed. Cloudflare sends the current question and up to two previous successful questions to Gemini. Keep personal, confidential and sensitive information out of this chat. Journals, private messages and local drafts stay separate. Switch topics to reset context. Both phones share the free project quota.
+
+米国または日本にいる成人開発者向けの内部テスト版では、登録・ログイン画面またはホームの「AI アイデア」から Gemini チャットを開けます。ログインや招待、端末登録、送信前の確認は不要です。送信すると Cloudflare 経由で今回の質問と直近の送信成功分 2 件までが Gemini に渡ります。個人情報や機密情報は入力しないでください。手帳、個人間のチャット、端末内の下書きは別に扱います。話題の切り替えで文脈をリセットできます。無料枠は両端末で共有します。
+
+미국이나 일본에 있는 성인 개발자를 위한 내부 테스트 버전이에요. 가입 또는 로그인 화면에서 Gemini 채팅을 열거나 홈의 AI 아이디어에서 시작하세요. 로그인, 초대, 기기 등록이나 매번 확인할 필요 없이 바로 보낼 수 있어요. Cloudflare가 이번 질문과 최근 전송에 성공한 질문 최대 두 개를 Gemini에 전달해요. 개인 정보, 기밀 또는 민감한 정보는 입력하지 마세요. 일기, 개인 대화, 기기 내 초안은 분리돼요. 주제를 바꾸면 맥락이 초기화돼요. 두 기기가 무료 프로젝트 할당량을 공유해요.
+
+### 从手机到 Gemini
+
+~~~text
+iPhone / Android  ── HTTPS POST /v1/ai/ask ──>  partner-ai-free-qa
+                                                 │
+                                                 └── generateContent ──> Gemini
+手机显示回答       <── { kind, source, text, … } ──  Worker 验证响应  <─────┘
+~~~
+
+- 手机在点发送时一次提交 `language`、`tone`、`question`、`context`。上下文仅含最近两次发送成功的普通问题。手帐、私人聊天、经期数据和本机草稿不会进入请求。返回的答案不会作为后续模型输入。关闭页面或切换模式清除上下文。
+- 每条提问最多 1200 个 UTF-16 单元，允许换行。Worker 校验正文、字段和历史，拒绝附加身份、链接、照片等数据。筛查不能识别所有个人信息，也可能拦截包含敏感词的普通问题。Google 可能保留和人工审核问答。请遵守 [Gemini 服务条款](https://ai.google.dev/gemini-api/terms)与[可用地区](https://ai.google.dev/gemini-api/docs/available-regions)。
+- Worker 仅调用固定的 Gemini 3.1 Flash-Lite 官方端点，单候选，最多 2048 个输出 token，返回至多 4096 个 UTF-16 单元的纯文本。模型调用超时 14 秒。拒绝截断、工具调用、非文本或被拦截的回复。错误仅返回简短错误码。网络失败或收到 429 后不自动重发。
+- 仅需安装新的双端内部包。没有按用户核验、设备名额、激活挑战或逐条确认。移动网络和 Wi-Fi 都使用同一路径。仍需符合美国或日本地区要求。Cloudflare 按请求来源地区校验。不得通过代理绕过限制。
+
+### 管理员配置和撤销
+
+1. 公开仓库默认停用联网。私有打包工作区生成 32 字节随机值，编码为 64 位小写十六进制。使用原资源文件名 `PartnerQAInvite.txt`，写入前缀 `chat-v1:` 与该值，无换行。iOS 放在私有工程的 `BetweenUs`，Android 放在私有构建目录的 `app/src/main/assets`。公开工程中的占位文件保持禁用。切勿将私有工作区、构建标识或打包文件提交到 Git。
+2. 请求仅向固定的自有 Worker 添加 `Authorization` 头，类型为 `PartnerBuild`。Worker 的私有配置 `CHAT_BUILD_SHA256` 使用 `provider.mjs` 的 `digest` 函数对 `chat-build-v1:` 与原随机值拼接的字符串计算摘要。该值与 Gemini 密钥、账号、设备及旧版安装邀请无关。服务端不会把该请求头、网络信息或其他客户端身份转发给 Google。
+3. 仅在独立且未关联结算的免费项目内测。由所有者通过 [Cloudflare Secret](https://developers.cloudflare.com/workers/configuration/secrets/) 设置 `GEMINI_API_KEY`。测试 Worker 使用 `PILOT_ENABLED=true`、`QUESTIONS_ENABLED=true`、`DIRECT_ENABLED=true`、`GEMINI_SERVICE_TIER=free`、`ORIGINAL_TEXT_ENABLED=false`。旧客户端的开关和 Secret 可保留。直接聊天不需要旧版的安装凭据、审核行或设备数据库。
+4. 包内标识可被提取，不能证明某一台设备或某一个人的身份。仅私下交给符合资格的成年开发人员。泄露时将 `DIRECT_ENABLED` 设为 `false`，重新生成共享标识、更新摘要并分发新包。设置 `PILOT_ENABLED=false` 会停用整个测试 Worker 的聊天服务。请勿把这套内测配置用于公开发行。
+
+## 历史兼容 · 2.7.21 及更早版本
+
+以下流程仅适用于旧包和手动授权的话题模式。2.7.22 私人包无需操作。
+
 iPhone 2.7.21（60）与 Android 2.7.21-preview（64）使用独立的 `partner-ai-free-qa`。仅限实际身处美国或日本、年满 18 岁并经管理员逐人核验的开发人员。不可向公众分发此内测或向可能有未成年人访问的服务开放。未通过审核时可选择本机回复。请勿通过代理、更改语言或选择城市来代替地区核验。
 
 - 繁體中文　美國成年開發人員的私人版可直接向 Gemini 提出各類一般問題。送出時，這次提問與最近兩個成功送出的問題會經測試 Worker 傳給 Google。點「切換話題」即可清除後續提問的上下文。請勿輸入個人、機密或敏感資料。手帳、私聊與本機草稿和一般問答分開。美日手動授權與離線回覆保留原有話題。

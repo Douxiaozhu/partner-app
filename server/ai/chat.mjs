@@ -53,7 +53,7 @@ export function chatPrompt(input) {
   };
 }
 
-export function chatText(result) {
+export function chatText(result, direct = false) {
   if (result?.promptFeedback?.blockReason || result?.candidates?.length !== 1) return null;
   const only = result.candidates[0];
   const parts = only?.content?.parts;
@@ -64,6 +64,9 @@ export function chatText(result) {
       Object.keys(parts[0] ?? {}).some(k => !["text","thought","thoughtSignature"].includes(k)) ||
       typeof parts[0]?.text !== "string") return null;
   const text = parts[0].text.trim();
+  // Direct replies are plain, inert text. Keep code comparisons and large numbers.
+  if (direct) return message(text,4096) &&
+    !/(?:https?|tel|mailto|data|javascript):|www\.|@/iu.test(text) ? text : null;
   if (!message(text,600) ||
       /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069<>@]|(?:https?|tel|mailto|data|javascript):|www\.|(?:\d[\s.-]*){7}/iu.test(text)) return null;
   return text;
@@ -118,30 +121,43 @@ const privateMarkers = [
   /私聊|聊天记录|聊天記錄|聊天紀錄|聊天原文|手帐|手帳|手账|日记|日記|隐私|隱私|保密|密码|密碼|口令|验证码|驗證碼|金鑰|密钥|密鑰|身份证|身分證|身份證|银行卡|銀行卡|账号|賬號|帳號|手机号|手機號|电话|電話|微信|邮箱|郵箱|電郵|住址|家庭地址|定位坐标|我(?:叫|姓|家住|住在|的名字|的地址|的爱人|的愛人|的男友|的女友|男朋友|女朋友)|经期|經期|月经|月經|病历|病歷|诊断|診斷|用药|用藥|吃什么药|吃什麼藥/iu,
   /チャット履歴|個人情報|私の(?:名前|住所|症状)|パスワード|暗証番号|メールアドレス|診断|処方|生理周期|일기|대화 (?:내용|기록)|개인정보|비밀번호|전화번호|계좌번호|이메일|내 주소|제 이름|내 이름|진단|생리 주기|처방/iu,
 ];
+// Multiline questions are allowed in the new channel. Check the joined form
+// too so splitting a credential or a personal marker cannot hide it.
+function directLine(value) {
+  if (!message(value,1200) || value !== value.trim()) return false;
+  const normalized = value.normalize("NFKC");
+  return [" ", ""].every(separator => {
+    const line = normalized.replace(/[\t\n]+/g, separator);
+    return message(line,1200) && !privateMarkers.some(pattern => pattern.test(line));
+  });
+}
 function publicLine(value) {
   if (!message(value,600) || value !== value.trim()) return false;
   const normalized = value.normalize("NFKC");
   return message(normalized,600) && !privateMarkers.some(pattern => pattern.test(normalized));
 }
 
-export function validateQuestion(body) {
+export function validateQuestion(body, direct = false) {
+  const allowed = direct ? directLine : publicLine;
   if (!objectWith(body,"context,language,question,tone") || !languages.has(body.language) ||
-      !tones.has(body.tone) || !publicLine(body.question) || !Array.isArray(body.context) ||
-      body.context.length > 2 || !body.context.every(publicLine)) return null;
+      !tones.has(body.tone) || !allowed(body.question) || !Array.isArray(body.context) ||
+      body.context.length > 2 || !body.context.every(allowed)) return null;
   const {language, tone, question, context} = body;
   return {language, tone, question, context};
 }
 
-export function questionPrompt({language,tone,question,context}) {
+export function questionPrompt({language,tone,question,context}, direct = false) {
   const parts = context.map(text => ({text:"Earlier public question: " + text}));
   parts.push({text:question});
   return {
     systemInstruction: {parts:[{text:"You are an AI assistant for general questions. " +
       "Answer the last question naturally, using the earlier questions only for context. " +
       "Respond in " + languages.get(language) + " unless asked for another language. " + tones.get(tone) +
-      " Use plain text, under 400 characters. Do not give medical advice, diagnose, solicit or repeat private details, " +
+      (direct ? " Answer general questions on any subject, including creative writing, technical questions and code. " +
+        "Be concise, using plain text and at most 2400 characters. " : " Use plain text, under 400 characters. ") +
+      "Do not give medical advice, diagnose, solicit or repeat private details, " +
       "or make up live data. You cannot access apps, records, messages or tools. No links or contact details."}]},
     contents: [{role:"user",parts}],
-    generationConfig:{candidateCount:1,maxOutputTokens:768}
+    generationConfig:{candidateCount:1,maxOutputTokens:direct ? 2048 : 768}
   };
 }

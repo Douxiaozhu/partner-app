@@ -1320,7 +1320,7 @@ public final class MainActivity extends Activity {
 
     private void ideaHub() {
         detail(t("AI 灵感"), (area, route) -> {
-            entry(area, t("AI 聊天"), t("聊聊约会、相处和想说的话"), R.drawable.ic_sparkle, () -> {
+            entry(area, t("AI 聊天"), t(AccountActivity.chatBuild(this)!=null?"Gemini 在线聊天":"聊聊约会、相处和想说的话"), R.drawable.ic_sparkle, () -> {
                 if (privateReady() && !onboardingRequired && !model.archived()) {
                     detail(t("AI 聊天"), (body, page) -> aiChat = new AIChatPage(body, page));
                 }
@@ -1342,6 +1342,7 @@ public final class MainActivity extends Activity {
 // Hosted on the same private navigation stack as AI ideas. No message
     // persistence, partner chat transport, automatic uploads or record mutations.
     private final class AIChatPage {
+        final AIChat.Pilot build=AccountActivity.chatBuild(MainActivity.this);
         final RouteHandle page;
         final DiaryStore book=disk;
         final LinearLayout body, chips=row(), bottom=column(), messages=column();
@@ -1471,10 +1472,10 @@ public final class MainActivity extends Activity {
             for(AIChat.Channel mode:AIChat.Channel.values()) if(mode.available()){
                 modes.add(mode); rows.add((mode==channel && pilot==null?"✓  ":"")+t(mode.title));
             }
-            boolean privateBuild=invite()!=null;
-            if(privateBuild)rows.add((pilot!=null && pilot.automatic?"✓  ":"")+t("Gemini 私人内测"));
-            rows.add((pilot!=null && !pilot.automatic?"✓  ":"")+t("按设备授权（美国或日本）"));
-            boolean offlinePreview=channel!=AIChat.Channel.ORIGINAL;
+            boolean privateBuild=build!=null || invite()!=null;
+            if(privateBuild)rows.add((asking()?"✓  ":"")+t(build!=null?"Gemini 在线聊天":"Gemini 私人内测"));
+            if(build==null)rows.add((pilot!=null && !pilot.automatic?"✓  ":"")+t("按设备授权（美国或日本）"));
+            boolean offlinePreview=build==null && channel!=AIChat.Channel.ORIGINAL;
             if(offlinePreview)rows.add(t("离线预览原文"));
             rows.add(t("清空对话"));
             show(new PrivateBuilder().setTitle(t("回答方式")).setItems(rows.toArray(new String[0]),(d,i)->{
@@ -1488,7 +1489,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 int manual=modes.size()+(privateBuild?1:0);
-                if(i==manual) { setupPilot();return; }
+                if(build==null && i==manual) { setupPilot();return; }
                 if(offlinePreview && i==manual+1) {
                     if(input().isEmpty()){toast(t("请先在输入框中写一条消息。"));return;}
                     show(new PrivateBuilder().setTitle(t("离线预览原文"))
@@ -1516,6 +1517,10 @@ public final class MainActivity extends Activity {
         }
         boolean asking(){return pilot!=null && pilot.automatic;}
         String blocked(String text) {
+            if(pilot!=null && pilot.direct) {
+                if(text.length()>1200)return "这段文字较长，请复制需要的部分，最多 1200 个字符。";
+                return AIChat.Question.allowed(text,true)?null:"请去掉私人信息、凭据或链接后再发送。";
+            }
             if(text.length()>600)return "请将普通问题缩短到 600 个字符以内。";
             return AIChat.Question.allowed(text)?null:"请改成不含隐私、链接或换行的普通问题。未发送。";
         }
@@ -1532,8 +1537,8 @@ public final class MainActivity extends Activity {
             add.setVisibility(asking()?View.GONE:View.VISIBLE);
         }
         void selectPrivateChat() {
-            AIChat.Pilot access=null;
-            try {
+            AIChat.Pilot access=build;
+            if(build==null)try {
                 String session=new SharedSecureStore(getApplicationContext()).get("last_session");
                 if(session!=null) {
                     String ticket=invite();
@@ -1655,7 +1660,8 @@ public final class MainActivity extends Activity {
                 bottom.addView(cell,-1,-2);gap(bottom,10);
             }
             if(pilot!=null) {
-                if(pilot.automatic)hint(bottom,t("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"));
+                if(pilot.direct)hint(bottom,t("仅限在美国或日本的成年开发人员内测。"));
+                else if(pilot.automatic)hint(bottom,t("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"));
                 hint(bottom,t(asking()?"Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。":
                     "Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"));
             } else if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("原文发送尚未启用。本机回复不会把文字传给 Gemini。"));
@@ -1665,7 +1671,7 @@ public final class MainActivity extends Activity {
         }
         void refresh() {
             updateTone();
-            notice.setText((pilot==null?t(channel.title):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+"\n"+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
+            notice.setText((pilot==null?t(channel.title):pilot.direct?t("Gemini 在线聊天"):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+"\n"+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
                 asking()?"发送本次提问和最近两条问题。请勿输入私人信息。":
                 channel==AIChat.Channel.GUIDED?"只发送通用选项，原文留在本机。":
                 "只有确认过的原文会发给 Gemini。退出本页会清空对话。"));
@@ -1763,12 +1769,16 @@ public final class MainActivity extends Activity {
                 int problem=0;
                 AIChat.Answer answer=null;
                 try {
-                    SharedSecureStore vault=new SharedSecureStore(getApplicationContext());
-                    String session=vault.get("last_session");
-                    if(session==null)throw new PartnerAI.Problem(401);
-                    AIChat.Answer result=PartnerAI.chat(request,new JSONObject(session).optString("token"));
-                    if(!session.equals(vault.get("last_session")))throw new PartnerAI.Problem(401);
-                    answer=result;
+                    if(request.direct()) {
+                        answer=PartnerAI.chat(request,null);
+                    } else {
+                        SharedSecureStore vault=new SharedSecureStore(getApplicationContext());
+                        String session=vault.get("last_session");
+                        if(session==null)throw new PartnerAI.Problem(401);
+                        AIChat.Answer result=PartnerAI.chat(request,new JSONObject(session).optString("token"));
+                        if(!session.equals(vault.get("last_session")))throw new PartnerAI.Problem(401);
+                        answer=result;
+                    }
                 } catch(PartnerAI.Problem error){problem=error.status;}
                 catch(Exception unavailable){problem=503;}
                 final int code=problem;
@@ -1777,7 +1787,7 @@ public final class MainActivity extends Activity {
                     if(ticket!=current || !ready())return;
                     if(reply==null){
                         cancel(true);
-                        issue=code==403 && pilot!=null && pilot.automatic ?
+                        issue=request.direct() ? AIChat.error(code==401?403:code) : code==403 && pilot!=null && pilot.automatic ?
                             "请检查所在地区和设备授权。邀请可能已过期或被另一台设备使用，可切换到本机回复。" : AIChat.error(code);
                     }
                     else {

@@ -44,3 +44,7 @@ assert 'issue=blocked(question);' in submit
 assert submit.index('AIChat.Request.ask(language,question,publicQuestions') < submit.index('AIChat.select(language,question')
 assert 'if(publicQuestions.size()>2)publicQuestions.remove(0);' in chat
 print("PASS: private QA composer isolated from imported records and on-device drafts")
+
+assert 'if(request.direct())' in chat and 'answer=PartnerAI.chat(request,null)' in chat
+assert 'if(build==null)rows.add' in chat
+print("PASS: private build skips account and activation flows")

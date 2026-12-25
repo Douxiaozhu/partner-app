@@ -2,13 +2,24 @@
 
 [项目介绍](README.md) · [按版本找下载、源码和构建号](docs/versions/README.md) · [公开附件与 SHA-256](docs/versions/assets.csv)
 
-**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.21 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
+**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.22 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
 
 早期 iPhone 和 Android 分别编号。例如，iPhone 1.12 与 Android 2.1 属于同一轮同步试验。同名 APK 可能对应不同构建，需核对包名、versionCode 和签名。
 
 [早期合辑](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [合辑内部文件清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
 版本说明优先采用当时随工程提供的 README 和 RELEASE。标注「源码对照」的内容来自文件或配置比较。若只留下安装包，可核对清单和相邻版本资料，无法据此还原每项改动。
+
+## 2.7.22 · 私人包直接聊天
+
+[iPhone 61](ios/RELEASE-2.7.22.md) 与 [Android 体验版 65](android/RELEASE-2.7.22.md) 保留原应用标识。仅更新独立的 [AI 测试 Worker](server/ai/FREE.md)，原安装授权和手动话题接口继续供旧包使用。
+
+- 手机点发送后直接请求 Cloudflare，Worker 核对内部构建标识后调用 Gemini，返回纯文本。没有账号查询、设备注册或预先激活。注册和登录页也可直接进入。
+- 支持多行问题和更长的回答。免费项目配额、隐私筛查和两条问题的上下文保留。测试包限美国和日本成年开发人员，不得转发。
+- **繁體中文**　內部測試包可直接提問。免登入或綁定裝置，支援多行文字。
+- **English**　The internal build supports multiline questions before sign-in, without invitations or device registration.
+- **日本語**　内部テスト版ではログインや端末登録をせずに複数行の質問を送信できます。
+- **한국어**　내부 테스트 버전에서 로그인이나 기기 등록 없이 여러 줄로 질문할 수 있어요.
 
 ## 2.7.21 · 免费内测服务端更新
 

@@ -13,6 +13,8 @@ enabled = false
 PILOT_ENABLED = "false"
 INSTALL_ENABLED = "false"
 QUESTIONS_ENABLED = "false"
+# Direct chat also requires CHAT_BUILD_SHA256 from private packaging. Never put the build token here.
+DIRECT_ENABLED = "false"
 GEMINI_SERVICE_TIER = "free"
 ORIGINAL_TEXT_ENABLED = "false"
 

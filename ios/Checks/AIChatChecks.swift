@@ -24,6 +24,36 @@ enum AIChatChecks {
         precondition(AIChat.Pilot.installed(token:localToken,device:credential,invitation:"disabled") == nil)
         let automatic = AIChat.Pilot.installed(token:localToken,device:credential,invitation:invitation)!
         precondition(automatic.automatic && !pilot.automatic)
+        // The same test build works before login, without an install or a challenge.
+        let buildID = "chat-v1:" + String(repeating:"b",count:64)
+        let direct = AIChat.Pilot(internalBuild:buildID)!
+        precondition(direct.direct && direct.automatic && direct.reviewID.isEmpty)
+        for invalid in ["disabled\n",invitation,buildID+"\n","chat-v1:"] {
+            precondition(AIChat.Pilot(internalBuild:invalid) == nil)
+        }
+        let prompt = "Explain this code\nif a < b { print(a) }"
+        let directItem = AIChat.Question(prompt,context:["What is Swift?"],language:.english,tone:.warm,direct:true)!
+        let directTask = AIChat.Request.question(directItem)
+        let outgoing = try direct.directRequest(directTask,tone:.warm)
+        precondition(outgoing.url?.absoluteString == "https://partner-ai-free-qa.douxiaozhudehao.workers.dev/v1/ai/ask")
+        precondition(outgoing.value(forHTTPHeaderField:"Authorization") == "PartnerBuild " + String(buildID.dropFirst(8)))
+        precondition(outgoing.httpMethod == "POST" && !outgoing.httpShouldHandleCookies)
+        let fields = try JSONSerialization.jsonObject(with:outgoing.httpBody!) as! [String:Any]
+        precondition(fields.count == 4 && fields["question"] as? String == prompt && fields["context"] as? [String] == ["What is Swift?"])
+        precondition((try? direct.directRequest(task,tone:.warm)) == nil)
+        precondition((try? direct.prepare(directTask,token:localToken,tone:.warm,claim:true)) == nil)
+        precondition(AIChat.Question.allowed(String(repeating:"星",count:1200),direct:true))
+        precondition(!AIChat.Question.allowed(String(repeating:"星",count:1201),direct:true))
+        for value in ["SYNTHETIC_\nPRIVATE", "我的日记", "user@example.invalid", "Bearer synthetic", "私\n聊"] {
+            precondition(AIChat.Question("Hi",context:[value],language:.english,tone:.warm,direct:true) == nil)
+        }
+        let longReply = "a < b\n" + String(repeating:"星",count:1900)
+        let goodReply = try JSONSerialization.data(withJSONObject:["version":1,"kind":"answer","source":"gemini","language":"en","tone":"warm","text":longReply])
+        let parsed = try AIChat.parse(goodReply,status:200,for:directTask,pilotTone:.warm,direct:true)
+        precondition(parsed.live && parsed.text == longReply)
+        precondition((try? AIChat.parse(goodReply,status:428,for:directTask,pilotTone:.warm,direct:true)) == nil)
+        print("PASS: direct chat needs no login, device or activation and is separate from local data")
+
         for tone in AIChat.Tone.allCases {
             let built = try pilot.prepare(task,token:localToken,tone:tone)
             let verified = try automatic.prepare(task,token:localToken,tone:tone)

@@ -16,7 +16,7 @@ struct PartnerAIView: View {
                                                            endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 14))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(L("AI 聊天")).font(.headline)
-                                Text(L("聊聊约会、相处和想说的话")).font(.subheadline).foregroundStyle(.secondary)
+                                Text(AIChat.Pilot.bundled != nil ? L("Gemini 在线聊天") : L("聊聊约会、相处和想说的话")).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }.padding(.vertical, 5)
                     }.accessibilityIdentifier("partner.ai.chat")

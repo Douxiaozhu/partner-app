@@ -40,12 +40,40 @@ enum AIChat {
         var title: String { self == .usa ? L("美国（US）") : L("日本（JP）") }
     }
 
-    /// A private QA capability scoped to one login and one Workers subdomain.
-    /// The private build uses a random device credential. Never transmit the local login token.
+    /// New internal packages use one revocable build marker. Older packages may
+    /// still use their own device ticket or manually reviewed session.
     struct Pilot {
         let origin, reviewID: String
-        private let device, ticket: String?
-        var automatic: Bool { device != nil }
+        private let device, ticket, build: String?
+        var direct: Bool { build != nil }
+        var automatic: Bool { direct || device != nil }
+
+        // A versioned format keeps legacy one-time invitations out of direct chat.
+        static let bundled: Pilot? = {
+            guard let url = Bundle.main.url(forResource:"PartnerQAInvite",withExtension:"txt"),
+                  let value = try? String(contentsOf:url,encoding:.utf8) else { return nil }
+            return Pilot(internalBuild:value)
+        }()
+        init?(internalBuild value:String) {
+            guard value.range(of:#"\Achat-v1:[0-9a-f]{64}\z"#,options:.regularExpression) != nil else { return nil }
+            build = String(value.dropFirst(8))
+            origin = "https://partner-ai-free-qa." + Self.qaSubdomain + ".workers.dev"
+            device = nil
+            ticket = nil
+            reviewID = ""
+        }
+        func directRequest(_ input:Request, tone:Tone) throws -> URLRequest {
+            guard let build, case let .question(item) = input, item.tone == tone.rawValue,
+                  let url = URL(string:origin + "/v1/ai/ask") else { throw Failure(status:403) }
+            var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
+            request.httpMethod = "POST"
+            request.httpShouldHandleCookies = false
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.setValue("PartnerBuild " + build,forHTTPHeaderField:"Authorization")
+            request.httpBody = try JSONEncoder().encode(item)
+            return request
+        }
+
         static func installed(token:String?, device:String, invitation:String) -> Pilot? {
             guard device.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil,
                   invitation.range(of:#"\A[0-9a-f]{64}\z"#,options:.regularExpression) != nil,
@@ -62,6 +90,7 @@ enum AIChat {
         }
         private init?(slug:String, token:String?, device:String?, ticket:String?) {
             guard device == nil || slug == Self.qaSubdomain else { return nil }
+            build = nil
             self.device = device
             self.ticket = ticket
             guard slug.range(of:#"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z"#,options:.regularExpression) != nil,
@@ -79,6 +108,7 @@ enum AIChat {
             return "PartnerQA " + tag.map { String(format:"%02x",$0) }.joined()
         }
         func prepare(_ input:Request, token:String, tone:Tone, claim:Bool = false) throws -> URLRequest {
+            guard !direct else { throw Failure(status:403) }
             let path: String, body: Data
             switch input {
             case let .guided(choice,language):
@@ -245,7 +275,19 @@ enum AIChat {
             #"私聊|聊天记录|聊天記錄|聊天紀錄|聊天原文|手帐|手帳|手账|日记|日記|隐私|隱私|保密|密码|密碼|口令|验证码|驗證碼|金鑰|密钥|密鑰|身份证|身分證|身份證|银行卡|銀行卡|账号|賬號|帳號|手机号|手機號|电话|電話|微信|邮箱|郵箱|電郵|住址|家庭地址|定位坐标|我(?:叫|姓|家住|住在|的名字|的地址|的爱人|的愛人|的男友|的女友|男朋友|女朋友)|经期|經期|月经|月經|病历|病歷|诊断|診斷|用药|用藥|吃什么药|吃什麼藥"#,
             #"チャット履歴|個人情報|私の(?:名前|住所|症状)|パスワード|暗証番号|メールアドレス|診断|処方|生理周期|일기|대화 (?:내용|기록)|개인정보|비밀번호|전화번호|계좌번호|이메일|내 주소|제 이름|내 이름|진단|생리 주기|처방"#,
         ].map { try? NSRegularExpression(pattern:$0,options:.caseInsensitive) }
-        static func allowed(_ value:String) -> Bool {
+        static func allowed(_ value:String, direct:Bool = false) -> Bool {
+            if direct {
+                guard AIChat.safe(value,max:1200), value == value.trimmingCharacters(in:.whitespacesAndNewlines) else { return false }
+                let normalized = value.precomposedStringWithCompatibilityMapping
+                return [" ",""].allSatisfy { separator in
+                    let line = normalized.replacingOccurrences(of:#"[\t\n]+"#,with:separator,options:.regularExpression)
+                    let range = NSRange(line.startIndex...,in:line)
+                    return AIChat.safe(line,max:1200) && markers.allSatisfy { marker in
+                        guard let marker else { return false }
+                        return marker.firstMatch(in:line,range:range) == nil
+                    }
+                }
+            }
             guard value.utf16.count <= 600, value == value.trimmingCharacters(in:.whitespacesAndNewlines),
                   AIChat.safe(value,max:600) else { return false }
             let line = value.precomposedStringWithCompatibilityMapping
@@ -255,8 +297,9 @@ enum AIChat {
                 return marker.firstMatch(in:line,range:range) == nil
             }
         }
-        init?(_ value:String, context:[String], language:SupportedLocale, tone:Tone) {
-            guard Self.allowed(value), context.count <= 2, context.allSatisfy(Self.allowed) else { return nil }
+        init?(_ value:String, context:[String], language:SupportedLocale, tone:Tone, direct:Bool = false) {
+            guard Self.allowed(value,direct:direct), context.count <= 2,
+                  context.allSatisfy({ Self.allowed($0,direct:direct) }) else { return nil }
             self.language = language.rawValue
             self.tone = tone.rawValue
             self.question = value
@@ -301,16 +344,22 @@ enum AIChat {
         let live: Bool
     }
     private struct Version: Decodable { let version: Int }
-    static func parse(_ data: Data, status: Int, for request: Request, pilotTone: Tone? = nil) throws -> Answer {
+    static func parse(_ data: Data, status: Int, for request: Request, pilotTone: Tone? = nil, direct: Bool = false) throws -> Answer {
         guard status == 200 else { throw Failure(status:status) }
         let bad = Failure(status:502)
-        guard data.count <= 4096, let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+        guard data.count <= (direct ? 24576 : 4096), let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
               (try? JSONDecoder().decode(Version.self,from:data).version) == 1,
               json["language"] as? String == request.language else { throw bad }
         switch request {
         case let .question(item):
             guard let pilotTone, pilotTone.rawValue == item.tone, json.count == 6,
                   json["kind"] as? String == "answer", json["tone"] as? String == item.tone else { throw bad }
+            if direct {
+                guard json["source"] as? String == "gemini", let value = json["text"] as? String,
+                      safe(value,max:4096), value.range(of:#"(?i)@|(?:https?|tel|mailto|data|javascript):|www\."#,
+                                                      options:.regularExpression) == nil else { throw bad }
+                return Answer(text:value,live:true)
+            }
         case let .guided(choice, lang):
             if let pilotTone {
                 guard json["tone"] as? String == pilotTone.rawValue, json["source"] as? String == "gemini" else { throw bad }
@@ -330,6 +379,13 @@ enum AIChat {
     }
     static func remote(_ input: Request, token: String?, pilot: Pilot? = nil, tone: Tone = .warm) async throws -> Answer {
         if let pilot {
+            if pilot.direct {
+                let request = try pilot.directRequest(input,tone:tone)
+                try Task.checkCancellation()
+                let (bytes,response) = try await SyncPilotWire.boundedData(for:request,limit:24576)
+                guard let http = response as? HTTPURLResponse, http.url == request.url else { throw Failure(status:503) }
+                return try parse(bytes,status:http.statusCode,for:input,pilotTone:tone,direct:true)
+            }
             guard let token else { throw Failure(status:401) }
             for claim in [false,true] {
                 let request = try pilot.prepare(input,token:token,tone:tone,claim:claim)

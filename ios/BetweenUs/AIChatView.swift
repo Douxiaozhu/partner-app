@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AIChatView: View {
+    var allowRecords = true
     @Environment(DiaryStore.self) private var store: DiaryStore?
     @EnvironmentObject private var account: PartnerAccount
     @Environment(\.scenePhase) private var scene
@@ -16,6 +17,7 @@ struct AIChatView: View {
     @State private var history = [AIChat.Pair]()
     @State private var publicQuestions = [String]()
     @State private var otherDraft = ""
+    private var direct: Bool { pilot?.direct == true }
     private var asking: Bool { pilot?.automatic == true }
     @State private var choice: AIChat.Selection?
     @State private var job: Task<Void, Never>?
@@ -33,6 +35,7 @@ struct AIChatView: View {
     private let tint = Color(red: 0.37, green: 0.31, blue: 0.84)
     private var modeName: String {
         guard let pilot else { return channel.title }
+        if pilot.direct { return L("Gemini 在线聊天") }
         return pilot.automatic ? L("Gemini 私人内测") : L("Gemini 免费内测")
     }
     private var notice: String {
@@ -46,6 +49,10 @@ struct AIChatView: View {
 
     private var blocked: String? {
         guard asking, !text.isEmpty else { return nil }
+        if direct {
+            if text.utf16.count > 1200 { return L("这段文字较长，请复制需要的部分，最多 1200 个字符。") }
+            return AIChat.Question.allowed(text,direct:true) ? nil : L("请去掉私人信息、凭据或链接后再发送。")
+        }
         if text.utf16.count > 600 { return L("请将普通问题缩短到 600 个字符以内。") }
         return AIChat.Question.allowed(text) ? nil : L("请改成不含隐私、链接或换行的普通问题。未发送。")
     }
@@ -132,21 +139,29 @@ struct AIChatView: View {
                             }.disabled(!mode.available || job != nil)
                         }
                     }
-                    if hasPrivateBuild {
+                    if let build = AIChat.Pilot.bundled {
+                        Button {
+                            usePrivateChat()
+                        } label: {
+                            Label(L("Gemini 在线聊天"),systemImage:pilot?.direct == true ? "checkmark" : "globe")
+                        }.disabled(job != nil || pilot?.origin == build.origin)
+                    } else if hasPrivateBuild {
                         Button {
                             usePrivateChat()
                         } label: {
                             Label(L("Gemini 私人内测"),systemImage:pilot?.automatic == true ? "checkmark" : "lock.shield")
                         }.disabled(job != nil || account.session == nil)
                     }
-                    Button {
-                        writing = false
-                        country = nil
-                        setup = true
-                    } label: {
-                        Label(L("按设备授权（美国或日本）"),systemImage:pilot?.automatic == false ? "checkmark" : "lock.shield")
-                    }.disabled(job != nil)
-                    if channel != .original {
+                    if AIChat.Pilot.bundled == nil {
+                        Button {
+                            writing = false
+                            country = nil
+                            setup = true
+                        } label: {
+                            Label(L("按设备授权（美国或日本）"),systemImage:pilot?.automatic == false ? "checkmark" : "lock.shield")
+                        }.disabled(job != nil)
+                    }
+                    if channel != .original && !direct {
                         Button(L("离线预览原文"),systemImage:"doc.text.magnifyingglass") {
                             guard !text.isEmpty else { issue = L("请先在输入框中写一条消息。"); return }
                             writing = false
@@ -163,7 +178,7 @@ struct AIChatView: View {
         } message: { Text(L("只清空本页的问答和草稿。")) }
         .sheet(isPresented:$setup) { pilotSetup }
         .sheet(isPresented:$showSources) {
-            if let store { ChatSourcePicker(snapshot:store.snapshot,insert:insert) }
+            if allowRecords, !asking, let store { ChatSourcePicker(snapshot:store.snapshot,insert:insert) }
         }
         .sheet(isPresented:Binding(get:{pending != nil},set:{if !$0 { pending = nil }})) {
             if let original = pending {
@@ -272,7 +287,11 @@ struct AIChatView: View {
             if let pilot {
                 VStack(spacing:4) {
                     if pilot.automatic {
-                        Text(L("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"))
+                        if pilot.direct {
+                            Text(L("仅限在美国或日本的成年开发人员内测。"))
+                        } else {
+                            Text(L("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"))
+                        }
                         Text(L("Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。"))
                     } else {
                         Text(L("Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"))
@@ -317,7 +336,7 @@ struct AIChatView: View {
     }
     private var composer: some View {
         HStack(alignment:.bottom,spacing:10) {
-            if store != nil && !asking {
+            if allowRecords && store != nil && !asking {
                 Button { writing = false; showSources = true } label: {
                     Image(systemName:"plus").font(.title3).frame(width:44,height:44)
                         .background(Color(uiColor:.secondarySystemGroupedBackground),in:Circle())
@@ -363,7 +382,9 @@ struct AIChatView: View {
         guard job == nil else { return }
         issue = nil
         var access: AIChat.Pilot?
-        if let token = account.session?.token,
+        if let build = AIChat.Pilot.bundled {
+            access = build
+        } else if let token = account.session?.token,
            let url = Bundle.main.url(forResource:"PartnerQAInvite",withExtension:"txt"),
            let invitation = try? String(contentsOf:url,encoding:.utf8), invitation.utf8.count == 64 {
             let slot = "partner-ai-install-v1"
@@ -405,8 +426,8 @@ struct AIChatView: View {
             return
         }
         if asking {
-            guard let item = AIChat.Question(question,context:publicQuestions,language:AppCopy.current,tone:tone) else {
-                issue = L("请改成不含隐私、链接或换行的普通问题。未发送。")
+            guard let item = AIChat.Question(question,context:publicQuestions,language:AppCopy.current,tone:tone,direct:direct) else {
+                issue = direct ? L("请去掉私人信息、凭据或链接后再发送。") : L("请改成不含隐私、链接或换行的普通问题。未发送。")
                 return
             }
             send(question,request:.question(item),selection:nil)
@@ -429,13 +450,13 @@ struct AIChatView: View {
     }
     private func send(_ question:String,request:AIChat.Request,selection:AIChat.Selection?) {
         guard job == nil, request.channel == channel, channel.available || (pilot != nil && channel == .guided) else { return }
-        let session = account.session, access = pilot, requestedTone = tone
+        let session = direct ? nil : account.session, access = pilot, requestedTone = tone
         draft = ""
         append(question,source:nil)
         job = Task { @MainActor in
             do {
                 let answer = try await AIChat.remote(request,token:session?.token,pilot:access,tone:requestedTone)
-                guard !Task.isCancelled, session == account.session else { return }
+                guard !Task.isCancelled, access?.direct == true || session == account.session else { return }
                 job = nil
                 if case let .question(item) = request {
                     publicQuestions = Array((item.context + [item.question]).suffix(2))
@@ -447,9 +468,11 @@ struct AIChatView: View {
                 topicsVisible = false
                 append(answer.text,source:answer.live ? "Gemini" : L("本机模拟回复"))
             } catch {
-                guard !Task.isCancelled, session == account.session else { return }
+                guard !Task.isCancelled, access?.direct == true || session == account.session else { return }
                 stop(restore:true)
-                if pilot?.automatic == true, (error as? AIChat.Failure)?.status == 403 {
+                if access?.direct == true, [401,403].contains((error as? AIChat.Failure)?.status ?? 0) {
+                    issue = AIChat.Failure(status:403).message
+                } else if pilot?.automatic == true, (error as? AIChat.Failure)?.status == 403 {
                     issue = L("请检查所在地区和设备授权。邀请可能已过期或被另一台设备使用，可切换到本机回复。")
                 } else {
                     issue = (error as? AIChat.Failure)?.message ?? L("在线回复暂不可用，请稍后重试。")

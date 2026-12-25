@@ -39,6 +39,16 @@ async function installation(auth, env, country, now) {
   };
 }
 
+// Internal release channel only. Shared by both test packages, never derived from
+// a phone, account, installation, IP address or Partner session. No enrollment.
+async function checkBuild(auth, env, country) {
+  const match = /^PartnerBuild ([a-f0-9]{64})$/.exec(auth);
+  if (!match) fail(401,"invalid_build");
+  if (env.DIRECT_ENABLED !== "true" || !["JP","US"].includes(country) ||
+      !/^[0-9a-f]{64}$/.test(env.CHAT_BUILD_SHA256 ?? "") ||
+      await digest("chat-build-v1:" + match[1]) !== env.CHAT_BUILD_SHA256) fail(403,"local_only");
+}
+
 export function createPilot(send = fetch, clock = Date.now) {
   return {
     async fetch(request, env) {
@@ -48,35 +58,45 @@ export function createPilot(send = fetch, clock = Date.now) {
             !/^partner-ai-free-qa\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(url.hostname))
           fail(400, "invalid_request");
         if (url.pathname === "/v1/ai/health" && request.method === "GET") return reply({ok:true});
-        const ask = url.pathname === "/v1/ai/install/ask";
-        const deviceChat = ask || url.pathname === "/v1/ai/install/chat";
-        if (!deviceChat && url.pathname !== "/v1/ai/chat") fail(404, "not_found");
+        const direct = url.pathname === "/v1/ai/ask";
+        const ask = direct || url.pathname === "/v1/ai/install/ask";
+        const deviceChat = !direct && (ask || url.pathname === "/v1/ai/install/chat");
+        if (!direct && !deviceChat && url.pathname !== "/v1/ai/chat") fail(404, "not_found");
         if (request.method !== "POST") fail(405, "method_not_allowed");
         const auth = request.headers.get("Authorization") ?? "";
-        if (!deviceChat && !/^PartnerQA [0-9a-f]{64}$/.test(auth)) fail(401,"approval_required");
+        if (!direct && !deviceChat && !/^PartnerQA [0-9a-f]{64}$/.test(auth)) fail(401,"approval_required");
         if (deviceChat && !auth) fail(401,"approval_required");
         if ((ask && env.QUESTIONS_ENABLED !== "true") || !env.GEMINI_API_KEY || env.GEMINI_SERVICE_TIER !== "free" ||
             env.ORIGINAL_TEXT_ENABLED !== "false" || env.PILOT_ENABLED !== "true") fail(403,"local_only");
-        const {subject,install} = deviceChat
-          ? await installation(auth,env,request.cf?.country,clock())
-          : {subject:(await digest(auth)).slice(0,32)};
-        if (!deviceChat && !reviewed(env.PILOT_REVIEW,request.cf?.country,subject,clock())) fail(403,"local_only");
-        const body = await timed(2500, () => readJSON(request, ask ? 8192 : 512, 400));
-        const input = ask ? validateQuestion(body) : validatePilot(body);
+        let legacy;
+        if (direct) {
+          await checkBuild(auth,env,request.cf?.country);
+        } else {
+          const {subject,install} = deviceChat
+            ? await installation(auth,env,request.cf?.country,clock())
+            : {subject:(await digest(auth)).slice(0,32)};
+          if (!deviceChat && !reviewed(env.PILOT_REVIEW,request.cf?.country,subject,clock())) fail(403,"local_only");
+          legacy = {subject, install, charge:0, ceiling:0, pilot:true};
+        }
+        const limit = direct ? 16384 : ask ? 8192 : 512;
+        const body = await timed(2500, () => readJSON(request, limit, 400));
+        const input = ask ? validateQuestion(body,direct) : validatePilot(body);
         if (!input) fail(400,"invalid_request");
-        const authorization = env.QUOTA.get(env.QUOTA.idFromName("free-qa-v1"));
-        const receipt = await timed(2000, signal => authorization.fetch("https://quota.internal/reserve", {
-          method:"POST", signal, body: JSON.stringify({subject, install, charge:0, ceiling:0, pilot:true})
-        }));
-        // Only this pre-inference challenge permits a single automatic resubmission.
-        if (deviceChat && receipt.status === 428) fail(428,"invite_required");
-        if (receipt.status === 403) fail(403,"local_only");
-        if (receipt.status === 429) fail(429,"limited");
-        if (receipt.status !== 200) fail(503,"unavailable");
+        if (legacy) {
+          const authorization = env.QUOTA.get(env.QUOTA.idFromName("free-qa-v1"));
+          const receipt = await timed(2000, signal => authorization.fetch("https://quota.internal/reserve", {
+            method:"POST", signal, body: JSON.stringify(legacy)
+          }));
+          // Only this pre-inference challenge permits a single automatic resubmission.
+          if (deviceChat && receipt.status === 428) fail(428,"invite_required");
+          if (receipt.status === 403) fail(403,"local_only");
+          if (receipt.status === 429) fail(429,"limited");
+          if (receipt.status !== 200) fail(503,"unavailable");
+        }
         const project = {GEMINI_MODEL:model,GEMINI_API_KEY:env.GEMINI_API_KEY};
-        const prompt = ask ? questionPrompt(input) : chatPrompt(input);
-        const result = await timed(14000, signal => infer(project,send,prompt,signal,16384));
-        const text = chatText(result);
+        const prompt = ask ? questionPrompt(input,direct) : chatPrompt(input);
+        const result = await timed(14000, signal => infer(project,send,prompt,signal,direct ? 32768 : 16384));
+        const text = chatText(result,direct);
         if (text === null) fail(502,"unavailable");
         if (ask) return reply({version:1,kind:"answer",source:"gemini",language:input.language,tone:input.tone,text});
         return reply({version:1,kind:"chat",source:"gemini",...input,text});

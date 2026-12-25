@@ -658,6 +658,15 @@ struct AccountWelcomeView: View {
                 if stage == .identity || stage == .login {
                     secondary(stage == .identity ? "已有账号？去登录" : "没有账号？去注册",
                               id: "partner.account.changeMode") { change(stage == .identity ? .login : .identity) }
+                    if AIChat.Pilot.bundled != nil {
+                        NavigationLink {
+                            AIChatView(allowRecords:false)
+                        } label: {
+                            Label(L("Gemini 在线聊天"),systemImage:"bubble.left.and.bubble.right")
+                                .font(.subheadline.weight(.medium)).frame(minHeight:44)
+                        }
+                        .accessibilityIdentifier("partner.account.directChat")
+                    }
                     NavigationLink {
                         PartnerAIView(access: .preview)
                     } label: {

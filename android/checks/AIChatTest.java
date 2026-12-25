@@ -23,6 +23,32 @@ public final class AIChatTest {
         }
         AIChat.Pilot pilot=new AIChat.Pilot("example",localToken);
         String credential="c".repeat(64), invitation="d".repeat(64);
+        {
+        String build="chat-v1:"+"b".repeat(64);
+        AIChat.Pilot direct=AIChat.Pilot.bundled(new java.io.ByteArrayInputStream(build.getBytes(StandardCharsets.US_ASCII)));
+        check(direct!=null && direct.direct && direct.automatic && direct.reviewID.isEmpty());
+        for(String value:new String[]{"disabled\n",invitation,build+"\n","chat-v1:"}) {
+            check(AIChat.Pilot.bundled(new java.io.ByteArrayInputStream(value.getBytes(StandardCharsets.US_ASCII)))==null);
+        }
+        String code="Explain this code\nif a < b { print(a) }";
+        AIChat.Request one=AIChat.Request.ask("en",code,java.util.List.of("What is Swift?"),direct,"warm");
+        check(one.direct() && (direct.origin+one.pilotPath()).equals("https://partner-ai-free-qa.douxiaozhudehao.workers.dev/v1/ai/ask"));
+        check(direct.authorize(one,null).equals("PartnerBuild "+"b".repeat(64)));
+        check(one.payload().length()==4 && one.payload().getString("question").equals(code));
+        check(!one.payload().toString().contains(localToken) && !one.payload().toString().contains("b".repeat(64)));
+        try { direct.authorize(one,null,true); throw new AssertionError(); } catch(PartnerAI.Problem expected) {}
+        check(AIChat.Question.allowed("星".repeat(1200),true) && !AIChat.Question.allowed("星".repeat(1201),true));
+        for(String value:new String[]{"SYNTHETIC_\nPRIVATE","我的日记","user@example.invalid","Bearer synthetic","私\n聊"}) {
+            try { AIChat.Request.ask("en","Hi",java.util.List.of(value),direct,"warm");throw new AssertionError(); }
+            catch(IllegalArgumentException expected) {}
+        }
+        String longText="a < b\n"+"星".repeat(1900);
+        byte[] replyBytes=bytes(new JSONObject().put("version",1).put("source","gemini").put("kind","answer")
+            .put("language","en").put("tone","warm").put("text",longText));
+        check(one.parse(replyBytes,200).text.equals(longText));
+        reject(one,replyBytes,428);
+        System.out.println("PASS direct multiline chat before login without device registration or invitations");
+        }
         AIChat.Pilot automatic=AIChat.Pilot.installed(localToken,credential,invitation);
         check(automatic.automatic && !pilot.automatic && pilot.path().equals("/v1/ai/chat"));
         check((automatic.origin+automatic.path()).equals("https://partner-ai-free-qa.douxiaozhudehao.workers.dev/v1/ai/install/chat"));

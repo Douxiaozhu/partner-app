@@ -377,3 +377,92 @@ test("approved questions, topic chat and manual grants never spend the failed-au
   assert.equal((await qa(f,question,installAuth())).status,200);
   assert.equal(f.calls.length,94);
 });
+
+async function directFixture() {
+  const f=fixture();
+  const build="e".repeat(64);
+  delete f.env.PILOT_REVIEW;
+  delete f.env.QUOTA;
+  Object.assign(f.env,{DIRECT_ENABLED:"true", QUESTIONS_ENABLED:"true",
+    CHAT_BUILD_SHA256:await digest("chat-build-v1:"+build)});
+  f.direct=(data=question,overrides={})=>f.call({path:"ask",authorization:"PartnerBuild "+build,
+    country:"US",data,...overrides});
+  return f;
+}
+
+test("internal chat uses one model call without a session, device, invitation or database", async()=>{
+  const f=await directFixture();
+  const code="Explain this code\nif a < b { print(a) }";
+  const data={...question,language:"en",question:code,context:["What is Swift?"]};
+  const long="a < b\n"+"星".repeat(1900);
+  f.model=()=>Response.json({candidates:[{finishReason:"STOP",content:{parts:[{text:long}]}}]});
+  const r=await f.direct(data);
+  assert.equal(r.status,200);
+  assert.equal(r.headers.get("Cache-Control"),"no-store");
+  assert.deepEqual(await r.json(),{version:1,language:"en",kind:"answer",tone:"practical",source:"gemini",text:long});
+  assert.equal(f.calls.length,1);
+  assert.equal(f.reservations.length,0);
+  const {url,options}=f.calls[0];
+  assert.equal(url,"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent");
+  assert.equal(options.redirect,"error");
+  assert.deepEqual(Object.keys(options.headers).sort(),["Content-Type","x-goog-api-key"]);
+  assert.doesNotMatch(JSON.stringify(options),/PartnerBuild|PartnerDevice|invitation|CF-IPCountry|e{64}/);
+  const body=JSON.parse(options.body);
+  assert.equal(body.contents[0].parts.at(-1).text,code);
+  assert.equal(body.generationConfig.maxOutputTokens,2048);
+  assert.equal((await f.direct(data,{country:"JP"})).status,200);
+  assert.equal(f.calls.length,2);
+});
+
+test("direct channel stays closed by default and rejects missing, old or rotated markers",async()=>{
+  const f=await directFixture();
+  const toml=readFileSync(new URL("./wrangler.free.toml",import.meta.url),"utf8");
+  assert.match(toml,/DIRECT_ENABLED = "false"/);
+  for(const authorization of ["",auth,installAuth(),"Bearer "+"e".repeat(64),"PartnerBuild invalid"]) {
+    assert.equal((await f.direct(question,{authorization})).status,401);
+  }
+  for(const country of ["CN","GB","XX",null])assert.equal((await f.direct(question,{country})).status,403);
+  for(const [field,value] of Object.entries({GEMINI_SERVICE_TIER:"paid",DIRECT_ENABLED:"false",
+      QUESTIONS_ENABLED:"false",PILOT_ENABLED:"false",ORIGINAL_TEXT_ENABLED:"true",
+      GEMINI_API_KEY:"",CHAT_BUILD_SHA256:"a".repeat(64)})) {
+    const initial=f.env[field];f.env[field]=value;
+    assert.equal((await f.direct()).status,403);
+    f.env[field]=initial;
+  }
+  assert.equal((await f.direct(question,{path:"install/ask"})).status,401);
+  assert.equal((await f.direct(question,{path:"chat"})).status,401);
+  assert.equal(f.calls.length,0);
+});
+
+test("direct chat refuses records, sensitive input, forged context and extra fields before inference",async()=>{
+  const f=await directFixture();
+  const bad=JSON.parse(readFileSync(new URL("./question-vectors.json",import.meta.url))).bad;
+  for(const line of [...bad.filter(x=>!x.includes("\n")),"私\n聊","SYNTHETIC_\nPRIVATE","星".repeat(1201)]) {
+    for(const input of [{...question,question:line},{...question,context:[line]}]) {
+      const r=await f.direct(input);
+      assert.equal(r.status,400);
+      assert.deepEqual(await r.json(),{error:"invalid_request"});
+    }
+  }
+  for(const extra of [{context:["a","b","c"]},{context:[{role:"model",text:"answer"}]},
+        {account:"test"},{history:[]},{chat:"message"},{model:"test"},{photo:{}},{location:[]},{tone:"invalid"}]) {
+    assert.equal((await f.direct({...question,...extra})).status,400);
+  }
+  assert.equal(f.calls.length,0);
+  assert.equal((await f.direct({...question,question:"星".repeat(1200)})).status,200);
+});
+
+test("no local accepted-chat cap or automatic retry, upstream safety and errors are preserved",async()=>{
+  const f=await directFixture();
+  f.env.INGRESS.limit=async()=>({success:false});
+  for(let n=0;n<15;n++)assert.equal((await f.direct()).status,200);
+  assert.equal(f.calls.length,15);
+  f.model=()=>new Response("synthetic upstream details",{status:429});
+  const limited=await f.direct();
+  assert.equal(limited.status,429);
+  assert.deepEqual(await limited.json(),{error:"limited"});
+  assert.equal(f.calls.length,16);
+  f.model=()=>Response.json({promptFeedback:{blockReason:"SAFETY"}});
+  assert.equal((await f.direct()).status,502);
+  assert.equal(f.calls.length,17);
+});
