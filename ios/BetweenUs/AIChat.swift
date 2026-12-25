@@ -70,7 +70,9 @@ enum AIChat {
             request.httpShouldHandleCookies = false
             request.setValue("application/json",forHTTPHeaderField:"Content-Type")
             request.setValue("PartnerBuild " + build,forHTTPHeaderField:"Authorization")
-            request.httpBody = try JSONEncoder().encode(item)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.withoutEscapingSlashes]
+            request.httpBody = try encoder.encode(item)
             return request
         }
 
@@ -117,7 +119,7 @@ enum AIChat {
                 fields["tone"] = tone.rawValue
                 body = try JSONEncoder().encode(fields)
             case let .question(item):
-                guard automatic, item.tone == tone.rawValue else { throw Failure(status:403) }
+                guard automatic, item.image == nil, item.tone == tone.rawValue else { throw Failure(status:403) }
                 path = "/v1/ai/install/ask"
                 body = try JSONEncoder().encode(item)
             case .original: throw Failure(status:403)
@@ -266,6 +268,7 @@ enum AIChat {
     struct Question: Encodable, Equatable {
         let language, tone, question: String
         let context: [String]
+        let image: String?
         static let starters = ["为什么天空是蓝色的？","写一首关于星空的短诗","如何开始学摄影？"]
         private static let markers = [
             #"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff@]"#,
@@ -297,7 +300,9 @@ enum AIChat {
                 return marker.firstMatch(in:line,range:range) == nil
             }
         }
-        init?(_ value:String, context:[String], language:SupportedLocale, tone:Tone, direct:Bool = false) {
+        init?(_ value:String, context:[String], language:SupportedLocale, tone:Tone, direct:Bool = false, image:Data? = nil) {
+            if let image, !direct || !(4...393216).contains(image.count) || !image.starts(with:[0xff,0xd8]) || !image.suffix(2).elementsEqual([0xff,0xd9]) { return nil }
+            self.image = image?.base64EncodedString()
             guard Self.allowed(value,direct:direct), context.count <= 2,
                   context.allSatisfy({ Self.allowed($0,direct:direct) }) else { return nil }
             self.language = language.rawValue

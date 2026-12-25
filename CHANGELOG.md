@@ -2,13 +2,25 @@
 
 [项目介绍](README.md) · [按版本找下载、源码和构建号](docs/versions/README.md) · [公开附件与 SHA-256](docs/versions/assets.csv)
 
-**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.22 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
+**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.23 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
 
 早期 iPhone 和 Android 分别编号。例如，iPhone 1.12 与 Android 2.1 属于同一轮同步试验。同名 APK 可能对应不同构建，需核对包名、versionCode 和签名。
 
 [早期合辑](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [合辑内部文件清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
 版本说明优先采用当时随工程提供的 README 和 RELEASE。标注「源码对照」的内容来自文件或配置比较。若只留下安装包，可核对清单和相邻版本资料，无法据此还原每项改动。
+
+## 2.7.23 · 聊天图片和经期共享内测
+
+[iPhone 62](ios/RELEASE-2.7.23.md) 和 [Android 体验版 66](android/RELEASE-2.7.23.md) 沿用原标识。只更新独立内测 Worker，未发布。
+
+- 新版 `/v1/ai/ask` 不读取手机来源国家。2.7.22 内测包也适用，历史授权入口保持原有范围。Google 仍按其条款决定服务资格。
+- 双端增加图片预览、停止、重试、侧滑历史和删除。经期记录由本人确认后加密共享，支持撤回和换绑隔离，不提交 AI。
+- 简体中文　内测聊天支持图片、头像和本机历史。当前伴侣经本人开启后可以只读查看完整经期记录。
+- 繁體中文　內測聊天支援圖片、頭像和本機記錄。開啟共享後，目前伴侶可唯讀查看所有經期資料。
+- English　Private chat adds image questions, a profile button and local history. Cycle tracking supports optional, read-only sharing with the current partner.
+- 日本語　非公開チャットに画像入力、プロフィール、端末履歴を追加しました。周期記録は現在のパートナーに閲覧専用で共有できます。
+- 한국어　비공개 채팅에 이미지, 프로필, 기기 기록을 추가했어요. 선택하면 현재 파트너에게 생리 기록을 읽기 전용으로 공유합니다.
 
 ## 2.7.22 · 私人包直接聊天
 

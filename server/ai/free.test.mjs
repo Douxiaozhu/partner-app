@@ -25,11 +25,11 @@ function fixture() {
   const worker = createPilot(async (url, options)=>{
     calls.push({url,options});return f.model();
   },()=>f.now);
-  f.call = ({data=body,authorization=auth,method="POST",host=origin,path="chat",country="JP",type="application/json"}={})=>{
+  f.call = ({data=body,authorization=auth,method="POST",host=origin,path="chat",country="JP",edge={country},type="application/json"}={})=>{
     const req = new Request(host+"/v1/ai/"+path,{method,
       headers:{Authorization:authorization,"content-type":type,"CF-IPCountry":"JP","X-Forwarded-For":"192.0.2.1"},
       body:method==="GET" ? undefined : typeof data==="string" ? data : JSON.stringify(data)});
-    Object.defineProperty(req,"cf",{value:{country}});
+    Object.defineProperty(req,"cf",{value:edge});
     return worker.fetch(req,env);
   };
   return f;
@@ -421,7 +421,7 @@ test("direct channel stays closed by default and rejects missing, old or rotated
   for(const authorization of ["",auth,installAuth(),"Bearer "+"e".repeat(64),"PartnerBuild invalid"]) {
     assert.equal((await f.direct(question,{authorization})).status,401);
   }
-  for(const country of ["CN","GB","XX",null])assert.equal((await f.direct(question,{country})).status,403);
+
   for(const [field,value] of Object.entries({GEMINI_SERVICE_TIER:"paid",DIRECT_ENABLED:"false",
       QUESTIONS_ENABLED:"false",PILOT_ENABLED:"false",ORIGINAL_TEXT_ENABLED:"true",
       GEMINI_API_KEY:"",CHAT_BUILD_SHA256:"a".repeat(64)})) {
@@ -465,4 +465,48 @@ test("no local accepted-chat cap or automatic retry, upstream safety and errors 
   f.model=()=>Response.json({promptFeedback:{blockReason:"SAFETY"}});
   assert.equal((await f.direct()).status,502);
   assert.equal(f.calls.length,17);
+});
+
+test("internal build chat never reads a location, including when the edge has no metadata",async()=>{
+  const f=await directFixture();
+  for(const country of ["US","JP","ZZ",null,"XX","GB","CN",undefined]) {
+    assert.equal((await f.direct(question,{country})).status,200);
+  }
+  assert.equal(f.calls.length,8);
+  const res=await f.direct({...question,country:"US"});
+  assert.equal(res.status,400);
+  assert.equal(f.calls.length,8);
+});
+
+test("direct route works with absent or unreadable edge location and authenticates the package",async()=>{
+  const f=await directFixture();
+  const forbidden={get country(){throw Error("location was accessed");}};
+  for(const edge of [null,{},forbidden]) {
+    assert.equal((await f.direct(question,{edge})).status,200);
+    assert.equal((await f.direct(question,{edge,authorization:""})).status,401);
+  }
+  assert.equal(f.calls.length,3);
+});
+
+test("direct image chat strips JPEG application metadata and passes one bounded inline image",async()=>{
+  const f=await directFixture();
+  const jpeg=Buffer.from("/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCADAAMADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDlaKKK/UT5YKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD/9k=","base64");
+  const withExif=Buffer.concat([jpeg.subarray(0,2),Buffer.from([255,225,0,10]),Buffer.from("ExifTEST"),jpeg.subarray(2)]);
+  const input={...question,image:withExif.toString("base64")};
+  const r=await f.direct(input);
+  assert.equal(r.status,200);
+  const parts=JSON.parse(f.calls[0].options.body).contents[0].parts;
+  assert.deepEqual(parts[0].inlineData.mimeType,"image/jpeg");
+  const bytes=Buffer.from(parts[0].inlineData.data,"base64");
+  assert.equal(bytes.includes("ExifTEST"),false);
+  assert.equal(bytes.includes("JFIF"),false);
+  assert.equal(parts.at(-1).text,question.question);
+  assert.equal(JSON.stringify(await r.json()).includes("image"),false);
+  for(const image of ["",null,{},["x"],"https://example.invalid","/9j/2Q==",jpeg.subarray(0,-4).toString("base64"),"A".repeat(524292)]) {
+    assert.equal((await f.direct({...question,image})).status,400);
+  }
+  for(const extra of [{imageName:"private"},{question:"SYNTHETIC_PRIVATE"},{context:[{image:input.image}]}]) {
+    assert.equal((await f.direct({...input,...extra})).status,400);
+  }
+  assert.equal(f.calls.length,1);
 });

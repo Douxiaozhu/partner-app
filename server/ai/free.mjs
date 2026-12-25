@@ -4,7 +4,8 @@ import { validatePilot, chatPrompt, chatText, validateQuestion, questionPrompt }
 export { AIQuota } from "./quota.mjs";
 
 const model = "gemini-3.1-flash-lite";
-// This private pilot is limited to reviewed adult developers physically in Japan or the United States. Each approval is for one country.
+// Internal distribution is limited to eligible adult developers. The build
+// channel does not inspect geolocation. Legacy grants retain their original scope.
 const week = 7 * 86400000;
 function reviewed(value, country, subject, now) {
   if ((country !== "JP" && country !== "US") || typeof value !== "string" || value.length > 160) return false;
@@ -41,10 +42,10 @@ async function installation(auth, env, country, now) {
 
 // Internal release channel only. Shared by both test packages, never derived from
 // a phone, account, installation, IP address or Partner session. No enrollment.
-async function checkBuild(auth, env, country) {
+async function checkBuild(auth, env) {
   const match = /^PartnerBuild ([a-f0-9]{64})$/.exec(auth);
   if (!match) fail(401,"invalid_build");
-  if (env.DIRECT_ENABLED !== "true" || !["JP","US"].includes(country) ||
+  if (env.DIRECT_ENABLED !== "true" ||
       !/^[0-9a-f]{64}$/.test(env.CHAT_BUILD_SHA256 ?? "") ||
       await digest("chat-build-v1:" + match[1]) !== env.CHAT_BUILD_SHA256) fail(403,"local_only");
 }
@@ -70,7 +71,7 @@ export function createPilot(send = fetch, clock = Date.now) {
             env.ORIGINAL_TEXT_ENABLED !== "false" || env.PILOT_ENABLED !== "true") fail(403,"local_only");
         let legacy;
         if (direct) {
-          await checkBuild(auth,env,request.cf?.country);
+          await checkBuild(auth,env);
         } else {
           const {subject,install} = deviceChat
             ? await installation(auth,env,request.cf?.country,clock())
@@ -78,7 +79,7 @@ export function createPilot(send = fetch, clock = Date.now) {
           if (!deviceChat && !reviewed(env.PILOT_REVIEW,request.cf?.country,subject,clock())) fail(403,"local_only");
           legacy = {subject, install, charge:0, ceiling:0, pilot:true};
         }
-        const limit = direct ? 16384 : ask ? 8192 : 512;
+        const limit = direct ? 548864 : ask ? 8192 : 512;
         const body = await timed(2500, () => readJSON(request, limit, 400));
         const input = ask ? validateQuestion(body,direct) : validatePilot(body);
         if (!input) fail(400,"invalid_request");

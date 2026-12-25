@@ -44,7 +44,7 @@ enum SharedKeychain {
                     if let raw=try get(n),
                        try JSONDecoder().decode(PartnerAccount.Session.self,from:Data(raw.utf8)).username==user { try put(n,nil) }
                 } else if n==ContactChatResume.slot(user) || n==ContactChat.DeliveryStore.slot(user)
-                            || n=="account:"+user || n.hasPrefix("circle:"+user+":")
+                            || n=="account:"+user || n=="ai-history:"+user || n.hasPrefix("cycleShare:"+user+":") || n.hasPrefix("circle:"+user+":")
                             || n.hasPrefix("edit:"+user+":") || n.hasPrefix("journal-consent:"+user+":")
                             || n.hasPrefix("journal-seeded:"+user+":") || n.hasPrefix("journal-source:"+user+":")
                             || n=="private-vault-ios-v1:"+user {

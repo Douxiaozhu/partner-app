@@ -49,7 +49,15 @@ assert submit.index('request:.question(item)') < submit.index('AIChat.select(que
 assert 'publicQuestions = Array((item.context + [item.question]).suffix(2))' in chat
 print("PASS: private QA composer isolated from imported records and on-device drafts")
 assert 'if allowRecords, !asking, let store' in chat
-assert 'AIChatView(allowRecords:false)' in (app / 'AccountCenter.swift').read_text()
+assert 'GeminiChat(allowRecords:false)' in (app / 'AccountCenter.swift').read_text()
 assert 'let session = direct ? nil : account.session' in chat
 assert 'if AIChat.Pilot.bundled == nil' in chat
 print('PASS: internal chat before login, no access to local sources or session credentials')
+
+direct=(app / 'GeminiChat.swift').read_text()
+assert 'AIChat.remote(.question(input),token:nil,pilot:pilot' in direct
+assert r'thread.turns.suffix(2).map(\.question)' in direct
+assert 'list.prefix(20)' in direct and 'thread.turns.suffix(24)' in direct
+assert 'PhotosPickerItem' in direct and 'image:photo' in direct
+assert all(word not in direct for word in ['session?.token','CycleLog','DiaryStore','ContactChat','CLLocation','regionCode'])
+print("PASS: direct question context, photo opt-in and per-device text history bounds")

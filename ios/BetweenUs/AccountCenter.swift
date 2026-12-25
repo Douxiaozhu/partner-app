@@ -660,7 +660,7 @@ struct AccountWelcomeView: View {
                               id: "partner.account.changeMode") { change(stage == .identity ? .login : .identity) }
                     if AIChat.Pilot.bundled != nil {
                         NavigationLink {
-                            AIChatView(allowRecords:false)
+                            GeminiChat(allowRecords:false)
                         } label: {
                             Label(L("Gemini 在线聊天"),systemImage:"bubble.left.and.bubble.right")
                                 .font(.subheadline.weight(.medium)).frame(minHeight:44)

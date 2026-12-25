@@ -14,23 +14,24 @@
 <details>
 <summary>繁體中文 · English · 日本語 · 한국어</summary>
 
-- **繁體中文**　公開預覽版為 2.7.12。2.7.9 至 2.7.11 是雙端原始碼存檔，2.7.13 至 2.7.22 是未發行的測試版。點選組建號查看各平台說明。請先備份，保留原簽章，避免降級。
-- **English**　2.7.12 is the public preview. Versions 2.7.9–11 are client source archives and 2.7.13–22 are unreleased tests. Select a build number for platform notes. ZIP links in the source columns contain code only. Back up first, keep your signing identity and avoid downgrading.
-- **日本語**　公開プレビューは 2.7.12 です。2.7.9〜11 は両端末のソース、2.7.13〜22 は未リリースのテスト版です。ビルド番号から各端末の説明を開けます。更新前にバックアップを取り、元の署名を使用してください。旧版への上書きは避けてください。
-- **한국어**　공개 미리보기는 2.7.12예요. 2.7.9~11은 두 앱의 소스 보관본이고 2.7.13~22은 미출시 테스트 버전이에요. 빌드 번호를 누르면 기기별 안내를 볼 수 있어요. 먼저 백업하고 원래 서명을 유지하세요. 이전 버전으로 덮어쓰지 마세요.
+- **繁體中文**　公開預覽版為 2.7.12。2.7.9 至 2.7.11 是雙端原始碼存檔，2.7.13 至 2.7.23 是未發行的測試版。點選組建號查看各平台說明。請先備份，保留原簽章，避免降級。
+- **English**　2.7.12 is the public preview. Versions 2.7.9–11 are client source archives and 2.7.13–23 are unreleased tests. Select a build number for platform notes. ZIP links in the source columns contain code only. Back up first, keep your signing identity and avoid downgrading.
+- **日本語**　公開プレビューは 2.7.12 です。2.7.9〜11 は両端末のソース、2.7.13〜23 は未リリースのテスト版です。ビルド番号から各端末の説明を開けます。更新前にバックアップを取り、元の署名を使用してください。旧版への上書きは避けてください。
+- **한국어**　공개 미리보기는 2.7.12예요. 2.7.9~11은 두 앱의 소스 보관본이고 2.7.13~23은 미출시 테스트 버전이에요. 빌드 번호를 누르면 기기별 안내를 볼 수 있어요. 먼저 백업하고 원래 서명을 유지하세요. 이전 버전으로 덮어쓰지 마세요.
 
 </details>
 
 <a name="qa"></a>
 
-## 2.7.13 – 2.7.22 · 真机测试 / Device tests
+## 2.7.13 – 2.7.23 · 真机测试 / Device tests
 
-当前分支收录 **2.7.22** 的 [iPhone 61](../../ios/RELEASE-2.7.22.md) 与 [Android 65](../../android/RELEASE-2.7.22.md)。内部包可免登录使用 Gemini。公开仓库不包含内测包标识。
+当前分支收录 **2.7.23** 的 [iPhone 62](../../ios/RELEASE-2.7.23.md) 与 [Android 66](../../android/RELEASE-2.7.23.md)。内部包可免登录使用 Gemini。公开仓库不包含内测包标识。
 
 点构建号打开当时的说明。源码链接固定到对应提交。ZIP 只含仓库文件，使用依赖 Git 的打包脚本时请克隆仓库并检出表中提交。授权范围按各版当时的测试设置记录。
 
 | 版本 / Version | iPhone | Android | 变化 / Highlights | 源码 / Source |
 | --- | ---: | ---: | --- | --- |
+| [2.7.22](https://github.com/Douxiaozhu/partner-app/tree/87ffea5e75da368200b9d47fb4d2513b458a492c) | [61](https://github.com/Douxiaozhu/partner-app/blob/87ffea5e75da368200b9d47fb4d2513b458a492c/ios/RELEASE-2.7.22.md) | [65](https://github.com/Douxiaozhu/partner-app/blob/87ffea5e75da368200b9d47fb4d2513b458a492c/android/RELEASE-2.7.22.md) | 内测包免登录聊天 · Direct QA chat before sign-in | [87ffea5](https://github.com/Douxiaozhu/partner-app/tree/87ffea5e75da368200b9d47fb4d2513b458a492c) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/87ffea5e75da368200b9d47fb4d2513b458a492c.zip) |
 | [2.7.21](https://github.com/Douxiaozhu/partner-app/tree/e3a4de68308a14ecb9fef0298f2b4bf2548fdbb8) | [60](https://github.com/Douxiaozhu/partner-app/blob/e3a4de68308a14ecb9fef0298f2b4bf2548fdbb8/ios/RELEASE-2.7.21.md) | [64](https://github.com/Douxiaozhu/partner-app/blob/e3a4de68308a14ecb9fef0298f2b4bf2548fdbb8/android/RELEASE-2.7.21.md) | 普通问答和上下文追问，共用免费项目配额 · General questions and shared project quota | [e3a4de6](https://github.com/Douxiaozhu/partner-app/tree/e3a4de68308a14ecb9fef0298f2b4bf2548fdbb8) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/e3a4de68308a14ecb9fef0298f2b4bf2548fdbb8.zip) |
 | [2.7.20](https://github.com/Douxiaozhu/partner-app/tree/2cf1010c240b1324abb18031ec16878871df1a72) | [59](https://github.com/Douxiaozhu/partner-app/blob/2cf1010c240b1324abb18031ec16878871df1a72/ios/RELEASE-2.7.20.md) | [63](https://github.com/Douxiaozhu/partner-app/blob/2cf1010c240b1324abb18031ec16878871df1a72/android/RELEASE-2.7.20.md) | 可直接发送支持的话题 · One-tap topic chat | [2cf1010](https://github.com/Douxiaozhu/partner-app/tree/2cf1010c240b1324abb18031ec16878871df1a72) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/2cf1010c240b1324abb18031ec16878871df1a72.zip) |
 | [2.7.19](https://github.com/Douxiaozhu/partner-app/tree/88f5c8247423b5997cb312d8d345cb9d15d5739a) | [58](https://github.com/Douxiaozhu/partner-app/blob/88f5c8247423b5997cb312d8d345cb9d15d5739a/ios/RELEASE-2.7.19.md) | [62](https://github.com/Douxiaozhu/partner-app/blob/88f5c8247423b5997cb312d8d345cb9d15d5739a/android/RELEASE-2.7.19.md) | 美国私人测试包按设备授权 · Per-install access for US tests | [88f5c82](https://github.com/Douxiaozhu/partner-app/tree/88f5c8247423b5997cb312d8d345cb9d15d5739a) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/88f5c8247423b5997cb312d8d345cb9d15d5739a.zip) |

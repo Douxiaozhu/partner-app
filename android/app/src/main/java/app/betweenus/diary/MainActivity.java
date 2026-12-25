@@ -261,7 +261,7 @@ public final class MainActivity extends Activity {
         if(cameraUri!=null)b.putString("cameraUri",cameraUri.toString());
         super.onSaveInstanceState(b);
     }
-    private static final int JOURNAL_SETTINGS_RESULT=764, ACCOUNT_RESULT=765, WELCOME_RESULT=766, FOOTPRINT_RESULT=767, CONTACT_RESULT=768, CYCLE_RESULT=769;
+    private static final int JOURNAL_SETTINGS_RESULT=764, ACCOUNT_RESULT=765, WELCOME_RESULT=766, FOOTPRINT_RESULT=767, CONTACT_RESULT=768, CYCLE_RESULT=769, GEMINI_RESULT=770;
     private boolean contactInFlight;
     private boolean contactFromChat,returnToChatHub;
     private DiaryStore footprintSource;
@@ -1289,9 +1289,11 @@ public final class MainActivity extends Activity {
         homeAction(actions,t("记录约会"),R.drawable.ic_plus,()->dateEditor(null),true,stack);
         homeAction(actions,t("安排约会"),R.drawable.ic_calendar,()->planEditor(null),false,stack);
         gap(content,15);
+        if(AccountActivity.chatBuild(this)!=null)
+            entry(content,t("AI 聊天"),t("Gemini 在线聊天"),R.drawable.ic_sparkle,this::openGemini);
         entry(content, t("AI 灵感"), t("安排约会、寻找美食，或写一句纪念日祝福"), R.drawable.ic_sparkle, this::ideaHub);
         gap(content,8);
-        entry(content, t("经期追踪"), t("仅本机可见"), R.drawable.ic_cycle, () -> {
+        entry(content, t("经期追踪"), t("可与伴侣共享"), R.drawable.ic_cycle, () -> {
             if (privateReady() && !onboardingRequired && !model.archived())
                 launchPrivateChild(new Intent(this,CycleTrackingActivity.class).putExtra("language",appLanguage), CYCLE_RESULT);
         });
@@ -1318,14 +1320,26 @@ public final class MainActivity extends Activity {
     }
     private final ExecutorService ideaNetwork = Executors.newSingleThreadExecutor();
 
+    private void openGemini() {
+        if(privateReady() && !onboardingRequired && !model.archived())
+            launchPrivateChild(new Intent(this,GeminiActivity.class).putExtra("language",appLanguage),GEMINI_RESULT);
+    }
     private void ideaHub() {
         detail(t("AI 灵感"), (area, route) -> {
             entry(area, t("AI 聊天"), t(AccountActivity.chatBuild(this)!=null?"Gemini 在线聊天":"聊聊约会、相处和想说的话"), R.drawable.ic_sparkle, () -> {
                 if (privateReady() && !onboardingRequired && !model.archived()) {
+                    if(AccountActivity.chatBuild(this)!=null){openGemini();return;}
                     detail(t("AI 聊天"), (body, page) -> aiChat = new AIChatPage(body, page));
                 }
             });
             gap(area, 8);
+            if(AccountActivity.chatBuild(this)!=null) {
+                entry(area,t("本机回复"),t("聊聊约会、相处和想说的话"),R.drawable.ic_sparkle,()->
+                    detail(t("本机回复"),(body,page)->{
+                        aiChat=new AIChatPage(body,page);
+                        aiChat.changeMode(AIChat.Channel.LOCAL);
+                    }));
+            }
             boolean local = PartnerAI.ORIGIN.isEmpty();
             hint(area, t(local ? "本机模拟 · 离线可用" : "在线建议"));
             entry(area, t("约会助手"), t("活动偏好"), R.drawable.ic_calendar, () -> openIdeas(PartnerAI.DATE));
@@ -5299,7 +5313,7 @@ public final class MainActivity extends Activity {
             privateTripReturned=AppLockTrips.PROCESS.consumeReturn(privateTrip);
             AppLockTrips.PROCESS.revoke(privateTrip);privateTrip=null;privateTripRequest=-1;
         }
-        if(request==CYCLE_RESULT)return;
+        if(request==CYCLE_RESULT || request==GEMINI_RESULT)return;
         if(request==WELCOME_RESULT){
             welcomeOpened=false;
             if(result!=RESULT_OK){finish();return;}

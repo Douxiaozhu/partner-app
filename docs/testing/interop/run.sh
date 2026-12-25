@@ -29,3 +29,4 @@ for version in 0001 0002 0003 0004 0005 0006; do
 done >"$tmp/schema.sql"
 node "$fixture/roundtrip.mjs" "$tmp"
 node --test server/ai/worker.test.mjs server/ai/free.test.mjs
+bash docs/testing/cycle-interop/run.sh

@@ -12,7 +12,7 @@ private let symptoms = ["腹部绞痛", "腰背痛", "头痛", "乳房胀痛", "
 private let tests = ["未记录", "阴性", "阳性", "结果不明确"]
 private let influences = ["怀孕", "哺乳", "使用避孕措施"]
 private let stages = ["未记录", "围绝经期", "绝经期"]
-private let privacyText = "仅保存在本机，不与伴侣共享，不进入手帐备份。卸载后可能丢失。"
+private let privacyText = "默认仅在本机保存。可选择与当前伴侣加密共享，不进入手帐备份或 AI 聊天。"
 
 // Keep only the small set of language/format pairs, never the records being displayed.
 @MainActor private var cycleDateFormats: [String: DateFormatter] = [:]
@@ -206,6 +206,7 @@ struct CycleTrackingView: View {
                     commit(next)
                 }
                 .id("cycleTimeline")
+                CycleSharingPanel(log:log,today:today)
                 Divider().opacity(0.4)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
@@ -466,5 +467,140 @@ extension CycleTrackingView {
                 Button(L("回到今天")) { month = CycleDay.first(today) }.tint(.blue)
             } footer: { Text(L("轻点可多选。实心为已记录，条纹为预计开始范围，紫点为其他记录。")) }
         }
+    }
+}
+
+// The recipient view receives a value snapshot only. No binding into the editor or local log.
+private struct CycleSharingPanel: View {
+    let log:CycleLog
+    let today:Int
+    @EnvironmentObject private var account:PartnerAccount
+    @Environment(\.scenePhase) private var phase
+    @State private var result:CycleSharing.Result?
+    @State private var pending:String?
+    @State private var confirm=false
+    @State private var expanded=false
+    @State private var status:String?
+    @State private var queue=false
+    @State private var job:Task<Void,Never>?
+    @State private var lastSpace:String?
+    @State private var stopping=false
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Label(L("伴侣共享"),systemImage:"person.2.fill").font(.headline)
+                Spacer()
+                if job != nil { ProgressView().controlSize(.small) }
+                else if account.session != nil {
+                    Button { run() } label: { Image(systemName:"arrow.clockwise").frame(width:40,height:36) }
+                        .accessibilityLabel(L("刷新"))
+                }
+            }
+            if let status { Text(L(status)).font(.footnote).foregroundStyle(.secondary) }
+            if let result {
+                if result.active {
+                    Text(result.otherDevice ? L("另一台设备正在共享。") : L("已与当前伴侣共享全部记录。"))
+                        .font(.subheadline)
+                }
+                if !result.active || result.otherDevice {
+                    Button(L("共享我的全部经期记录")) {pending=result.space;confirm=true}
+                        .disabled(job != nil || stopping)
+                }
+                Divider()
+                if let peer=result.peer {
+                    DisclosureGroup(L("伴侣的经期记录（只读）"),isExpanded:$expanded) {
+                        peerDetails(peer)
+                    }
+                } else { Text(L("伴侣尚未共享")).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            if lastSpace != nil && !stopping {
+                Button(L("停止共享"),role:.destructive) { stop() }.disabled(job != nil)
+            }
+            if stopping {Text(L("待联网停止共享。伴侣仍可能看到上次的记录。")).font(.footnote).foregroundStyle(.orange)}
+        }.buttonStyle(.borderless).padding(16)
+            .background(Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:20))
+            .padding(.horizontal,18).padding(.vertical,12)
+            .alert(L("共享我的全部经期记录"),isPresented:$confirm) {
+                Button(L("取消"),role:.cancel) {pending=nil}
+                Button(L("开启共享")) { if let pending {run(.start(pending))};pending=nil }
+            } message:{Text(L("当前绑定的伴侣可只读查看历史和后续日期、预测、流量、症状、妊娠测试、周期因素和绝经阶段。随时可以停止共享。"))}
+            .task(id:account.session?.token) {
+                clear();run()
+                while !Task.isCancelled {
+                    do {try await Task.sleep(for:.seconds(30))} catch {return}
+                    if phase == .active {run()}
+                }
+            }
+            .onChange(of:log) { _,_ in if job != nil {queue=true} else {run()} }
+            .onChange(of:phase) { _,new in if new == .active {run()} else {clear()} }
+            .onDisappear {clear()}
+    }
+    private func clear() {
+        job?.cancel();job=nil;result=nil;lastSpace=nil;stopping=false;pending=nil
+        confirm=false;expanded=false;queue=false;status=nil
+    }
+    private func stop() {
+        guard let session=account.session,let lastSpace else {return}
+        do {
+            try SharedKeychain.put(CycleSharing.consent(session.username,lastSpace),"stop")
+            stopping=true;run()
+        } catch {status="保存失败，请重新打开后再试。"}
+    }
+    private func run(_ action:CycleSharing.Action = .refresh) {
+        guard phase == .active,job==nil else {return}
+        guard let session=account.session else {status="登录并绑定伴侣后可共享。";return}
+        let service=CycleSharing(owner:session.username,token:session.token)
+        let snapshot=log
+        job=Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    job=nil
+                    if queue {queue=false;run()}
+                }
+            }
+            do {
+                let next=try await service.sync(log:snapshot,action:action)
+                guard !Task.isCancelled,account.session==session else {return}
+                if result?.space != next.space {expanded=false;confirm=false;pending=nil}
+                result=next;status=nil;stopping=false;lastSpace=next.active ? next.space:nil
+            } catch {
+                guard !Task.isCancelled,account.session==session else {return}
+                result=nil;expanded=false
+                switch error {
+                case CycleSharing.Failure.unpaired: status="登录并绑定伴侣后可共享。";lastSpace=nil;stopping=false
+                case CycleSharing.Failure.missingKey: status="请先恢复当前双人空间的密钥。"
+                case CycleSharing.Failure.capacity: status="共享空间容量不足，未上传新记录。"
+                default: status="共享暂不可用，请联网后刷新。本机记录不受影响。"
+                }
+            }
+        }
+    }
+    private func all(_ names:[String],_ flags:Int) -> String {
+        names.indices.filter {flags & (1 << $0) != 0}.map { L(names[$0]) }.joined(separator:" · ")
+    }
+    private func peerDetails(_ peer:CycleLog) -> some View {
+        LazyVStack(alignment:.leading,spacing:9) {
+            Label(L("下次月经"),systemImage:"drop.fill").foregroundStyle(coral)
+            switch peer.estimate(peer.history(through:today),today:today) {
+            case let .range(a,b,median):
+                Text(dayText(a,"yMMMd")+" – "+dayText(b,"yMMMd")).bold()
+                Text(LF("预计开始范围 · 周期间隔中位数 {0} 天",String(median)))
+            case .paused:Text(L("已暂停预测。请查看选项和周期因素。"))
+            case .expired:Text(L("预计范围已过，请核对或补记经期。"))
+            case .uneven:Text(L("近期记录间隔差异较大，暂不预测。"))
+            case .few:Text(L("记录至少三次经期的开始日后显示估算。"))
+            }
+            if peer.factors != 0 {Text(L("月经周期因素")+" · "+all(influences,peer.factors))}
+            if peer.stage != 0 {Text(L("绝经阶段")+" · "+L(stages[peer.stage]))}
+            ForEach(peer.entries.keys.sorted(by:>),id:\.self) { day in
+                let item=peer.entry(day)
+                Divider()
+                Text(dayText(day,"yMMMd")).bold()
+                if item.flow != 0 {Text(L("出血")+" · "+L(flows[item.flow]))}
+                if item.symptoms != 0 {Text(L("症状")+" · "+all(symptoms,item.symptoms))}
+                if item.test != 0 {Text(L("妊娠测试结果")+" · "+L(tests[item.test]))}
+            }
+        }.font(.subheadline).padding(.vertical,12).foregroundStyle(.primary)
     }
 }

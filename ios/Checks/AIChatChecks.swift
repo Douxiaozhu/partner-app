@@ -40,6 +40,17 @@ enum AIChatChecks {
         precondition(outgoing.httpMethod == "POST" && !outgoing.httpShouldHandleCookies)
         let fields = try JSONSerialization.jsonObject(with:outgoing.httpBody!) as! [String:Any]
         precondition(fields.count == 4 && fields["question"] as? String == prompt && fields["context"] as? [String] == ["What is Swift?"])
+        let jpegFrame = Data([0xff,0xd8,0x02,0x03,0xff,0xd9])
+        let withImage = AIChat.Question("Explain this image",context:[],language:.english,tone:.warm,direct:true,image:jpegFrame)!
+        let imageRequest = try direct.directRequest(.question(withImage),tone:.warm)
+        let imageBody = try JSONSerialization.jsonObject(with:imageRequest.httpBody!) as! [String:Any]
+        precondition(Set(imageBody.keys)==["tone","question","language","image","context"])
+        precondition(imageRequest.url==outgoing.url && imageBody["image"] as? String == jpegFrame.base64EncodedString())
+        precondition(AIChat.Question(prompt,context:[],language:.english,tone:.warm,image:jpegFrame)==nil)
+        for bad in [Data(),Data([0xff,0xd8,0,1]),Data([0xff,0xd8])+Data(repeating:0,count:393216)+Data([0xff,0xd9])] {
+            precondition(AIChat.Question(prompt,context:[],language:.english,tone:.warm,direct:true,image:bad)==nil)
+        }
+        print("PASS: image payload isolated to a single direct turn, no account, location or legacy transport")
         precondition((try? direct.directRequest(task,tone:.warm)) == nil)
         precondition((try? direct.prepare(directTask,token:localToken,tone:.warm,claim:true)) == nil)
         precondition(AIChat.Question.allowed(String(repeating:"星",count:1200),direct:true))

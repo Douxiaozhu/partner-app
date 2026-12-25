@@ -54,6 +54,7 @@ final class CycleLog {
         // Entries are copied on read and write. Drafts can share unmodified entries.
         entries.putAll(source.entries);
     }
+    java.util.List<LocalDate> days() { return new java.util.ArrayList<>(entries.descendingKeySet()); }
     Entry entry(LocalDate date) {
         Entry e = entries.get(date);
         return e == null ? new Entry() : e.copy();

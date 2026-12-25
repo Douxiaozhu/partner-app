@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AIChatView: View {
     var allowRecords = true
+    var localOnly = false
     @Environment(DiaryStore.self) private var store: DiaryStore?
     @EnvironmentObject private var account: PartnerAccount
     @Environment(\.scenePhase) private var scene
@@ -139,13 +140,13 @@ struct AIChatView: View {
                             }.disabled(!mode.available || job != nil)
                         }
                     }
-                    if let build = AIChat.Pilot.bundled {
+                    if !localOnly, let build = AIChat.Pilot.bundled {
                         Button {
                             usePrivateChat()
                         } label: {
                             Label(L("Gemini 在线聊天"),systemImage:pilot?.direct == true ? "checkmark" : "globe")
                         }.disabled(job != nil || pilot?.origin == build.origin)
-                    } else if hasPrivateBuild {
+                    } else if !localOnly && hasPrivateBuild {
                         Button {
                             usePrivateChat()
                         } label: {
@@ -208,7 +209,7 @@ struct AIChatView: View {
         .privacySensitive()
         .onChange(of:account.session, initial:true) { _, _ in
             clear()
-            usePrivateChat()
+            if !localOnly { usePrivateChat() }
         }
         .onChange(of:scene) { _, phase in
             if phase == .background { setup = false; pending = nil; showSources = false; stop(restore:true) }
@@ -382,7 +383,7 @@ struct AIChatView: View {
         guard job == nil else { return }
         issue = nil
         var access: AIChat.Pilot?
-        if let build = AIChat.Pilot.bundled {
+        if !localOnly, let build = AIChat.Pilot.bundled {
             access = build
         } else if let token = account.session?.token,
            let url = Bundle.main.url(forResource:"PartnerQAInvite",withExtension:"txt"),

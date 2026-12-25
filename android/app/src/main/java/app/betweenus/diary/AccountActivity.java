@@ -328,7 +328,7 @@ public final class AccountActivity extends PrivatePartnerActivity {
             ()->moveTo(login?Enrollment.Step.IDENTITY:Enrollment.Step.LOGIN,!login));
         if(identity || login && !backupLogin) {
             AIChat.Pilot build=chatBuild(this);
-            if(build!=null)button(actions,"Gemini 在线聊天",false,()->new WelcomeChat(build).show());
+            if(build!=null)button(actions,"Gemini 在线聊天",false,()->launchPrivateNested(new Intent(this,GeminiActivity.class).putExtra("language",language)));
             button(actions,"离线体验 AI 灵感",false,this::offlineIdeas);
         }
         if(identity){
@@ -348,126 +348,6 @@ public final class AccountActivity extends PrivatePartnerActivity {
     static AIChat.Pilot chatBuild(Activity host) {
         try { return AIChat.Pilot.bundled(host.getAssets().open("PartnerQAInvite.txt")); }
         catch(java.io.IOException absent) { return null; }
-    }
-
-    // Kept separate from account work and the journal. Only the dedicated editor
-    // and successfully sent questions can contribute to this request.
-    private static final ExecutorService CHAT_WORK=Executors.newSingleThreadExecutor();
-    private WelcomeChat welcomeChat;
-    @Override protected void onStop() {
-        if(welcomeChat!=null)welcomeChat.stop();
-        super.onStop();
-    }
-    private final class WelcomeChat {
-        final AIChat.Pilot build;
-        final LinearLayout content=column(),messages=column();
-        final ScrollView scroll=new ScrollView(AccountActivity.this);
-        final EditText editor=new EditText(AccountActivity.this);
-        final TextView state=label("",14,muted,false);
-        final java.util.ArrayList<String> context=new java.util.ArrayList<>();
-        final android.app.AlertDialog dialog;
-        java.util.concurrent.Future<?> pending;
-        int generation;
-
-        WelcomeChat(AIChat.Pilot build) {
-            this.build=build;
-            content.setPadding(dp(18),dp(8),dp(18),0);
-            scroll.addView(messages);
-            content.addView(scroll,new LinearLayout.LayoutParams(-1,dp(230),1));
-            intro();
-            margin(content,state,5,5);
-            state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            state.setVisibility(View.GONE);
-            editor.setHint(t("输入消息"));
-            editor.setTextSize(16);editor.setTextColor(ink);editor.setHintTextColor(muted);
-            editor.setBackground(round(soft,18));
-            editor.setPadding(dp(14),dp(10),dp(14),dp(10));
-            editor.setMinHeight(dp(48));editor.setMaxLines(4);
-            editor.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            editor.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            editor.setSaveEnabled(false);
-            editor.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-            margin(content,editor,3,2);
-            dialog=privateDialog().setTitle(t("Gemini 在线聊天")).setView(content)
-                .setPositiveButton(t("发送"),null).setNeutralButton(t("清空对话"),null)
-                .setNegativeButton(t("关闭"),null).create();
-        }
-        void intro() {
-            messages.addView(label("今天想聊点什么？",19,ink,true));
-            margin(messages,label("仅限在美国或日本的成年开发人员内测。",13,muted,false),8,4);
-            margin(messages,label("发送本次提问和最近两条问题。请勿输入私人信息。",13,muted,false),0,4);
-            margin(messages,label("Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。",13,muted,false),0,8);
-        }
-        void show() {
-            if(!isPrivateReady() || busy || welcomeChat!=null)return;
-            hideKeyboard();welcomeChat=this;
-            dialog.setOnDismissListener(d->{
-                ++generation;
-                if(pending!=null)pending.cancel(true);
-                editor.setText("");messages.removeAllViews();context.clear();
-                if(welcomeChat==this)welcomeChat=null;
-            });
-            dialog.show();
-            if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{if(pending==null)send();else stop();});
-            dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v->{
-                stop();context.clear();editor.setText("");messages.removeAllViews();intro();
-                state.setVisibility(View.GONE);
-            });
-        }
-        void stop() {
-            generation++;
-            if(pending!=null) {
-                pending.cancel(true);pending=null;
-                editor.setEnabled(true);dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setText(t("发送"));
-                state.setVisibility(View.GONE);
-            }
-        }
-        void line(String text,boolean mine) {
-            if(messages.getChildCount()>=60)messages.removeViews(0,2);
-            TextView bubble=label("",16,mine?Color.WHITE:ink,false);
-            bubble.setSaveEnabled(false);bubble.setTextIsSelectable(true);bubble.setText(text);
-            bubble.setPadding(dp(12),dp(9),dp(12),dp(9));
-            bubble.setBackground(round(mine?buttonColor:soft,16));
-            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,-2);
-            params.gravity=mine?Gravity.END:Gravity.START;
-            params.setMargins(mine?dp(24):0,dp(5),mine?0:dp(24),dp(5));
-            messages.addView(bubble,params);
-        }
-        void send() {
-            if(!isPrivateReady() || !dialog.isShowing() || pending!=null)return;
-            String text=editor.getText().toString().trim();
-            if(text.isEmpty())return;
-            state.setVisibility(View.VISIBLE);
-            if(!AIChat.Question.allowed(text,true)) {
-                state.setText(t(text.length()>1200?"这段文字较长，请复制需要的部分，最多 1200 个字符。":"请去掉私人信息、凭据或链接后再发送。"));
-                return;
-            }
-            AIChat.Request request=AIChat.Request.ask(language,text,context,build,"warm");
-            int current=++generation;
-            state.setText(t("正在回复…"));editor.setEnabled(false);
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setText(t("停止回复"));
-            pending=CHAT_WORK.submit(()->{
-                try {
-                    AIChat.Answer reply=PartnerAI.chat(request,null);
-                    runOnUiThread(()->finishTurn(current,text,reply,200));
-                } catch(Exception unavailable) {
-                    int code=unavailable instanceof PartnerAI.Problem?((PartnerAI.Problem)unavailable).status:503;
-                    runOnUiThread(()->finishTurn(current,text,null,code));
-                }
-            });
-        }
-        void finishTurn(int current,String text,AIChat.Answer reply,int code) {
-            if(current!=generation || !isPrivateReady() || welcomeChat!=this || !dialog.isShowing())return;
-            pending=null;editor.setEnabled(true);
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setText(t(reply==null?"重试":"发送"));
-            if(reply==null) {state.setText(t(AIChat.error(code==401?403:code)));return;}
-            state.setVisibility(View.GONE);
-            if(context.isEmpty())messages.removeAllViews();
-            context.add(text);if(context.size()>2)context.remove(0);
-            line(text,true);line(reply.text,false);editor.setText("");
-            scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
-        }
     }
 
     // A modal over the welcome form keeps partially entered credentials out of the preview.

@@ -8,7 +8,10 @@ struct PartnerAIView: View {
         List {
             if access.canUseDiary {
                 Section {
-                    NavigationLink { AIChatView().toolbarVisibility(.hidden, for: .tabBar) } label: {
+                    NavigationLink { Group {
+                        if AIChat.Pilot.bundled != nil { GeminiChat(allowRecords:true) }
+                        else { AIChatView() }
+                    }.toolbarVisibility(.hidden, for:.tabBar) } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "bubble.left.and.bubble.right.fill").font(.title2)
                                 .foregroundStyle(.white).frame(width: 46, height: 46)

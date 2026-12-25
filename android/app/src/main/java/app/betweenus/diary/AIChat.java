@@ -279,8 +279,14 @@ final class AIChat {
         }
         final String text;
         final List<String> context;
+        final String image;
         Question(String text,List<String> context) {this(text,context,false);}
-        Question(String text,List<String> context,boolean direct) {
+        Question(String text,List<String> context,boolean direct) {this(text,context,direct,null);}
+        Question(String text,List<String> context,boolean direct,byte[] jpeg) {
+            if(jpeg!=null && (!direct || jpeg.length<4 || jpeg.length>393216 ||
+                    (jpeg[0]&255)!=255 || (jpeg[1]&255)!=216 ||
+                    (jpeg[jpeg.length-2]&255)!=255 || (jpeg[jpeg.length-1]&255)!=217))throw new IllegalArgumentException();
+            image=jpeg==null?null:java.util.Base64.getEncoder().encodeToString(jpeg);
             if(!allowed(text,direct) || context==null || context.size()>2)throw new IllegalArgumentException();
             for(String prior:context)if(!allowed(prior,direct))throw new IllegalArgumentException();
             this.text=text;
@@ -304,6 +310,10 @@ final class AIChat {
         static Request ask(String language,String text,List<String> context,Pilot pilot,String tone) {
             return new Request(language,null,null,pilot,tone,new Question(text,context,pilot!=null && pilot.direct));
         }
+        static Request withImage(String language,String text,List<String> context,Pilot pilot,String tone,byte[] jpeg) {
+            if(pilot==null || !pilot.direct || jpeg==null)throw new IllegalArgumentException();
+            return new Request(language,null,null,pilot,tone,new Question(text,context,true,jpeg));
+        }
         private Request(String language,Selection choice,Original original,Pilot pilot,String tone,Question question) {
             if(question!=null && (pilot==null || !pilot.automatic))throw new IllegalArgumentException();
             if(pilot!=null && pilot.direct && question==null)throw new IllegalArgumentException();
@@ -323,7 +333,8 @@ final class AIChat {
         Channel channel() { return original!=null ? Channel.ORIGINAL : Channel.GUIDED; }
         JSONObject payload() throws Exception {
             if(question!=null)return new JSONObject().put("language",language).put("tone",tone)
-                .put("question",question.text).put("context",new JSONArray(question.context));
+                .put("question",question.text).put("context",new JSONArray(question.context))
+                .put("image",question.image);
             if(pilot!=null)return choice.fields(language).put("tone",tone);
             return original!=null ? original.fields(language) : choice.fields(language);
         }

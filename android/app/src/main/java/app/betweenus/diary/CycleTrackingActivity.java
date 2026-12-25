@@ -36,7 +36,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
     private static final String[] TESTS = {"未记录","阴性","阳性","结果不明确"};
     private static final String[] FACTORS = {"怀孕","哺乳","使用避孕措施"};
     private static final String[] STAGES = {"未记录","围绝经期","绝经期"};
-    private static final String PRIVACY = "仅保存在本机，不与伴侣共享，不进入手帐备份。卸载后可能丢失。";
+    private static final String PRIVACY = "默认仅在本机保存。可选择与当前伴侣加密共享，不进入手帐备份或 AI 聊天。";
     private static final int RED = 0xffff6759;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private int bg,ink,soft,muted,blue,purple,blush,lilac,divider;
@@ -104,6 +104,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
 
     @Override protected void onPrivateReady() { load(); }
     @Override protected void onStop() {
+        clearSharing();
         epoch++;
         closeDialog();
         screen.removeCallbacks(midnight);
@@ -112,7 +113,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         log = null;
         super.onStop();
     }
-    @Override protected void onDestroy() { io.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { io.shutdown(); sharing.shutdownNow(); super.onDestroy(); }
     private void closeDialog() {
         if (current != null) current.dismiss();
         current = null;
@@ -124,6 +125,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         screen.postDelayed(midnight,Math.max(1000, Math.min(60000, delay + 200)));
     }
     private void load() {
+        clearSharing();
         int ticket = ++epoch;
         busy = true;
         body.removeAllViews();
@@ -144,7 +146,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
                     busy = false;
                     version = saved;
                     log = data;
-                    render();
+                    render();sync(null);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -174,7 +176,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
                     busy = false;
                     version = saved;
                     log = next;
-                    render();
+                    render();sync(null);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -284,7 +286,9 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         TextView pointer = text("▼",12,ink,false);
         pointer.setGravity(Gravity.CENTER); body.addView(pointer,-1,-2);
         body.addView(new Timeline(estimate),-1,-2);
-        gap(body,38);
+        gap(body,18);
+        panel=card(body,soft);inset(panel,16,12);showPanel();
+        gap(body,18);
         View dividerLine = new View(this);
         dividerLine.setBackgroundColor(divider);body.addView(dividerLine,-1,1);
         LinearLayout section = column();
@@ -557,5 +561,124 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         ScrollView scroll = new ScrollView(this);scroll.addView(panel);
         current=privateDialog().setTitle(t("添加经期")).setView(scroll)
             .setNegativeButton(t("取消"),null).setPositiveButton(t("完成"),(d,n)->commit(draft)).show();
+    }
+private final ExecutorService sharing=Executors.newSingleThreadExecutor();
+    private final Runnable poll=()->sync(null);
+    private java.util.concurrent.Future<?> transfer;
+    private int shareEpoch,shown;
+    private boolean running,queued,stopping;
+    private LinearLayout panel;
+    private CycleSharing.Result shared;
+    private String status,lastSpace;
+    private void clearSharing(){
+        screen.removeCallbacks(poll);shareEpoch++;
+        if(transfer!=null)transfer.cancel(true);
+        shared=null;panel=null;lastSpace=null;running=false;queued=false;stopping=false;status=null;shown=0;
+    }
+    private void sync(String agreed){
+        if(!ready())return;
+        if(running){queued=true;return;}
+        screen.removeCallbacks(poll);
+        int ticket=++shareEpoch;
+        String slot=version.slot;
+        CycleLog snapshot=log;
+        running=true;showPanel();
+        transfer=sharing.submit(()->{
+            SharedSecureStore vault=new SharedSecureStore(getApplicationContext());
+            CycleSharing service=new CycleSharing(new CycleSharing.Store(){
+                public String get(String key)throws Exception{return vault.get(key);}
+                public void put(String key,String value)throws Exception{vault.put(key,value);}
+                public org.json.JSONObject call(String path,org.json.JSONObject data,String token)throws Exception{
+                    return SyncPilot.sharedCall(path,data,token);
+                }
+            });
+            try{
+                CycleSharing.Result result=service.sync(slot,snapshot,agreed);
+                runOnUiThread(()->complete(ticket,result,null));
+            }catch(Exception failure){
+                String key=failure instanceof CycleSharing.Failure?((CycleSharing.Failure)failure).key:
+                    "共享暂不可用，请联网后刷新。本机记录不受影响。";
+                runOnUiThread(()->complete(ticket,null,key));
+            }
+        });
+    }
+    private void complete(int ticket,CycleSharing.Result result,String error){
+        if(!isPrivateReady()||ticket!=shareEpoch)return;
+        running=false;
+        if(result==null||shared==null||!result.space.equals(shared.space)||result.peer==null)shown=0;
+        if(result!=null){lastSpace=result.active?result.space:null;stopping=false;}
+        if("登录并绑定伴侣后可共享。".equals(error)){lastSpace=null;stopping=false;}
+        shared=result;status=error;showPanel();
+        if(queued){queued=false;sync(null);}
+        else screen.postDelayed(poll,30000);
+    }
+    private void enable(){
+        if(!ready()||shared==null||running)return;
+        String space=shared.space;
+        current=privateDialog().setTitle(t("共享我的全部经期记录"))
+            .setMessage(t("当前绑定的伴侣可只读查看历史和后续日期、预测、流量、症状、妊娠测试、周期因素和绝经阶段。随时可以停止共享。"))
+            .setNegativeButton(t("取消"),null).setPositiveButton(t("开启共享"),(d,n)->{
+                if(ready()&&!running&&shared!=null&&space.equals(shared.space))sync(space);
+            }).show();
+    }
+    private void stopSharing(){
+        if(!ready()||lastSpace==null||running)return;
+        try{
+            String name=version.slot.substring("cycle-v1:".length());
+            new SharedSecureStore(this).put(CycleSharing.consent(name,lastSpace),"stop");
+            stopping=true;sync(null);
+        }catch(Exception failure){note(panel,"保存失败，请重新打开后再试。");}
+    }
+    private void showPanel(){
+        if(panel==null)return;
+        panel.removeAllViews();
+        LinearLayout title=row();
+        title.addView(text(t("伴侣共享"),17,ink,true),weight());
+        if(running)title.addView(new android.widget.ProgressBar(this),dp(28),dp(28));
+        else if(version!=null&&!"cycle-v1:device-only".equals(version.slot))action(title,t("刷新"),()->sync(null));
+        panel.addView(title,-1,-2);
+        if(status!=null)note(panel,status);
+        if(shared!=null){
+            if(shared.active)note(panel,shared.otherDevice?"另一台设备正在共享。":"已与当前伴侣共享全部记录。");
+            if((!shared.active||shared.otherDevice)&&!running&&!stopping)action(panel,t("共享我的全部经期记录"),this::enable);
+        }
+        if(stopping)note(panel,"待联网停止共享。伴侣仍可能看到上次的记录。");
+        else if(lastSpace!=null&&!running)action(panel,t("停止共享"),this::stopSharing);
+        if(shared==null)return;
+        if(shared.peer==null){note(panel,"伴侣尚未共享");return;}
+        action(panel,(shown>0?"⌄   ":"›   ")+t("伴侣的经期记录（只读）"),()->{shown=shown>0?0:30;showPanel();});
+        if(shown>0)details(shared.peer);
+    }
+    private String all(String[] labels,int flags){
+        ArrayList<String> items=new ArrayList<>();
+        for(int i=0;i<labels.length;i++)if((flags&(1<<i))!=0)items.add(t(labels[i]));
+        return android.text.TextUtils.join(" · ",items);
+    }
+    private void line(String key,String detail){
+        panel.addView(text(t(key)+" · "+detail,15,ink,false),-1,-2);
+    }
+    private void details(CycleLog peer){
+        CycleLog.Estimate estimate=peer.estimate(peer.history(today),today);
+        panel.addView(text(t("下次月经"),16,RED,true));
+        switch(estimate.state){
+            case PAUSED:note(panel,"已暂停预测。请查看选项和周期因素。");break;
+            case FEW:note(panel,"记录至少三次经期的开始日后显示估算。");break;
+            case UNEVEN:note(panel,"近期记录间隔差异较大，暂不预测。");break;
+            case EXPIRED:note(panel,"预计范围已过，请核对或补记经期。");break;
+            default:
+                panel.addView(text(date(estimate.from,"yMMMd")+" – "+date(estimate.to,"yMMMd"),16,ink,true));
+                panel.addView(text(t("预计开始范围 · 周期间隔中位数 {0} 天").replace("{0}",String.valueOf(estimate.median)),14,muted,false));
+        }
+        if(peer.factors!=0)line("月经周期因素",all(FACTORS,peer.factors));
+        if(peer.stage!=0)line("绝经阶段",t(STAGES[peer.stage]));
+        int n=0;
+        for(LocalDate day:peer.days()){
+            if(++n>shown){action(panel,t("查看更多"),()->{shown+=30;showPanel();});break;}
+            gap(panel,12);panel.addView(text(date(day,"yMMMd"),16,ink,true));
+            CycleLog.Entry e=peer.entry(day);
+            if(e.flow!=0)line("出血",t(FLOWS[e.flow]));
+            if(e.symptoms!=0)line("症状",all(SYMPTOMS,e.symptoms));
+            if(e.test!=0)line("妊娠测试结果",t(TESTS[e.test]));
+        }
     }
 }

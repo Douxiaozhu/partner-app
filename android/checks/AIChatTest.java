@@ -36,6 +36,18 @@ public final class AIChatTest {
         check(direct.authorize(one,null).equals("PartnerBuild "+"b".repeat(64)));
         check(one.payload().length()==4 && one.payload().getString("question").equals(code));
         check(!one.payload().toString().contains(localToken) && !one.payload().toString().contains("b".repeat(64)));
+        byte[] frame={(byte)255,(byte)216,2,3,(byte)255,(byte)217};
+        AIChat.Request photo=AIChat.Request.withImage("en","Explain this image",java.util.List.of(),direct,"warm",frame);
+        check(photo.pilotPath().equals(one.pilotPath()) && photo.payload().length()==5);
+        check(photo.payload().getString("image").equals(java.util.Base64.getEncoder().encodeToString(frame)));
+        check(!one.payload().has("image") && !photo.payload().has("country") && !photo.payload().has("token"));
+        for(byte[] bad:new byte[][]{new byte[0],new byte[393217],new byte[]{(byte)255,(byte)216,2,3}}){
+            try{AIChat.Request.withImage("en",code,java.util.List.of(),direct,"warm",bad);throw new AssertionError();}
+            catch(IllegalArgumentException expected){}
+        }
+        try{AIChat.Request.withImage("en",code,java.util.List.of(),pilot,"warm",frame);throw new AssertionError();}
+        catch(IllegalArgumentException expected){}
+        System.out.println("PASS direct image payload, no previous image or legacy upload");
         try { direct.authorize(one,null,true); throw new AssertionError(); } catch(PartnerAI.Problem expected) {}
         check(AIChat.Question.allowed("星".repeat(1200),true) && !AIChat.Question.allowed("星".repeat(1201),true));
         for(String value:new String[]{"SYNTHETIC_\nPRIVATE","我的日记","user@example.invalid","Bearer synthetic","私\n聊"}) {
