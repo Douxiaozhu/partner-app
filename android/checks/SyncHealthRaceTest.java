@@ -66,6 +66,14 @@ public final class SyncHealthRaceTest {
             },null,50,2500)==good);
             check(FIRST.equals(slow.preferred())&&hits.get()==2);
             check(java.util.Arrays.equals(slow.candidates(),new String[]{FIRST,SyncPilot.SECONDARY}));
+            try{slow.checkPublic(r->{throw new UnknownHostException();},null);throw new AssertionError();}
+            catch(UnknownHostException expected){check(slow.candidates().length==1);}
+            // Manual recovery may include both cooling routes but never the rejected second host.
+            check(slow.checkPublic(r->{
+                if(FIRST.equals(r.origin()))throw new UnknownHostException();
+                check(SyncPilot.SECONDARY.equals(r.origin()));
+                return good;
+            },null,"account")==good);
             slow.recheck();
             check(slow.candidates().length==3);
         }
@@ -153,8 +161,57 @@ public final class SyncHealthRaceTest {
             check(hits.get()==(secondMark<70?2:3));
         }
     }
+    static void manualCooldown()throws Exception{
+        long[] now={0};
+        SyncPilot.Routes routes=new SyncPilot.Routes(true,true,()->now[0],FIRST,SyncPilot.SECONDARY);
+        AtomicInteger calls=new AtomicInteger();
+        for(long seconds:new long[]{0,69,70}){
+            now[0]=seconds*1_000_000_000L;
+            try{
+                routes.checkPublic(r->{calls.incrementAndGet();throw new SyncPilot.Problem(429,"slow_down");},null,"account");
+                throw new AssertionError();
+            }catch(SyncPilot.Problem expected){check(expected.status==429);}
+            // Checking while blocked must neither send another GET nor prolong the block.
+            check(calls.get()==(seconds<70?1:2));
+            routes.recheck();
+        }
+        routes.checkPublic(r->new JSONObject(),null,"journal");
+        try{routes.prepare("account",()->{throw new AssertionError();});throw new AssertionError();}
+        catch(SyncPilot.Problem expected){check(expected.status==429);}
+    }
+    static void poolRecovery(boolean pendingPrimary)throws Exception{
+        // Fill all nine slots, once before launch and once with the primary still pending.
+        CountDownLatch busy=new CountDownLatch(pendingPrimary?8:9),release=new CountDownLatch(1);
+        CountDownLatch primary=new CountDownLatch(1),hang=new CountDownLatch(1);
+        java.util.List<FutureTask<JSONObject>> old=new java.util.ArrayList<>();
+        AtomicInteger calls=new AtomicInteger();
+        FutureTask<JSONObject> fresh=new FutureTask<>(()->routes().checkPublic(r->{
+            if(pendingPrimary&&r.attempt==0){primary.countDown();await(hang);throw new AssertionError();}
+            check(r.attempt==(pendingPrimary?1:0));
+            calls.incrementAndGet();
+            return new JSONObject();
+        },null,60,2500));
+        try{
+            for(int i=0;i<3;i++){
+                SyncPilot.Routes group=pendingPrimary&&i==2?new SyncPilot.Routes(true,true,System::nanoTime):routes();
+                FutureTask<JSONObject> task=new FutureTask<>(()->group.checkPublic(r->{
+                    busy.countDown();await(release);return new JSONObject();
+                },null,0,4000));
+                old.add(task);new Thread(task).start();
+            }
+            await(busy);
+            new Thread(fresh).start();
+            if(pendingPrimary)await(primary);
+            try{fresh.get(150,TimeUnit.MILLISECONDS);throw new AssertionError();}
+            catch(java.util.concurrent.TimeoutException expected){check(calls.get()==0);}
+        }finally{release.countDown();}
+        for(FutureTask<JSONObject> task:old)task.get(3,TimeUnit.SECONDS);
+        fresh.get(3,TimeUnit.SECONDS);
+        check(calls.get()==1);
+    }
     public static void main(String[] args)throws Exception{
-        fastAndStuck();slowPrimary();stop();deadlineAndHandoff();sharedFailure();
+        fastAndStuck();slowPrimary();stop();deadlineAndHandoff();sharedFailure();manualCooldown();
+        poolRecovery(false);poolRecovery(true);
         if("1".equals(System.getenv("PARTNER_TEST_SLOW_ROUTE"))){
             SyncPilot.Routes cold=routes();
             AtomicInteger attempts=new AtomicInteger();
@@ -168,6 +225,6 @@ public final class SyncHealthRaceTest {
             check(result==good&&attempts.get()==3&&FIRST.equals(cold.preferred()));
             System.out.println("PASS: preferred system path recovered at 12.7 s after both fallback resets");
         }
-        System.out.println("PASS: delayed anonymous selection, no stale route, deadline, terminal rejection, cancellation and shared cooldown");
+        System.out.println("PASS: anonymous selection, no stale route, deadline, terminal rejection, cancellation, manual cooldown and pool recovery");
     }
 }

@@ -180,9 +180,6 @@ public final class SyncConnectionTest {
         String chatFailure=SyncConnection.report("zh-Hans",(service,route)->healthy(service),
             ()->{throw new UnknownHostException("private-record");});
         check(!chatFailure.contains("服务可达")&&!chatFailure.contains("private-record"));
-        String limitedChat=SyncConnection.report("zh-Hans",(service,route)->{throw new SyncPilot.Problem(429,"slow_down");},
-            ()->{throw new AssertionError("probed after rate limit");});
-        check(limitedChat.contains("两人聊天 · 未检查"));
         StringBuilder routes=new StringBuilder();
         String healthy=SyncConnection.report("zh-Hans",(service,route)->{
             routes.append(service.path);
@@ -212,7 +209,7 @@ public final class SyncConnectionTest {
         check(new SyncPilot.Problem(401,"login_required").endsJournalSession());
         check(new SyncPilot.Problem(409,"space_changed").endsJournalSession());
         for(Exception failure:new Exception[]{new UnknownHostException("private"),new SSLHandshakeException("private"),
-                new SocketTimeoutException("private"),new ConnectException("private"),new SyncPilot.Problem(429,"slow_down")}){
+                new SocketTimeoutException("private"),new ConnectException("private")}){
             SyncPilot.networkChanged();
             int[] count={0};
             String report=SyncConnection.report("zh-Hans",(service,route)->{count[0]++;throw failure;});
@@ -240,6 +237,13 @@ public final class SyncConnectionTest {
         Thread.currentThread().interrupt();
         noRetry("GET",new ConnectException());
         check(Thread.interrupted());
+        // A manual rate limit also blocks the next manual report, even after a link change.
+        String limitedChat=SyncConnection.report("zh-Hans",(service,route)->{throw new SyncPilot.Problem(429,"slow_down");},
+            ()->{throw new AssertionError("probed after rate limit");});
+        check(limitedChat.contains("两人聊天 · 未检查")&&limitedChat.contains("操作太频繁"));
+        SyncPilot.networkChanged();
+        String stillLimited=SyncConnection.report("zh-Hans",(s,r)->{throw new AssertionError("bypassed rate limit");});
+        check(stillLimited.contains("操作太频繁")&&stillLimited.contains("未检查"));
         System.out.println("PASS: three anonymous probes, redaction, bounded fallback, cancellation, lease expiry and primary recovery");
     }
 }

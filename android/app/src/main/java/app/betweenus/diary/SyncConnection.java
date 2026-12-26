@@ -48,7 +48,7 @@ final class SyncConnection {
             if(skip){result=LocalCopy.text(language,"未检查");allReady=false;}
             else try{
                 // The shared transport owns the entire retry budget, including a change of origin.
-                JSONObject json=SyncPilot.checkPublic(service,probe,retries);
+                JSONObject json=SyncPilot.checkPublic(service,probe,retries,true);
                 boolean ready=service.ready(json);
                 allReady&=ready;
                 result=LocalCopy.text(language,ready?"连接正常":"服务未就绪");
@@ -56,8 +56,8 @@ final class SyncConnection {
                 allReady=false;
                 if(error instanceof SyncPilot.Problem){
                     SyncPilot.Problem p=(SyncPilot.Problem)error;
-                    limited=stop=p.status==429;
-                    result=stop?LocalCopy.text(language,"操作太频繁，请稍等片刻。"):SyncPilot.explain(language,p);
+                    limited=stop=p.cooldownSeconds()>0;
+                    result=p.status==429?LocalCopy.text(language,"操作太频繁，请稍等片刻。"):SyncPilot.explain(language,p);
                 }else{
                     // All three services share the same origins. Stop after a transport failure.
                     stop=true;
@@ -82,7 +82,7 @@ final class SyncConnection {
             }catch(Exception error){
                 allReady=false;
                 if(error instanceof SyncPilot.Problem){
-                    limited=((SyncPilot.Problem)error).status==429;
+                    limited=((SyncPilot.Problem)error).cooldownSeconds()>0;
                     result=SyncPilot.explain(language,error);
                 }
                 else {
@@ -105,7 +105,7 @@ final class SyncConnection {
                 result=LocalCopy.text(language,"已到达鉴权入口（HTTP 401）")+" · "+routeLabel(origin);
             }catch(Exception error){
                 allReady=false;
-                limited=error instanceof SyncPilot.Problem&&((SyncPilot.Problem)error).status==429;
+                limited=error instanceof SyncPilot.Problem&&((SyncPilot.Problem)error).cooldownSeconds()>0;
                 result=SyncPilot.explain(language,error);
             }
             text.append(LocalCopy.text(language,gate==media?"聊天附件":"私人备份")).append(" · ").append(result);

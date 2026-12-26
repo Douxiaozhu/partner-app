@@ -51,10 +51,11 @@ struct SyncPilotChecks {
         ]
         let routes = ["/v5/password/health", "/v3/health", "/v4/health"]
         precondition(Service.allCases.map(\.rawValue) == routes)
-        func run(expected: Int, reply: (Service) throws -> (Int, String, String)) async -> [Service: State] {
+        func run(expected: Int, reply: @escaping @Sendable (Service) throws -> (Int, String, String)) async -> [Service: State] {
             var count = 0
             var results: [Service: State] = [:]
-            await Wire.checkServices(load: { request, limit in
+            let routes = Wire.ServiceRoutes(backup: Wire.backupOrigin, preferBackup: true)
+            let load: @MainActor @Sendable (URLRequest, Int) throws -> (Data, URLResponse) = { request, limit in
                 let service = Service(rawValue: request.url!.path)!
                 count += 1
                 precondition(results[service] == .checking && limit == 8192)
@@ -62,7 +63,7 @@ struct SyncPilotChecks {
                 if count == 1 {
                     let preferred = Wire.backupOrigin ?? Wire.dedicated
                     precondition(request.url?.absoluteString == preferred + service.rawValue)
-                    precondition(Wire.usingBackup == (Wire.backupOrigin != nil))
+                    precondition(routes.usingBackup == (Wire.backupOrigin != nil))
                 }
                 precondition(origin == "sync2.shidoudou.ccwu.cc" || origin == URL(string: Wire.dedicated)?.host ||
                              (origin != nil && origin == Wire.backupOrigin.flatMap { URL(string: $0)?.host }))
@@ -72,7 +73,8 @@ struct SyncPilotChecks {
                 let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                                                headerFields: ["Content-Type": mime])!
                 return (Data(body.utf8), response)
-            }, update: { results[$0] = $1 })
+            }
+            await Wire.checkServices(routes:routes,load:{try await load($0,$1)},update:{results[$0] = $1})
             precondition(count == expected)
             return results
         }
@@ -103,6 +105,31 @@ struct SyncPilotChecks {
             }
         }.value
         precondition(cancelled == [.account: .checking])
+
+        // Two silent connections must not leave the third host the last
+        // second of a serial timeout budget. Only public requests may overlap.
+        let diagnostic = Wire.ServiceRoutes(backup: Wire.backupOrigin, preferBackup: true)
+        let third = "https://sync2.shidoudou.ccwu.cc"
+        let checks = PublicChecks()
+        var states: [Service: State] = [:]
+        await Wire.checkServices(routes: diagnostic, stagger: .milliseconds(100), load: { req, limit in
+            await checks.note(req,limit)
+            let service = Service(rawValue: req.url!.path)!
+            if req.url!.absoluteString != third + service.rawValue {
+                precondition(service == .account)
+                do { try await Task.sleep(for: .seconds(10)) }
+                catch { await checks.cancelled(); throw error }
+                preconditionFailure("A healthy third origin should cancel both stalled requests")
+            }
+            return (Data(replies[service]!.utf8),HTTPURLResponse(url:req.url!,statusCode:200,
+                httpVersion:nil,headerFields:["Content-Type":json])!)
+        }, update: { states[$0] = $1 })
+        let seen = await checks.seen, stopped = await checks.cancellations
+        precondition(states == valid && stopped == 2 && seen.count == 5)
+        precondition(Set(seen.prefix(3)) == Set([Wire.backupOrigin!, Wire.dedicated, third].map { $0 + routes[0] }))
+        precondition(Array(seen.suffix(2)) == [third + routes[1], third + routes[2]])
+        precondition(diagnostic.preferredHost == URL(string:third)?.host)
+        print("PASS: public diagnostics reach the third origin during two stalls and reuse the winning route")
         print("PASS: anonymous service checks, partial readiness, HTTP redaction, timeout, rate limit and cancellation")
     }
 
@@ -566,26 +593,34 @@ struct SyncPilotChecks {
         let abandoned=await interrupted.seen
         precondition(abandoned==[page+health])
         for (path,probe,body) in [(salt,"/v5/password/health",password),("/v3/me",health,pairing),
-                                  ("/v4/profile",health,pairing)] {
+                                  ("/v4/profile",health,pairing),
+                                  ("/v4/journal/status","/v4/health",#"{"ok":true,"version":4,"ready":true}"#)] {
             let launch=W.ServiceRoutes(backup:page,preferBackup:true)
             let before=PublicChecks()
             var reads=0
-            for i in 0..<3 {
-                if i==2 {launch.reset()}
-                _=try await launch.response(for:request(path),limit:1024,quickProbe:{req,limit in
+            var clock = ContinuousClock.now
+            // Cold start, warm reuse, expiry, warm reuse on the new route, link change.
+            for i in 0..<5 {
+                if i==2 {clock=clock.advanced(by:.seconds(121))}
+                if i==4 {launch.reset()}
+                let expected = i==2 || i==3 ? secondary : page
+                _=try await launch.response(for:request(path),limit:1024,now:{clock},quickProbe:{req,limit in
                     await before.note(req,limit)
+                    if i==2, req.url?.absoluteString != secondary + probe {throw URLError(.timedOut)}
                     return answer(req,200,body)
                 }) {req,_ in
                     reads+=1
-                    precondition(req.url?.absoluteString==page+path)
+                    precondition(req.url?.absoluteString==expected+path)
                     precondition(req.value(forHTTPHeaderField:"Authorization")=="Bearer fixture")
                     return answer(req)
                 }
                 let starts=await before.seen
-                precondition(starts==Array(repeating:page+probe,count:i==2 ? 2:1))
+                let origins = [page, page, W.dedicated, secondary, page]
+                precondition(starts == origins.prefix([1,1,4,4,5][i]).map { $0 + probe })
             }
-            precondition(reads==3)
+            precondition(reads==5)
         }
+        print("PASS: expired salt, session, profile and journal routes probe anonymously before one authenticated read")
         for failure in ["tls","403","malformed"] {
             let primaryWins=W.ServiceRoutes(backup:page,preferBackup:true)
             let slow=PublicChecks()
@@ -687,7 +722,7 @@ struct SyncPilotChecks {
             req.setValue(write ? "application/json" : "application/octet-stream", forHTTPHeaderField: "Accept")
             return req
         }
-        func reply(_ req: URLRequest, _ code: Int = 200, _ text: String = "{}") -> (Data, URLResponse) {
+        @Sendable func reply(_ req: URLRequest, _ code: Int = 200, _ text: String = "{}") -> (Data, URLResponse) {
             let mime = req.value(forHTTPHeaderField: "Accept")!
             return (Data(text.utf8), HTTPURLResponse(url: req.url!, statusCode: code, httpVersion: nil,
                                                    headerFields: ["Content-Type":mime])!)
@@ -777,8 +812,10 @@ struct SyncPilotChecks {
             precondition(req.value(forHTTPHeaderField: "Authorization") == nil)
             return reply(req, 200, valid)
         }
-        let limited = await W.checkContactService { req, _ in reply(req, 429) }
         let bad = await W.checkContactService { req, _ in reply(req, 200, #"{"ok":true,"version":4}"#) }
+        let limited = await W.checkContactService { req, _ in reply(req, 429) }
+        let cooled = await W.checkContactService { _,_ in preconditionFailure() }
+        precondition(cooled == .limited)
         precondition(probe == .ready && limited == .limited && bad != .ready)
         print("PASS: separate contact Worker routes, anonymous health preflight, chat replay protection, media fallback and expiry")
     }

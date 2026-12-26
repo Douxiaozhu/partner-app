@@ -23,7 +23,7 @@
 
 ### 下载或自己构建
 
-**当前分支为 2.7.12 开发版，尚未发布。** 表中可下载的两个文件均来自 [2.7.8 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.8-preview)，不包含本轮重连修复。已装更高版本请勿降级。
+**本分支包含 2.7.12 之后尚未发布的重连修复。** 已有 [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 的未签名 Android QA 包和 iPhone Xcode 工程；它们不包含本次分支改动。下表的 2.7.8 是历史预览版，已装更高版本请勿降级。
 
 | 平台 | 已发布的 2.7.8 | 2.7.12 客户端源码 |
 | --- | --- | --- |
@@ -45,6 +45,8 @@
 2. 双方同意共享后，先用一条虚构日记验证自动同步。两端保持解锁、应用在前台，等对方收到后再改回一条内容。首次共享前请核对将合并的历史记录。
 3. 若没有收到，在登录页或账号页打开「检查同步连接」。2.7.12 使用系统 DNS，线路变慢时用匿名健康检查选择备用入口。切换网络后会重新检查。系统挂起或强制退出时无法保证实时更新。
 
+**本次未发布修复：** Android 手动检查可在同一网络重选暂时失败的线路，线程池繁忙时在原超时预算内重试；iPhone 在已验证线路过期后重新做匿名健康检查，避免直接发送账号或会话信息。本次连接检查复用匿名探测结果，遵守服务器限流。可用 [Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检查配置；检测到隧道时不进行联网探测。尚未完成中国广电热点下双真机验收，模拟器或匿名接口成功不等于实际登录或同步成功。
+
 **哪些内容会共享？** 共同手帐可同步约会、普通开销及关联照片。礼物开销、相关备注和专属照片不进入共同账本。碰面位置需要本人主动开启，最长 30 分钟。原始足迹不会自动发给伴侣。
 
 **哪些内容可以恢复？** 本人可单独开启私人加密云备份。恢复时需要自己的恢复密钥。保留独立本地备份，尤其是在换机、重新安装和恢复之前。
@@ -62,7 +64,9 @@
 ## 繁體中文
 > **[2.7.12 公開預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)已發布。** 下方保留開發時的說明。請從發布頁下載 Xcode 專案與未簽署的 Android 體驗包。
 
-此分支是 2.7.12 開發版，尚未發行。下方 2.7.8 連結指向歷史預覽版，兩部實機的更新與同步仍待驗證。
+此分支包含 2.7.12 之後尚未發行的重新連線修正。[2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 的未簽章 Android QA 套件與 iPhone Xcode 專案不含本次修正。下方 2.7.8 為歷史預覽版；兩部實機在中國廣電熱點下的更新與同步仍待驗證。
+
+本次修正：Android 手動重新選擇連線，執行緒池忙碌時在原逾時限制內重試；iPhone 在連線有效期結束時先匿名檢查，再進行帳號操作。另附 [Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command)，偵測到網路隧道時略過連線探測。
 
 ### 伴侶：兩個人的生活手帳
 
@@ -98,7 +102,9 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 ## English
 > **[Preview 2.7.12 is available](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview).** Get the Xcode project and unsigned Android package from the release page. The release status and links below reflect the earlier development period.
 
-This branch contains the unreleased 2.7.12 clients. The 2.7.8 links below are for an earlier preview. In-place upgrades and sync on two physical phones still need testing.
+This branch contains unreleased reconnect fixes after the [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview). That preview's unsigned Android QA kit and iPhone Xcode project do not include these fixes. The 2.7.8 links below are historical. In-place upgrades and sync on two physical phones on a China Broadnet hotspot remain unverified.
+
+Unreleased changes: Android manual checks can reconsider transport failures and retry busy health-check workers within the existing deadline. iPhone renews expired routes via anonymous health checks before account or session requests. Rate limits remain enforced. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when a tunnel is detected; a health check is not proof of login or sync.
 
 ### Partner: a journal for two
 
@@ -134,7 +140,9 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 ## 日本語
 > **[2.7.12 のプレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)を公開しました。** Xcode プロジェクトと未署名の Android パッケージは公開ページから入手できます。以下は開発当時の記録です。
 
-このブランチは未リリースの開発版 2.7.12 です。下の 2.7.8 は以前のプレビュー版です。実機 2 台での上書き更新と同期は引き続き検証が必要です。
+このブランチには [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 以降の未リリースの再接続修正が含まれます。公開済みの未署名 Android QA パッケージと iPhone Xcode プロジェクトには今回の修正は含まれていません。下の 2.7.8 は以前のプレビュー版です。中国広電（China Broadnet）のテザリング環境での実機 2 台による上書き更新と同期は未検証です。
+
+今回の修正：Android は手動接続チェック時に経路を再選択し、スレッドプール混雑時も既存の制限時間内で再試行します。iPhone は経路の有効期限が切れると匿名のヘルスチェックを行ってからアカウント操作を実行します。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると接続テストを行いません。
 
 ### パートナー：ふたりの日々を残す記録アプリ
 
@@ -170,7 +178,9 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 ## 한국어
 > **[2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)가 공개됐어요.** Xcode 프로젝트와 서명되지 않은 Android 패키지는 공개 페이지에서 받으세요. 아래 배포 정보는 개발 당시의 기록이에요.
 
-이 브랜치는 아직 출시되지 않은 2.7.12 개발 버전입니다. 아래 2.7.8 링크는 이전 미리보기 버전입니다. 실제 기기 두 대에서 업데이트와 동기화를 추가로 확인해야 합니다.
+이 브랜치에는 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 이후의 미출시 재연결 수정 사항이 포함되어 있습니다. 기존에 공개된 서명되지 않은 Android QA 키트와 iPhone Xcode 프로젝트에는 이번 수정 사항이 없습니다. 아래 2.7.8 링크는 이전 미리보기입니다. 중국 광전(China Broadnet) 핫스팟에서 실제 기기 두 대의 덮어쓰기 업데이트 및 동기화는 아직 검증되지 않았습니다.
+
+이번 수정: Android에서는 수동 연결 검사 시 경로를 다시 선택하고 스레드 풀이 바쁠 때 기존 제한 시간 내에 재시도합니다. iPhone에서는 경로의 유효 시간이 지나면 계정 요청 전에 익명 상태 확인을 다시 수행합니다. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 테스트를 건너뜁니다.
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 
