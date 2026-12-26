@@ -1,0 +1,33 @@
+# Copy to an ignored wrangler.toml only for an isolated environment.
+name = "partner-ai-preview"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = false
+
+[vars]
+AI_PROVIDER = "mock"
+LIVE_ENABLED = "false"
+GEMINI_MODEL = ""
+APPROVED_COUNTRIES = ""
+DAILY_BUDGET_MICRO_USD = "0"
+MAX_CALL_MICRO_USD = "0"
+
+# Allocate an unused namespace in the target account.
+[[ratelimits]]
+name = "INGRESS"
+namespace_id = "872015"
+simple = { limit = 30, period = 60 }
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "AIQuota"
+
+[[migrations]]
+tag = "ai-v1"
+new_sqlite_classes = ["AIQuota"]
+
+# Deliberately no eligibility service, public route, key or existing database.

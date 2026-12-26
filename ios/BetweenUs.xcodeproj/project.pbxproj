@@ -21,7 +21,11 @@
         A10000000000000000000082 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactChatPanel.swift; sourceTree = "<group>"; };
         A10000000000000000000083 = {isa = PBXBuildFile; fileRef = A10000000000000000000082; };
         B26900000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLink.swift; sourceTree = "<group>"; };
+        C7A000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerAI.swift; sourceTree = "<group>"; };
+        C7A100000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerAIView.swift; sourceTree = "<group>"; };
         B26900000000000000000002 = {isa = PBXBuildFile; fileRef = B26900000000000000000001; };
+        C7A000000000000000000002 = {isa = PBXBuildFile; fileRef = C7A000000000000000000001; };
+        C7A100000000000000000002 = {isa = PBXBuildFile; fileRef = C7A100000000000000000001; };
         A10000000000000000000084 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactFeatureView.swift; sourceTree = "<group>"; };
         A10000000000000000000085 = {isa = PBXBuildFile; fileRef = A10000000000000000000084; };
         A10000000000000000000086 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactLocationWire.swift; sourceTree = "<group>"; };
@@ -375,6 +379,8 @@
                 "A10000000000000000000082",
                 "A10000000000000000000084",
                 "B26900000000000000000001",
+                "C7A000000000000000000001",
+                "C7A100000000000000000001",
                 "A10000000000000000000086",
                 "A10000000000000000000088",
                 "A1000000000000000000008A",
@@ -424,6 +430,8 @@
                 A10000000000000000000083,
                 A10000000000000000000085,
                 B26900000000000000000002,
+                C7A000000000000000000002,
+                C7A100000000000000000002,
                 A10000000000000000000087,
                 A10000000000000000000089,
                 A1000000000000000000008B,

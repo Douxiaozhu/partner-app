@@ -9,16 +9,26 @@
 
 ---
 
-从早期「我们的时光」到「伴侣」2.7.12 开发版，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+从早期「我们的时光」到「伴侣」2.7.12 预览版，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
 
 - [项目介绍与当前用法](README.md)
 - [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
 **怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
 
-## 2.7.12 开发版 · 尚未发布
+## 未发布 · 首页 AI 灵感
 
-[iPhone 51](ios/RELEASE-2.7.12.md) 和 [Android 体验版 55](android/RELEASE-2.7.12.md) 是同一轮客户端源码。[2.7.8 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.8-preview)的下载文件保持原样。
+- 双端支持离线模拟、约会方案、餐饮和打卡方向，以及五种语言、三种风格的纪念日文案。方案只填入新计划草稿，须本人保存。
+- 回忆按约会日期在本机汇总。模型接口只接收固定选项，禁止上传自由文本、日记、礼物、照片、聊天、精确定位和身份资料。
+- 新增[独立 AI Worker 与测试](server/ai/README.md)，真实模型默认关闭。既有服务器、签名、应用标识、版本号、数据格式、配对和同步协议不变。
+- **繁體中文**　首頁新增離線 AI 靈感、約會草稿、餐飲與拍照建議、紀念日文案和本機回顧，尚未發行。
+- **English**　Unreleased offline ideas for dates, dining, photos and anniversaries, with editable drafts and an on-device recap.
+- **日本語**　デートの下書き、食事と写真のヒント、記念日の言葉、端末内の振り返りをホームに追加しました。未リリースです。
+- **한국어**　홈에 데이트 초안, 식사와 사진 아이디어, 기념일 문구, 기기 내 추억 돌아보기를 추가했어요. 아직 출시되지 않았어요.
+
+## [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)
+
+[iPhone 51](ios/RELEASE-2.7.12.md) 和 [Android 体验版 55](android/RELEASE-2.7.12.md) 为同一轮配套预览。下载包需沿用原签名，未包含上述 AI 功能。
 
 | 开发版本 | iPhone 构建号 | Android 体验版构建号 | 主要变化 |
 | --- | ---: | ---: | --- |

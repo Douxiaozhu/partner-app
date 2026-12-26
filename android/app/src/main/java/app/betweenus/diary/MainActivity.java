@@ -1289,6 +1289,8 @@ public final class MainActivity extends Activity {
         homeAction(actions,t("记录约会"),R.drawable.ic_plus,()->dateEditor(null),true,stack);
         homeAction(actions,t("安排约会"),R.drawable.ic_calendar,()->planEditor(null),false,stack);
         gap(content,15);
+        entry(content, t("AI 灵感"), t("安排约会、寻找美食，或写一句纪念日祝福"), R.drawable.ic_sparkle, this::ideaHub);
+        gap(content,8);
         ArrayList<HomeSummary.Card> counts=new ArrayList<>(visible);
         counts.remove(HomeSummary.Card.TOGETHER);counts.remove(HomeSummary.Card.DATE_SPEND);counts.remove(HomeSummary.Card.GIFT_SPEND);
         HomeSummary.Counts values=new HomeSummary.Counts(model,now,zone);
@@ -1309,6 +1311,193 @@ public final class MainActivity extends Activity {
         entry(content,PartnerDock.contactText(appLanguage,1),PartnerDock.contactText(appLanguage,2),
               R.drawable.tab_live_location,()->openContact(false));
     }
+    private final ExecutorService ideaNetwork = Executors.newSingleThreadExecutor();
+
+    private void ideaHub() {
+        detail(t("AI 灵感"), (area, route) -> {
+            boolean local = PartnerAI.ORIGIN.isEmpty();
+            hint(area, t(local ? "本机模拟 · 离线可用" : "在线建议"));
+            entry(area, t("约会助手"), t("活动偏好"), R.drawable.ic_calendar, () -> openIdeas(PartnerAI.DATE));
+            entry(area, t("吃饭与打卡"), t("打卡类别"), R.drawable.ic_search, () -> openIdeas(PartnerAI.PLACE));
+            entry(area, t("纪念日文案"), t("文案风格"), R.drawable.ic_heart, () -> openIdeas(PartnerAI.NOTE));
+            hint(area, t(local ? "本机生成，不上传手帐或聊天。" : "在线生成只发送所选选项与登录凭证。具体日期和钟点保留在本机。"));
+            gap(area, 10);
+            entry(area, t("回忆助手"), t("只在本机统计约会日期。不会读取日记正文。"), R.drawable.ic_chart, this::memoryRecap);
+        });
+    }
+
+    private void memoryRecap() {
+        detail(t("回忆助手"), (area, route) -> {
+            List<Long> times = new ArrayList<>();
+            for (JSONObject date : model.list("dates")) times.add(time(date, "when"));
+            PartnerAI.Recap recap = new PartnerAI.Recap(times, zone);
+            if (recap.count == 0) {
+                hint(area, t("记录第一次约会后，这里会显示每月的回忆。"));
+                return;
+            }
+            String summary = recap.summary((months, repeated) -> t("有约会记录的月份共 {0} 个，其中有 {1} 个月记录了至少两次。")
+                .replace("{0}", String.valueOf(months)).replace("{1}", String.valueOf(repeated)));
+            card(area, paper).addView(label(summary, 17, ink, true));
+            entry(area, t("约会总次数"), String.valueOf(recap.count), R.drawable.ic_heart, null);
+            entry(area, t("有约会的天数"), String.valueOf(recap.days), R.drawable.ic_calendar, null);
+            hint(area, t("只在本机统计约会日期。不会读取日记正文。"));
+            section(area, t("最近有约会的月份"));
+            int shown = 0;
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern(
+                android.text.format.DateFormat.getBestDateTimePattern(uiLocale(), "yMMMM"), uiLocale());
+            for (java.time.YearMonth month : recap.months.descendingKeySet()) {
+                if (++shown > 12) break;
+                entry(area, month.format(fmt), String.valueOf(recap.months.get(month)), R.drawable.ic_calendar, null);
+            }
+        });
+    }
+
+    private void openIdeas(int kind) {
+        detail(t(PartnerAI.TITLES[kind]), (area, route) -> new IdeaPage(area, route, kind));
+    }
+
+    private final class IdeaPage {
+        final int kind;
+        final RouteHandle route;
+        final DiaryStore book = disk;
+        final LinearLayout output = column();
+        final Spinner topic, language, city, budget;
+        final When when;
+        int round, generation;
+        java.util.concurrent.Future<?> job;
+
+        IdeaPage(LinearLayout area, RouteHandle route, int kind) {
+            this.kind = kind;
+            this.route = route;
+            LinearLayout form = card(area, paper);
+            topic = picker(form, t(PartnerAI.PREFERENCES[kind]), PartnerAI.TOPIC_LABELS[kind], 0);
+            if (kind == PartnerAI.NOTE) {
+                language = picker(form, t("文案语言"), LocalCopy.LABELS, Arrays.asList(LocalCopy.IDS).indexOf(appLanguage));
+                city = budget = null;
+                when = null;
+            } else {
+                language = null;
+                city = picker(form, t("约会城市"), PartnerAI.CITY_LABELS, 0);
+                budget = picker(form, t("两人预算"), PartnerAI.BUDGET_LABELS, 1);
+                long tomorrow = java.time.ZonedDateTime.now(zone).plusDays(1).withSecond(0).withNano(0).toInstant().toEpochMilli();
+                when = new When(form, t("开始时间"), tomorrow, true);
+                when.onChange = ignored -> reset();
+                if (kind == PartnerAI.PLACE) hint(form, t("只提供选店或拍照思路。出发前请向商家或场馆核实地点、价格和开放时间。"));
+            }
+            area.addView(output, -1, -2);
+            route.setOnDismissListener(ignored -> cancel());
+            reset();
+        }
+
+        Spinner picker(LinearLayout form, String title, String[] choices, int initial) {
+            Spinner picker = select(form, title, choices, choices[Math.max(0, initial)]);
+            picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                int prior = picker.getSelectedItemPosition();
+                public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                    if (position != prior) { prior = position; reset(); }
+                }
+            });
+            return picker;
+        }
+
+        void cancel() {
+            generation++;
+            if (job != null) job.cancel(true);
+            job = null;
+        }
+
+        void reset() {
+            cancel();
+            round = 0;
+            output.removeAllViews();
+            action(output, t("生成灵感"), () -> generate(PartnerAI.ORIGIN.isEmpty()), true);
+            hint(output, t("选好条件后，点一下生成灵感。"));
+        }
+
+        void generate(boolean local) {
+            if (job != null || !alive() || !started || isLocked() || disk != book || pages.top() != route) return;
+            if (when != null && when.value <= System.currentTimeMillis()) {
+                reset();
+                hint(output, t("请选择未来的时间。"));
+                return;
+            }
+            PartnerAI.Options input = new PartnerAI.Options(kind, topic.getSelectedItemPosition(),
+                language == null ? appLanguage : LocalCopy.IDS[language.getSelectedItemPosition()],
+                city == null ? 0 : city.getSelectedItemPosition(), budget == null ? 0 : budget.getSelectedItemPosition(),
+                when == null ? 0 : when.value, zone);
+            int ticket = ++generation, attempt = round;
+            output.removeAllViews();
+            output.addView(new android.widget.ProgressBar(MainActivity.this));
+            hint(output, t("正在整理灵感…"));
+            job = ideaNetwork.submit(() -> {
+                PartnerAI.Result answer = null;
+                String problem = null;
+                try {
+                    if (local) answer = input.mock(attempt);
+                    else {
+                        SharedSecureStore vault = new SharedSecureStore(getApplicationContext());
+                        String saved = vault.get("last_session");
+                        if (saved == null) throw new PartnerAI.Problem(401);
+                        answer = PartnerAI.online(input, attempt, new JSONObject(saved).optString("token"));
+                        if (!saved.equals(vault.get("last_session"))) throw new PartnerAI.Problem(401);
+                    }
+                } catch (PartnerAI.Problem bad) {
+                    problem = bad.status == 401 ? "请登录后重试，或使用本机模拟。"
+                        : bad.status == 429 ? "已达到使用上限，请稍后再试。" : "在线灵感暂不可用。";
+                } catch (java.io.IOException disconnected) {
+                    problem = "暂时无法联网。可在本机生成。";
+                } catch (Exception unavailable) {
+                    problem = "在线灵感暂不可用。";
+                }
+                final PartnerAI.Result result = answer;
+                final String failure = problem;
+                runOnUiThread(() -> {
+                    if (generation != ticket || !alive() || pages.top() != route) return;
+                    job = null;
+                    if (disk != book || isLocked() || !started) { reset(); return; }
+                    display(input, result, failure);
+                });
+            });
+        }
+
+        void display(PartnerAI.Options input, PartnerAI.Result result, String problem) {
+            output.removeAllViews();
+            if (problem != null) {
+                hint(output, t(problem));
+                action(output, t("重试生成"), () -> generate(false), true);
+                action(output, t("使用本机模拟"), () -> generate(true), false);
+                return;
+            }
+            round = (round + 1) % 3;
+            action(output, t("换一组灵感"), () -> generate(PartnerAI.ORIGIN.isEmpty()), true);
+            hint(output, t(result.mock ? "模拟建议" : "在线建议"));
+            for (int index : result.indices) {
+                LinearLayout tile = card(output, paper);
+                String body = input.render(index);
+                if (kind != PartnerAI.NOTE) {
+                    tile.addView(label(input.title(), 17, ink, true));
+                    hint(tile, stamp(input.when));
+                }
+                TextView text = label(body, 16, ink, false);
+                text.setLineSpacing(dp(4), 1);
+                text.setTextIsSelectable(true);
+                tile.addView(text);
+                if (kind != PartnerAI.NOTE && !model.archived()) {
+                    action(tile, t("加入计划"), () -> {
+                        if (disk == book && !model.archived() && !isLocked())
+                            editFrom(route, () -> planEditor(null, false, () -> {}, "", input, body));
+                    }, false);
+                }
+            }
+            if (kind != PartnerAI.NOTE && !model.archived()) hint(output, t("可先编辑，点保存后才会加入计划并按原设置同步。"));
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                output.setAlpha(0.4f);
+                output.animate().alpha(1f).setDuration(220).start();
+            }
+        }
+    }
+
     private void homeAction(LinearLayout target,String title,int symbol,Runnable onTap,boolean primary,boolean stack){
         Button button=new Button(this);
         button.setTextSize(16);button.setAllCaps(false);button.setStateListAnimator(null);
@@ -2712,13 +2901,19 @@ public final class MainActivity extends Activity {
         planEditor(current,batch,afterSaved,str(current,"place"));
     }
     private void planEditor(JSONObject current,boolean batch,Runnable afterSaved,String placeId) {
-        String titleValue=current==null?str(model.get("places",placeId),"name"):str(current,"title");
+        planEditor(current, batch, afterSaved, placeId, null, null);
+    }
+    private void planEditor(JSONObject current, boolean batch, Runnable afterSaved, String placeId,
+                            PartnerAI.Options suggestion, String activityDraft) {
+        String titleValue = suggestion != null ? suggestion.title()
+            : current == null ? str(model.get("places",placeId),"name") : str(current,"title");
         LinearLayout ui=dialogBody(); EditText title=field(ui,t("计划标题"),titleValue,false);
         long firstDefault=java.time.ZonedDateTime.now(zone).plusDays(1).withSecond(0).withNano(0).toInstant().toEpochMilli();
+        if (suggestion != null) firstDefault = suggestion.when;
         When when=new When(ui,t("开始时间"),current==null?firstDefault:time(current,"when"),true);
-        Spinner duration=select(ui,t("约会时长（分钟）"),PLAN_DURATIONS,String.valueOf(PlanFootprints.duration(current)));
+        Spinner duration=select(ui,t("约会时长（分钟）"),PLAN_DURATIONS,suggestion == null ? String.valueOf(PlanFootprints.duration(current)) : "120");
         PlaceChoice place=new PlaceChoice(ui,placeId);
-        EditText activity=field(ui,t("具体活动（预填到日历）"),str(current,"calendarActivity"),true);
+        EditText activity=field(ui,t("具体活动（预填到日历）"),suggestion == null ? str(current,"calendarActivity") : activityDraft,true);
         EditText note=field(ui,t("私人备注"),str(current,"details"),true);
         Spinner count=batch?select(ui,t("重复次数（含第一次）"),new String[]{"2","3","4","5","6","8","10","12"},"4"):null;
         Spinner step=batch?select(ui,t("每隔几周"),new String[]{"1","2","3","4"},"1"):null;
@@ -2727,6 +2922,7 @@ public final class MainActivity extends Activity {
         form(batch?t("批量安排约会"):current==null?t("新约会计划"):t("编辑计划"),ui,()->{
             String label=required(title,"标题");
             if(when.value<=0)throw new IllegalArgumentException("请先保存日期与时间。");
+            if (suggestion != null && when.value <= System.currentTimeMillis()) throw new IllegalArgumentException("请选择未来的时间。");
             JSONObject item=cloned(current);put(item,"title",label);put(item,"when",when.value);
             put(item,"durationMinutes",Integer.parseInt(choice(duration)));
             put(item,"calendarActivity",text(activity));put(item,"details",text(note));
@@ -3893,7 +4089,7 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy(){
-        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();musicNetwork.shutdownNow();rateNetwork.shutdownNow();
+        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();ideaNetwork.shutdownNow();musicNetwork.shutdownNow();rateNetwork.shutdownNow();
         AppLockTrips.PROCESS.revoke(privateTrip);
         if(authCancellation!=null)authCancellation.cancel();
         clearRoutes();
