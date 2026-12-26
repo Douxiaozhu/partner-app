@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
     };
     private static final String APPEARANCE_PREFS="appearance", COLOR_KEY="accent";
     // Legacy page IDs are intentionally stable for saved navigation and notifications.
-    private static final String[] TABS={"首页","计划","足迹","回忆","我们","聊天"};
+    private static final String[] TABS={"首页","计划","足迹","回忆","我们","共享"};
     private static final int[] TAB_ICONS={R.drawable.tab_home,R.drawable.tab_plans,R.drawable.tab_places,
             R.drawable.tab_memories,R.drawable.tab_us};
     private static final int[] TAB_FILLED={R.drawable.tab_home_filled,R.drawable.tab_plans_filled,
@@ -261,7 +261,7 @@ public final class MainActivity extends Activity {
         if(cameraUri!=null)b.putString("cameraUri",cameraUri.toString());
         super.onSaveInstanceState(b);
     }
-    private static final int JOURNAL_SETTINGS_RESULT=764, ACCOUNT_RESULT=765, WELCOME_RESULT=766, FOOTPRINT_RESULT=767, CONTACT_RESULT=768;
+    private static final int JOURNAL_SETTINGS_RESULT=764, ACCOUNT_RESULT=765, WELCOME_RESULT=766, FOOTPRINT_RESULT=767, CONTACT_RESULT=768, CYCLE_RESULT=769, GEMINI_RESULT=770;
     private boolean contactInFlight;
     private boolean contactFromChat,returnToChatHub;
     private DiaryStore footprintSource;
@@ -671,7 +671,9 @@ public final class MainActivity extends Activity {
     }
     private void action(LinearLayout target,String title,Runnable next,boolean major){
         Button b=new Button(this);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(major?Color.WHITE:accent);
-        b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));b.setGravity(Gravity.CENTER);
+        b.setMinWidth(0);b.setMinimumWidth(0);
+        b.setSingleLine(false);b.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
         b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setStateListAnimator(null);
         b.setFontFeatureSettings("'tnum'");
         // Older callers used a full-width plus as text. Retain the action but use the actual vector.
@@ -704,29 +706,31 @@ public final class MainActivity extends Activity {
         LinearLayout group;
         View last=target.getChildCount()==0?null:target.getChildAt(target.getChildCount()-1);
         if(last instanceof LinearLayout && last.getTag()==ENTRY_GROUP){
-            group=(LinearLayout)last;group.addView(hairline(56));
+            group=(LinearLayout)last;group.addView(hairline(60));
         }else{
             group=column();group.setTag(ENTRY_GROUP);group.setBackground(round(paper,18));group.setClipToOutline(true);
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
             params.bottomMargin=dp(6);target.addView(group,params);
         }
-        LinearLayout item=row();item.setMinimumHeight(dp(48));item.setPadding(dp(14),dp(10),dp(14),dp(10));
+        LinearLayout item=row();item.setMinimumHeight(dp(sub==null||sub.isEmpty()?52:68));item.setPaddingRelative(dp(14),dp(11),dp(14),dp(11));
         group.addView(item,new LinearLayout.LayoutParams(-1,-2));
-        FrameLayout badge=new FrameLayout(this);badge.setBackground(round(soft,8));
-        LinearLayout.LayoutParams badgeParams=new LinearLayout.LayoutParams(dp(30),dp(30));badgeParams.setMarginEnd(dp(12));
+        FrameLayout badge=new FrameLayout(this);badge.setBackground(round(soft,10));
+        LinearLayout.LayoutParams badgeParams=new LinearLayout.LayoutParams(dp(34),dp(34));badgeParams.setMarginEnd(dp(12));
         item.addView(badge,badgeParams);
         badge.addView(icon(iconId==0?R.drawable.ic_journal:iconId,accent,18),
                 new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));
         LinearLayout words=column();words.setMinimumWidth(0);
         words.addView(label(title,16,ink,true));
         TextView subtitle=sub!=null&&!sub.isEmpty()?label(sub,13,muted,false):null;
-        if(subtitle!=null)words.addView(subtitle);
+        if(subtitle!=null){gap(words,3);words.addView(subtitle);}
         item.addView(words,new LinearLayout.LayoutParams(0,-2,1));
         if(next!=null){
             ImageView arrow=icon(R.drawable.ic_chevron,night?0xFF727278:0xFFA2A2AA,14);
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(14),dp(14));params.setMarginStart(dp(8));
             item.addView(arrow,params);touch(item,Color.TRANSPARENT,0);
-            item.setFocusable(true);item.setClickable(true);item.setOnClickListener(v->next.run());
+            item.setFocusable(true);item.setClickable(true);
+            if(Build.VERSION.SDK_INT>=28)item.setScreenReaderFocusable(true);
+            item.setOnClickListener(v->next.run());
         }
         return subtitle;
     }
@@ -1010,7 +1014,17 @@ public final class MainActivity extends Activity {
     }
 
     private void chatMusicHub(){
-        entry(content,t("两人聊天"),"",R.drawable.tab_chat,()->openContact(true));
+        entry(content,t("两人聊天"),t("查看历史消息，继续和对方聊天。"),R.drawable.tab_chat,()->openContact(true));
+        entry(content,t("AI 聊天"),t("AI 对话不会共享给伴侣。"),R.drawable.ic_sparkle,()->{
+            if(!privateReady() || onboardingRequired || model.archived())return;
+            if(AccountActivity.chatBuild(this)!=null)openGemini();
+            else detail(t("AI 聊天"),(body,page)->aiChat=new AIChatPage(body,page));
+        });
+        gap(content,12);
+        entry(content,t("经期共享"),t("记录和预测经期，按需与伴侣共享。"),R.drawable.ic_cycle,()->{
+            if(privateReady() && !onboardingRequired && !model.archived())
+                launchPrivateChild(new Intent(this,CycleTrackingActivity.class).putExtra("language",appLanguage), CYCLE_RESULT);
+        });
         entry(content,t("共享歌单"),t("用自己的音乐 App 搜歌"),R.drawable.ic_journal,this::sharedMusic);
     }
     private boolean canShareMusic(){return model!=null&&mirrorStamp!=null&&!model.archived()&&!isLocked();}
@@ -1233,8 +1247,9 @@ public final class MainActivity extends Activity {
         backupPrompt(content,now);
         java.util.EnumSet<HomeSummary.Card> visible=visibleSummary();
         gap(content,8);
-        boolean stack=getResources().getConfiguration().fontScale>=1.3f||
-            getResources().getConfiguration().screenWidthDp<350;
+        android.content.res.Configuration layout=getResources().getConfiguration();
+        boolean stack=layout.fontScale>=1.3f||layout.screenWidthDp<350 ||
+            Math.max(t("记录约会").length(),t("安排约会").length())*9*layout.fontScale+55>(layout.screenWidthDp-48)/2;
         if(visible.isEmpty())emptyState(content,R.drawable.ic_chart,t("还没有显示的摘要"),t("选择想在首页看到的卡片。"),t("编辑摘要"),this::editHomeSummary);
         if(visible.contains(HomeSummary.Card.TOGETHER)) {
             JSONObject p=model.profile();HomeSummary.Together together=new HomeSummary.Together(model,now,zone);
@@ -1289,6 +1304,8 @@ public final class MainActivity extends Activity {
         homeAction(actions,t("记录约会"),R.drawable.ic_plus,()->dateEditor(null),true,stack);
         homeAction(actions,t("安排约会"),R.drawable.ic_calendar,()->planEditor(null),false,stack);
         gap(content,15);
+        entry(content, t("AI 灵感"), t("安排约会、寻找美食，或写一句纪念日祝福"), R.drawable.ic_sparkle, this::ideaHub);
+        gap(content,8);
         ArrayList<HomeSummary.Card> counts=new ArrayList<>(visible);
         counts.remove(HomeSummary.Card.TOGETHER);counts.remove(HomeSummary.Card.DATE_SPEND);counts.remove(HomeSummary.Card.GIFT_SPEND);
         HomeSummary.Counts values=new HomeSummary.Counts(model,now,zone);
@@ -1309,6 +1326,708 @@ public final class MainActivity extends Activity {
         entry(content,PartnerDock.contactText(appLanguage,1),PartnerDock.contactText(appLanguage,2),
               R.drawable.tab_live_location,()->openContact(false));
     }
+    private final ExecutorService ideaNetwork = Executors.newSingleThreadExecutor();
+
+    private void openGemini() {
+        if(privateReady() && !onboardingRequired && !model.archived())
+            launchPrivateChild(new Intent(this,GeminiActivity.class).putExtra("language",appLanguage),GEMINI_RESULT);
+    }
+    private void ideaHub() {
+        detail(t("AI 灵感"), (area, route) -> {
+            if(AccountActivity.chatBuild(this)!=null) {
+                entry(area,t("本机回复"),t("聊聊约会、相处和想说的话"),R.drawable.ic_sparkle,()->
+                    detail(t("本机回复"),(body,page)->{
+                        aiChat=new AIChatPage(body,page);
+                        aiChat.changeMode(AIChat.Channel.LOCAL);
+                    }));
+            }
+            boolean local = PartnerAI.ORIGIN.isEmpty();
+            hint(area, t(local ? "本机模拟 · 离线可用" : "在线建议"));
+            entry(area, t("约会助手"), t("活动偏好"), R.drawable.ic_calendar, () -> openIdeas(PartnerAI.DATE));
+            entry(area, t("吃饭与打卡"), t("打卡类别"), R.drawable.ic_search, () -> openIdeas(PartnerAI.PLACE));
+            entry(area, t("纪念日文案"), t("文案风格"), R.drawable.ic_heart, () -> openIdeas(PartnerAI.NOTE));
+            hint(area, t(local ? "本机生成，不上传手帐或聊天。" : "在线生成只发送所选选项与登录凭证。具体日期和钟点保留在本机。"));
+            gap(area, 10);
+            entry(area, t("回忆助手"), t("只在本机统计约会日期。不会读取日记正文。"), R.drawable.ic_chart, this::memoryRecap);
+        });
+    }
+
+    private AIChatPage aiChat;
+
+// Hosted on the same private navigation stack as AI ideas. No message
+    // persistence, partner chat transport, automatic uploads or record mutations.
+    private final class AIChatPage {
+        final AIChat.Pilot build=AccountActivity.chatBuild(MainActivity.this);
+        final RouteHandle page;
+        final DiaryStore book=disk;
+        final LinearLayout body, chips=row(), bottom=column(), messages=column();
+        final ScrollView scroll;
+        final EditText draft=new EditText(MainActivity.this);
+        final TextView send, notice, toneButton, routeHint, add;
+        final ArrayList<String> publicQuestions=new ArrayList<>();
+        String otherDraft="";
+        final String language=appLanguage;
+        final ArrayList<AIChat.Pair> history=new ArrayList<>();
+        AIChat.Channel channel=AIChat.Channel.LOCAL;
+        AIChat.Selection choice;
+        AIChat.Pilot pilot;
+        int toneIndex;
+        java.util.concurrent.Future<?> pending;
+        String waiting, issue;
+        AlertDialog popup;
+        int ticket;
+        boolean showTopics=true;
+
+        AIChatPage(LinearLayout body,RouteHandle page) {
+            this.page=page;
+            this.body=body;
+            scroll=(ScrollView)body.getParent();
+            page.setOnDismissListener(d->{
+                if(popup!=null)popup.dismiss();
+                cancel(false);
+                draft.setText("");
+                history.clear();publicQuestions.clear();otherDraft="";messages.removeAllViews();
+                if(aiChat==this)aiChat=null;
+            });
+            FrameLayout bar=(FrameLayout)page.screen.getChildAt(0);
+            TextView options=control("•••",this::options);
+            options.setContentDescription(t("选项"));
+            bar.addView(options,new FrameLayout.LayoutParams(dp(58),dp(46),Gravity.END|Gravity.CENTER_VERTICAL));
+            LinearLayout header=row();
+            header.setBackgroundColor(paper);
+            header.setPadding(dp(16),dp(6),dp(6),dp(6));
+            notice=label("",13,muted,false);
+            header.addView(notice,new LinearLayout.LayoutParams(0,-2,1));
+            toneButton=control("",this::chooseTone);
+            toneButton.setTextSize(14);
+            header.addView(toneButton,-2,-2);
+            page.screen.addView(header,page.screen.indexOfChild(scroll),new LinearLayout.LayoutParams(-1,-2));
+            android.widget.HorizontalScrollView carousel=new android.widget.HorizontalScrollView(MainActivity.this);
+            carousel.setHorizontalScrollBarEnabled(false);
+            carousel.addView(chips);
+            chips.setPadding(dp(14),dp(5),dp(14),dp(5));
+            page.screen.addView(carousel,-1,-2);
+            routeHint=label("",13,muted,false);
+            routeHint.setPadding(dp(18),dp(6),dp(18),0);
+            page.screen.addView(routeHint,-1,-2);
+            LinearLayout editor=row();
+            editor.setBackgroundColor(paper);
+            editor.setPadding(dp(10),dp(8),dp(10),dp(8));
+            add=control("+",this::sources);
+            add.setContentDescription(t("添加手帐文字"));add.setTextSize(23);
+            editor.addView(add,dp(44),dp(44));
+            draft.setHint(t("输入消息"));draft.setHintTextColor(muted);
+            draft.setTextColor(ink);draft.setTextSize(16);
+            draft.setSaveEnabled(false);
+            draft.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            draft.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            draft.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            draft.setMaxLines(5);draft.setMinHeight(dp(44));
+            draft.setPadding(dp(14),dp(9),dp(14),dp(9));draft.setBackground(round(bg,22));
+            editor.addView(draft,new LinearLayout.LayoutParams(0,-2,1));
+            send=control("↑",()->submit(input()));
+            send.setContentDescription(t("发送消息"));
+            send.setTextSize(22);send.setTextColor(Color.WHITE);touch(send,0xff5f50d5,23);
+            LinearLayout.LayoutParams arrow=new LinearLayout.LayoutParams(dp(44),dp(44));
+            arrow.leftMargin=dp(8);editor.addView(send,arrow);
+            page.screen.addView(editor,-1,-2);
+            draft.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){updateInput();}
+                public void afterTextChanged(android.text.Editable s){}
+            });
+            body.addView(messages,-1,-2);body.addView(bottom,-1,-2);
+            selectPrivateChat();
+            refresh();
+        }
+        boolean ready() {
+            return aiChat==this && pages.top()==page && privateReady() && disk==book &&
+                language.equals(appLanguage) && !model.archived();
+        }
+        void leave() {
+            if(popup!=null)popup.dismiss();
+            cancel(true);
+            refresh();
+        }
+        String input(){return draft.getText().toString().trim();}
+        void updateInput() {
+            String text=input();
+            String problem=asking() && !text.isEmpty()?blocked(text):null;
+            boolean active=pending==null && !text.isEmpty() && problem==null;
+            send.setEnabled(active);send.setAlpha(active?1f:0.38f);
+            chips.setVisibility(pending==null && text.isEmpty()?View.VISIBLE:View.GONE);
+            if(asking()){
+                routeHint.setText(problem==null?"":t(problem));
+                routeHint.setVisibility(problem==null?View.GONE:View.VISIBLE);
+                return;
+            }
+            boolean hint=active && channel==AIChat.Channel.GUIDED && text.length()<=1200;
+            routeHint.setVisibility(hint?View.VISIBLE:View.GONE);
+            if(hint) {
+                AIChat.Selection match=AIChat.select(language,text,choice);
+                routeHint.setText(match==null?t("本机回复"):"Gemini · "+t(match.topic.question));
+            }
+        }
+        TextView control(String text,Runnable task) {
+            TextView v=label(text,15,night?0xffbbaeff:0xff5846bc,true);
+            v.setGravity(Gravity.CENTER);v.setMinHeight(dp(44));
+            v.setPadding(dp(10),0,dp(10),0);touch(v,paper,22);
+            v.setOnClickListener(x->{if(ready())task.run();});
+            return v;
+        }
+        void show(AlertDialog.Builder builder) {
+            popup=builder.create();
+            if(popup.getWindow()!=null)popup.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            popup.show();
+        }
+        void options() {
+            List<AIChat.Channel> modes=new ArrayList<>();
+            List<String> rows=new ArrayList<>();
+            for(AIChat.Channel mode:AIChat.Channel.values()) if(mode.available()){
+                modes.add(mode); rows.add((mode==channel && pilot==null?"✓  ":"")+t(mode.title));
+            }
+            boolean privateBuild=build!=null || invite()!=null;
+            if(privateBuild)rows.add((asking()?"✓  ":"")+t(build!=null?"DeepSeek 在线聊天":"Gemini 私人内测"));
+            if(build==null)rows.add((pilot!=null && !pilot.automatic?"✓  ":"")+t("按设备授权（美国或日本）"));
+            boolean offlinePreview=build==null && channel!=AIChat.Channel.ORIGINAL;
+            if(offlinePreview)rows.add(t("离线预览原文"));
+            rows.add(t("清空对话"));
+            show(new PrivateBuilder().setTitle(t("回答方式")).setItems(rows.toArray(new String[0]),(d,i)->{
+                if(!ready())return;
+                if(privateBuild && i==modes.size()) {
+                    if(pending==null) {
+                        selectPrivateChat();
+                        if(pilot==null)issue="请登录后重试，或使用本机模拟。";
+                        refresh();
+                    }
+                    return;
+                }
+                int manual=modes.size()+(privateBuild?1:0);
+                if(build==null && i==manual) { setupPilot();return; }
+                if(offlinePreview && i==manual+1) {
+                    if(input().isEmpty()){toast(t("请先在输入框中写一条消息。"));return;}
+                    show(new PrivateBuilder().setTitle(t("离线预览原文"))
+                        .setMessage(t("仅供预览，未发送。这是当前输入框中的文字，先前的本机对话不会加入。")+"\n\n"+input())
+                        .setPositiveButton(t("完成"),null));
+                } else if(i==rows.size()-1) {
+                    show(new PrivateBuilder().setTitle(t("清空这次 AI 对话？")).setMessage(t("只清空本页的问答和草稿。"))
+                        .setNegativeButton(t("取消"),null).setPositiveButton(t("清空对话"),(dialog,n)->{
+                            if(!ready())return;
+                            cancel(false);messages.removeAllViews();history.clear();draft.setText("");
+                            publicQuestions.clear();otherDraft="";
+                            choice=null;issue=null;showTopics=true; refresh();
+                        }));
+                } else changeMode(modes.get(i));
+            }));
+        }
+        String invite() {
+            try(java.io.InputStream stream=getAssets().open("PartnerQAInvite.txt")) {
+                byte[] value=new byte[64];
+                new java.io.DataInputStream(stream).readFully(value);
+                if(stream.read()!=-1)return null;
+                String code=new String(value,java.nio.charset.StandardCharsets.US_ASCII);
+                return code.matches("[0-9a-f]{64}")?code:null;
+            } catch(java.io.IOException missing) {return null;}
+        }
+        boolean asking(){return pilot!=null && pilot.automatic;}
+        String blocked(String text) {
+            if(pilot!=null && pilot.direct) {
+                if(text.length()>1200)return "这段文字较长，请复制需要的部分，最多 1200 个字符。";
+                return AIChat.Question.allowed(text,true)?null:"请去掉私人信息、凭据或链接后再发送。";
+            }
+            if(text.length()>600)return "请将普通问题缩短到 600 个字符以内。";
+            return AIChat.Question.allowed(text)?null:"请改成不含隐私、链接或换行的普通问题。未发送。";
+        }
+        // Keep the local composer (including any imported record) separate from public QA.
+        void switchAccess(AIChat.Pilot access) {
+            if(asking()!=(access!=null && access.automatic)) {
+                String previous=draft.getText().toString();
+                draft.setText(otherDraft);
+                draft.setSelection(otherDraft.length());
+                otherDraft=previous;
+            }
+            pilot=access;
+            publicQuestions.clear();
+            add.setVisibility(asking()?View.GONE:View.VISIBLE);
+        }
+        void selectPrivateChat() {
+            AIChat.Pilot access=build;
+            if(build==null)try {
+                String session=new SharedSecureStore(getApplicationContext()).get("last_session");
+                if(session!=null) {
+                    String ticket=invite();
+                    if(ticket!=null) {
+                        SharedSecureStore vault=new SharedSecureStore(getApplicationContext());
+                        String slot="partner-ai-install-v1";
+                        String credential=vault.get(slot);
+                        if(credential==null) {
+                            credential=SharedCipher.newKey();
+                            vault.put(slot,credential);
+                            if(!credential.equals(vault.get(slot)))throw new java.io.IOException();
+                        }
+                        access=AIChat.Pilot.installed(new JSONObject(session).optString("token"),credential,ticket);
+                    }
+                }
+            } catch(Exception ignored) { /* Missing or locked login keeps the chat local. */ }
+            switchAccess(access);
+            channel=pilot==null?AIChat.Channel.LOCAL:AIChat.Channel.GUIDED;
+            choice=null;history.clear();issue=null;showTopics=true;
+        }
+        void setupPilot() {
+            if(pending!=null || !ready())return;
+            try {
+                String session=new SharedSecureStore(getApplicationContext()).get("last_session");
+                if(session==null)throw new PartnerAI.Problem(401);
+                AIChat.Pilot access=new AIChat.Pilot(AIChat.Pilot.QA_SUBDOMAIN,new JSONObject(session).optString("token"));
+                show(new PrivateBuilder().setTitle(t("实际测试地区"))
+                    .setItems(new String[]{t("美国（US）"), t("日本（JP）")},(dialog,n)->{
+                        if(!ready() || pending!=null)return;
+                        showPilotLine(access,n==0 ? AIChat.Pilot.Country.US : AIChat.Pilot.Country.JP);
+                    }).setNegativeButton(t("取消"),null));
+            } catch(Exception error){toast(t("请登录后重试，或使用本机模拟。"));}
+        }
+        void showPilotLine(AIChat.Pilot access,AIChat.Pilot.Country country) {
+            LinearLayout info=column();info.setPadding(dp(22),dp(12),dp(22),0);
+            hint(info,t("仅限身在美国或日本、年满 18 岁的开发人员。请按实际所在地获取授权行，请勿输入 API 密钥。"));
+            hint(info,t("服务器会核对网络所在地区。更换地区后需要重新授权。"));
+            hint(info,access.origin);
+            info.addView(label("PILOT_REVIEW",13,muted,true));
+            TextView id=label(access.approvalLine(country,java.time.LocalDate.now(java.time.ZoneOffset.UTC)),15,ink,true);
+            id.setTextIsSelectable(true);id.setSaveEnabled(false);info.addView(id);
+            hint(info,t("管理员核实后可复制整行到 Cloudflare，授权自当天起有效七个 UTC 日。切换模式不会发送数据。"));
+            ScrollView sheet=new ScrollView(MainActivity.this);sheet.addView(info);
+            show(new PrivateBuilder().setTitle(t("Gemini 免费内测")).setView(sheet)
+                .setNegativeButton(t("取消"),null).setPositiveButton(t("使用话题模式"),(a,b)->{
+                    if(!ready() || pending!=null)return;
+                    switchAccess(access);channel=AIChat.Channel.GUIDED;
+                    choice=null;history.clear();issue=null;showTopics=true;refresh();
+                }));
+        }
+        void chooseTone() {
+            if(pilot==null || pending!=null)return;
+            String[] labels=new String[AIChat.TONE_LABELS.length];
+            for(int i=0;i<labels.length;i++)labels[i]=t(AIChat.TONE_LABELS[i]);
+            show(new PrivateBuilder().setTitle(t("回复语气")).setSingleChoiceItems(labels,toneIndex,(d,i)->{
+                if(ready() && pilot!=null && pending==null && i>=0 && i<labels.length) {
+                    toneIndex=i;
+                    updateTone();
+                }
+                d.dismiss();
+            }).setNegativeButton(t("取消"),null));
+        }
+        void updateTone() {
+            toneButton.setVisibility(pilot==null?View.GONE:View.VISIBLE);
+            toneButton.setEnabled(pending==null);
+            String label=t(AIChat.TONE_LABELS[toneIndex]);
+            toneButton.setText(label+" ▾");
+            toneButton.setContentDescription(t("回复语气")+" · "+label);
+        }
+        void changeMode(AIChat.Channel mode) {
+            if((mode==channel && pilot==null) || !mode.available() || pending!=null)return;
+            switchAccess(null);
+            channel=mode;choice=null;history.clear();issue=null;showTopics=true;refresh();
+        }
+        void sources() {
+            if(pending!=null || asking())return;
+            List<String> labels=new ArrayList<>(),values=new ArrayList<>();
+            for(String group:new String[]{"dates","plans","journals"}) {
+                for(JSONObject row:model.order(group,"when",false)) {
+                    if ("journals".equals(group) && (time(row,"unlock")!=0 || MusicLink.isEntry(row) ||
+                            "[partner:shared-album-photo:v1]".equals(str(row,"body")))) continue;
+                    String value=str(row,"title")+"\n"+("dates".equals(group)?str(row,"story")+"\n"+str(row,"highlight"):
+                        str(row,"plans".equals(group)?"details":"body"));
+                    value=value.trim();
+                    if(value.isEmpty())continue;
+                    labels.add(date(time(row,"when"))+" · "+value.replace('\n',' ').substring(0,Math.min(value.length(),54)));
+                    values.add(value);
+                }
+            }
+            if(values.isEmpty()){toast(t("还没有可选的约会、计划或日记。"));return;}
+            show(new PrivateBuilder().setTitle(t("只将选中的文字放入输入框，编辑后再发送。"))
+                .setNegativeButton(t("取消"),null).setItems(labels.toArray(new String[0]),(d,index)->{
+                    if(!ready() || asking())return;
+                    String value=(input().isEmpty()?"":input()+"\n")+values.get(index);
+                    if(value.length()>1200){toast(t("这段文字较长，请复制需要的部分，最多 1200 个字符。"));return;}
+                    draft.setText(value);draft.setSelection(value.length());draft.requestFocus();
+                }));
+        }
+        void welcome() {
+            gap(bottom,22);
+            ImageView star=icon(R.drawable.ic_sparkle,Color.WHITE,38);
+            star.setPadding(dp(17),dp(17),dp(17),dp(17));
+            GradientDrawable orb=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xff5251d8,0xff9558e4,0xffdc6296});
+            orb.setShape(GradientDrawable.OVAL);star.setBackground(orb);
+            LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(72),dp(72));
+            size.gravity=Gravity.CENTER_HORIZONTAL;bottom.addView(star,size);
+            gap(bottom,16);
+            TextView title=label(t("今天想聊点什么？"),22,ink,true);
+            title.setGravity(Gravity.CENTER);bottom.addView(title,-1,-2);
+            TextView sub=label(t("试试下面的话题，也可以自己输入。"),14,muted,false);
+            sub.setGravity(Gravity.CENTER);bottom.addView(sub,-1,-2);
+            gap(bottom,20);
+            for(int n=0;n<3;n++){
+                String question=asking()?t(AIChat.Question.STARTERS[n]):AIChat.starter(language,AIChat.STARTERS[n]);
+                TextView cell=control(question+"   ↗",()->{if(input().isEmpty())submit(question);});
+                cell.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                cell.setPadding(dp(18),dp(14),dp(16),dp(14));cell.setTextColor(ink);cell.setTextSize(16);
+                bottom.addView(cell,-1,-2);gap(bottom,10);
+            }
+            if(pilot!=null) {
+                if(pilot.direct)hint(bottom,t("经 Cloudflare 发给 DeepSeek。请勿发送私人内容。"));
+                else if(pilot.automatic)hint(bottom,t("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"));
+                if(!pilot.direct)hint(bottom,t(asking()?"Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。":
+                    "Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"));
+            } else if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("原文发送尚未启用。本机回复不会把文字传给 Gemini。"));
+        }
+        void chip(String text,Runnable task) {
+            chips.addView(control(text,task));chips.addView(new View(MainActivity.this),dp(7),1);
+        }
+        void refresh() {
+            updateTone();
+            notice.setText((pilot==null?t(channel.title):pilot.direct?t("DeepSeek 在线聊天"):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+"\n"+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
+                asking()?"发送本次提问和最近两条问题。请勿输入私人信息。":
+                channel==AIChat.Channel.GUIDED?"只发送通用选项，原文留在本机。":
+                "只有确认过的原文会发给 Gemini。退出本页会清空对话。"));
+            bottom.removeAllViews();chips.removeAllViews();
+            boolean empty=messages.getChildCount()==0;
+            if(empty && pending==null)welcome();
+            if(showTopics || empty || (asking() && publicQuestions.isEmpty())) {
+                for(int n=empty?3:0;n<AIChat.STARTERS.length;n++) {
+                    String q=AIChat.starter(language,AIChat.STARTERS[n]);
+                    chip(q,()->submit(q));
+                }
+            } else {
+                for(String key:AIChat.FOLLOWUPS)chip(t(key),()->submit(t(key)));
+                chip(t("切换话题"),()->{publicQuestions.clear();showTopics=true;refresh();});
+            }
+            if(pending!=null) {
+                LinearLayout activity=row();
+                activity.addView(new android.widget.ProgressBar(MainActivity.this),dp(32),dp(32));
+                activity.addView(label(t("正在回复…"),15,muted,false),new LinearLayout.LayoutParams(0,-2,1));
+                activity.addView(control(t("停止回复"),()->{cancel(true);refresh();}));
+                bottom.addView(activity);
+            }
+            if(issue!=null) {
+                hint(bottom,t(issue));
+                if(!input().isEmpty())action(bottom,t("重试"),()->submit(input()),false);
+                if(channel!=AIChat.Channel.LOCAL)action(bottom,t("本机回复"),()->changeMode(AIChat.Channel.LOCAL),false);
+            }
+            draft.setEnabled(pending==null);updateInput();
+            if(!empty || issue!=null)scroll.post(()->scroll.smoothScrollTo(0,body.getHeight()));
+        }
+        void bubble(String text,String source) {
+            if(messages.getChildCount()>=60)messages.removeViews(0,2);
+            boolean mine=source==null;
+            LinearLayout line=column();
+            line.setGravity(mine?Gravity.END:Gravity.START);
+            line.setPadding(mine?dp(36):0,dp(6),mine?0:dp(24),dp(6));
+            if(!mine)line.addView(label(source,12,muted,true));
+            TextView value=label(text,16,mine?Color.WHITE:ink,false);
+            value.setTextIsSelectable(true);value.setSaveEnabled(false);
+            value.setPadding(dp(15),dp(11),dp(15),dp(11));value.setBackground(round(mine?0xff5f50d5:paper,21));
+            line.addView(value,-2,-2);
+            messages.addView(line,-1,-2);
+        }
+        void submit(String question) {
+            if(!ready() || pending!=null || question.isEmpty())return;
+            if(question.length()>1200){toast(t("这段文字较长，请复制需要的部分，最多 1200 个字符。"));return;}
+            issue=null;
+            if(channel==AIChat.Channel.ORIGINAL) {
+                AIChat.Original text=new AIChat.Original(question,history);
+                if(!text.valid()){toast(AIChat.error(400));return;}
+                draft.setText(question);draft.setSelection(question.length());
+                show(new PrivateBuilder().setTitle(t("发送前预览"))
+                    .setMessage(t("以下原文和最多三轮问答将经伴侣的服务器发给 Gemini。请只发送你有权分享的内容。")+
+                        "\n\n"+text.preview(language)).setNegativeButton(t("取消"),null)
+                    .setPositiveButton(t("发给 Gemini"),(d,n)->{
+                        if(ready() && channel==AIChat.Channel.ORIGINAL && question.equals(input()))
+                            remote(question,new AIChat.Request(language,null,text));
+                    }));
+                return;
+            }
+            if(asking()) {
+                issue=blocked(question);
+                if(issue!=null){refresh();return;}
+                remote(question,AIChat.Request.ask(language,question,publicQuestions,pilot,AIChat.TONES[toneIndex]));
+                return;
+            }
+            AIChat.Selection next=AIChat.select(language,question,choice);
+            if(channel==AIChat.Channel.GUIDED && next!=null){
+                remote(question,pilot==null ? new AIChat.Request(language,next,null)
+                    : new AIChat.Request(language,next,null,pilot,AIChat.TONES[toneIndex]));
+                return;
+            }
+            draft.setText("");bubble(question,null);
+            if(next!=null)choice=next;
+            showTopics=next==null;
+            bubble(next==null?AIChat.fallback(language,question):next.reply(language),t("本机回复"));
+            refresh();
+        }
+        void cancel(boolean restore) {
+            ticket++;
+            if(pending!=null) {
+                pending.cancel(true);pending=null;
+                if(restore) {
+                    messages.removeViewAt(messages.getChildCount()-1);
+                    draft.setText(waiting);draft.setSelection(waiting.length());
+                }
+            }
+            waiting=null;
+        }
+        void remote(String question,AIChat.Request request) {
+            if(!ready() || pending!=null || request.channel()!=channel || request.pilot!=pilot || (pilot==null && !channel.available()))return;
+            int current=++ticket;
+            waiting=question;draft.setText("");bubble(question,null);
+            pending=ideaNetwork.submit(()->{
+                int problem=0;
+                AIChat.Answer answer=null;
+                try {
+                    if(request.direct()) {
+                        answer=PartnerAI.chat(request,null);
+                    } else {
+                        SharedSecureStore vault=new SharedSecureStore(getApplicationContext());
+                        String session=vault.get("last_session");
+                        if(session==null)throw new PartnerAI.Problem(401);
+                        AIChat.Answer result=PartnerAI.chat(request,new JSONObject(session).optString("token"));
+                        if(!session.equals(vault.get("last_session")))throw new PartnerAI.Problem(401);
+                        answer=result;
+                    }
+                } catch(PartnerAI.Problem error){problem=error.status;}
+                catch(Exception unavailable){problem=503;}
+                final int code=problem;
+                final AIChat.Answer reply=answer;
+                runOnUiThread(()->{
+                    if(ticket!=current || !ready())return;
+                    if(reply==null){
+                        cancel(true);
+                        issue=request.direct() ? AIChat.error(code==401?403:code) : code==403 && pilot!=null && pilot.automatic ?
+                            "请检查所在地区和设备授权。邀请可能已过期或被另一台设备使用，可切换到本机回复。" : AIChat.error(code);
+                    }
+                    else {
+                        pending=null;waiting=null;choice=request.choice;showTopics=false;
+                        if(request.question!=null) {
+                            publicQuestions.add(request.question.text);
+                            if(publicQuestions.size()>2)publicQuestions.remove(0);
+                        } else if(request.original!=null){
+                            history.add(new AIChat.Pair(question,reply.text));
+                            if(history.size()>3)history.remove(0);
+                        }
+                        bubble(reply.text,reply.live?(request.direct()?"DeepSeek":"Gemini"):t("本机模拟回复"));
+                    }
+                    refresh();
+                });
+            });
+            refresh();
+        }
+    }
+
+
+    private void memoryRecap() {
+        detail(t("回忆助手"), (area, route) -> {
+            List<Long> times = new ArrayList<>();
+            for (JSONObject date : model.list("dates")) times.add(time(date, "when"));
+            PartnerAI.Recap recap = new PartnerAI.Recap(times, zone);
+            if (recap.count == 0) {
+                hint(area, t("记录第一次约会后，这里会显示每月的回忆。"));
+                return;
+            }
+            String summary = recap.summary((months, repeated) -> t("有约会记录的月份共 {0} 个，其中有 {1} 个月记录了至少两次。")
+                .replace("{0}", String.valueOf(months)).replace("{1}", String.valueOf(repeated)));
+            card(area, paper).addView(label(summary, 17, ink, true));
+            entry(area, t("约会总次数"), String.valueOf(recap.count), R.drawable.ic_heart, null);
+            entry(area, t("有约会的天数"), String.valueOf(recap.days), R.drawable.ic_calendar, null);
+            hint(area, t("只在本机统计约会日期。不会读取日记正文。"));
+            section(area, t("最近有约会的月份"));
+            int shown = 0;
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern(
+                android.text.format.DateFormat.getBestDateTimePattern(uiLocale(), "yMMMM"), uiLocale());
+            for (java.time.YearMonth month : recap.months.descendingKeySet()) {
+                if (++shown > 12) break;
+                entry(area, month.format(fmt), String.valueOf(recap.months.get(month)), R.drawable.ic_calendar, null);
+            }
+        });
+    }
+
+    private void openIdeas(int kind) {
+        detail(t(PartnerAI.TITLES[kind]), (area, route) -> new IdeaPage(area, route, kind));
+    }
+
+    private final class IdeaPage {
+        final int kind;
+        final RouteHandle route;
+        final DiaryStore book = disk;
+        final LinearLayout output = column();
+        final Spinner topic, language, city, budget, duration;
+        final When when;
+        int round, generation;
+        boolean localSelected;
+        java.util.concurrent.Future<?> job;
+
+        IdeaPage(LinearLayout area, RouteHandle route, int kind) {
+            this.kind = kind;
+            this.route = route;
+            LinearLayout form = card(area, paper);
+            topic = picker(form, t(PartnerAI.PREFERENCES[kind]), PartnerAI.TOPIC_LABELS[kind], 0);
+            if (kind == PartnerAI.NOTE) {
+                language = picker(form, t("文案语言"), LocalCopy.LABELS, Arrays.asList(LocalCopy.IDS).indexOf(appLanguage));
+                city = budget = duration = null;
+                when = null;
+            } else {
+                language = null;
+                city = picker(form, t("约会城市"), PartnerAI.CITY_LABELS, 0);
+                budget = picker(form, t("两人预算"), PartnerAI.BUDGET_LABELS, 1);
+                long tomorrow = java.time.ZonedDateTime.now(zone).plusDays(1).withSecond(0).withNano(0).toInstant().toEpochMilli();
+                when = new When(form, t("开始时间"), tomorrow, true);
+                when.onChange = ignored -> reset();
+                duration = picker(form, t("可用时间"), PartnerAI.DURATIONS, 1);
+                if (kind == PartnerAI.PLACE) hint(form, t("只提供选店或拍照思路。出发前请向商家或场馆核实地点、价格和开放时间。"));
+            }
+            area.addView(output, -1, -2);
+            route.setOnDismissListener(ignored -> cancel());
+            reset();
+        }
+
+        Spinner picker(LinearLayout form, String title, String[] choices, int initial) {
+            Spinner picker = select(form, title, choices, choices[Math.max(0, initial)]);
+            picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                int prior = picker.getSelectedItemPosition();
+                public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                    if (position != prior) { prior = position; reset(); }
+                }
+            });
+            return picker;
+        }
+
+        void cancel() {
+            generation++;
+            if (job != null) job.cancel(true);
+            job = null;
+        }
+
+        void reset() {
+            cancel();
+            round = 0;
+            output.removeAllViews();
+            action(output, t("生成灵感"), () -> generate(localSelected || PartnerAI.ORIGIN.isEmpty()), true);
+            hint(output, t("选好条件后，点一下生成灵感。"));
+        }
+
+        void generate(boolean local) {
+            if (job != null || !alive() || !started || isLocked() || disk != book || pages.top() != route) return;
+            if (when != null && when.value <= System.currentTimeMillis()) {
+                reset();
+                hint(output, t("请选择未来的时间。"));
+                return;
+            }
+            // A Spinner can briefly have no selection during view restoration.
+            if (topic.getSelectedItemPosition() < 0 || (language != null && language.getSelectedItemPosition() < 0)
+                    || (city != null && (city.getSelectedItemPosition() < 0 || budget.getSelectedItemPosition() < 0
+                        || duration.getSelectedItemPosition() < 0))) { reset(); return; }
+            PartnerAI.Options input = new PartnerAI.Options(kind, topic.getSelectedItemPosition(),
+                language == null ? (LocalCopy.supported(appLanguage) ? appLanguage : LocalCopy.IDS[0]) : LocalCopy.IDS[language.getSelectedItemPosition()],
+                city == null ? 0 : city.getSelectedItemPosition(), budget == null ? 0 : budget.getSelectedItemPosition(),
+                when == null ? 0 : when.value, zone, duration == null ? 120 : (duration.getSelectedItemPosition() + 1) * 60);
+            // This is only an array lookup. Never queue local results behind a stalled network request.
+            localSelected = local;
+            if (local || PartnerAI.ORIGIN.isEmpty()) {
+                display(input, input.offline(round), null);
+                return;
+            }
+            int ticket = ++generation, attempt = round;
+            output.removeAllViews();
+            output.addView(new android.widget.ProgressBar(MainActivity.this));
+            hint(output, t("正在整理灵感…"));
+            action(output, t("使用本机模拟"), () -> { cancel(); generate(true); }, false);
+            job = ideaNetwork.submit(() -> {
+                PartnerAI.Result answer = null;
+                String problem = null;
+                try {
+                    SharedSecureStore vault = new SharedSecureStore(getApplicationContext());
+                    String saved = vault.get("last_session");
+                    if (saved == null) throw new PartnerAI.Problem(401);
+                    PartnerAI.Result remote = PartnerAI.online(input, attempt, new JSONObject(saved).optString("token"));
+                    if (!saved.equals(vault.get("last_session"))) throw new PartnerAI.Problem(401);
+                    answer = remote;
+                } catch (PartnerAI.Problem bad) {
+                    problem = bad.status == 401 ? "请登录后重试，或使用本机模拟。"
+                        : bad.status == 429 ? "已达到使用上限，请稍后再试。" : "在线灵感暂不可用。";
+                } catch (java.io.IOException disconnected) {
+                    problem = "暂时无法联网。可在本机生成。";
+                } catch (Exception unavailable) {
+                    problem = "在线灵感暂不可用。";
+                }
+                final PartnerAI.Result result = answer;
+                final String failure = problem;
+                runOnUiThread(() -> {
+                    if (generation != ticket || !alive()) return;
+                    job = null;
+                    if (pages.top() != route || disk != book || isLocked() || !started) { reset(); return; }
+                    display(input, result != null ? result : input.offline(attempt), failure);
+                });
+            });
+        }
+
+        String timeRange(PartnerAI.Options input) {
+            Instant start = Instant.ofEpochMilli(input.when);
+            Instant end = start.plusSeconds(input.duration * 60L);
+            boolean sameDay = start.atZone(zone).toLocalDate().equals(end.atZone(zone).toLocalDate());
+            String finish = sameDay ? DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+                .withLocale(uiLocale()).withZone(zone).format(end) : stamp(end.toEpochMilli());
+            return stamp(input.when) + " – " + finish;
+        }
+
+        void display(PartnerAI.Options input, PartnerAI.Result result, String problem) {
+            output.removeAllViews();
+            if (problem != null) {
+                hint(output, t(problem));
+                action(output, t("重试生成"), () -> generate(false), false);
+            }
+            round = (round + 1) % 3;
+            action(output, t("换一组灵感"), () -> generate(localSelected || problem != null || PartnerAI.ORIGIN.isEmpty()), true);
+            hint(output, t(result.mock ? "模拟建议" : "在线建议"));
+            for (int index : result.indices) {
+                LinearLayout tile = card(output, paper);
+                String body = input.render(index);
+                if (kind != PartnerAI.NOTE) {
+                    tile.addView(label(input.title(), 17, ink, true));
+                    hint(tile, timeRange(input));
+                }
+                TextView text = label(body, 16, ink, false);
+                text.setLineSpacing(dp(4), 1);
+                text.setTextIsSelectable(true);
+                tile.addView(text);
+                if (kind == PartnerAI.NOTE) {
+                    action(tile, t("复制"), () -> {
+                        if (disk != book || isLocked() || pages.top() != route) return;
+                        android.content.ClipboardManager clipboard = getSystemService(android.content.ClipboardManager.class);
+                        if (clipboard != null) {
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(t("纪念日文案"), body));
+                            if (Build.VERSION.SDK_INT < 33) toast(t("已复制"));
+                        }
+                    }, false);
+                } else if (!model.archived()) {
+                    action(tile, t("加入计划"), () -> {
+                        if (disk == book && !model.archived() && !isLocked())
+                            editFrom(route, () -> planEditor(null, false, () -> {}, "", input, body));
+                    }, false);
+                }
+            }
+            if (kind != PartnerAI.NOTE && !model.archived()) hint(output, t("可先编辑，点保存后才会加入计划并按原设置同步。"));
+            int ticket = generation;
+            output.post(() -> {
+                if (ticket == generation && pages.top() == route && output.isAttachedToWindow() && !isLocked())
+                    output.requestRectangleOnScreen(new android.graphics.Rect(0,0,output.getWidth(),Math.min(dp(250),output.getHeight())));
+            });
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                output.setAlpha(0.4f);
+                output.animate().alpha(1f).setDuration(220).start();
+            }
+        }
+    }
+
     private void homeAction(LinearLayout target,String title,int symbol,Runnable onTap,boolean primary,boolean stack){
         Button button=new Button(this);
         button.setTextSize(16);button.setAllCaps(false);button.setStateListAnimator(null);
@@ -1318,7 +2037,7 @@ public final class MainActivity extends Activity {
         d.setTint(primary?Color.WHITE:accent);d.setBounds(0,0,dp(17),dp(17));
         android.text.SpannableString caption=new android.text.SpannableString("  "+title);
         caption.setSpan(new android.text.style.ImageSpan(d,android.text.style.ImageSpan.ALIGN_BASELINE),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        button.setText(caption);button.setContentDescription(title);
+        button.setText(caption);button.setContentDescription(title);button.setGravity(Gravity.CENTER);button.setSingleLine(false);
         button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         touch(button,primary?diaryColor.primary:paper,28);
         LinearLayout.LayoutParams lp=stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
@@ -2712,13 +3431,19 @@ public final class MainActivity extends Activity {
         planEditor(current,batch,afterSaved,str(current,"place"));
     }
     private void planEditor(JSONObject current,boolean batch,Runnable afterSaved,String placeId) {
-        String titleValue=current==null?str(model.get("places",placeId),"name"):str(current,"title");
+        planEditor(current, batch, afterSaved, placeId, null, null);
+    }
+    private void planEditor(JSONObject current, boolean batch, Runnable afterSaved, String placeId,
+                            PartnerAI.Options suggestion, String activityDraft) {
+        String titleValue = suggestion != null ? suggestion.title()
+            : current == null ? str(model.get("places",placeId),"name") : str(current,"title");
         LinearLayout ui=dialogBody(); EditText title=field(ui,t("计划标题"),titleValue,false);
         long firstDefault=java.time.ZonedDateTime.now(zone).plusDays(1).withSecond(0).withNano(0).toInstant().toEpochMilli();
+        if (suggestion != null) firstDefault = suggestion.when;
         When when=new When(ui,t("开始时间"),current==null?firstDefault:time(current,"when"),true);
-        Spinner duration=select(ui,t("约会时长（分钟）"),PLAN_DURATIONS,String.valueOf(PlanFootprints.duration(current)));
+        Spinner duration=select(ui,t("约会时长（分钟）"),PLAN_DURATIONS,suggestion == null ? String.valueOf(PlanFootprints.duration(current)) : String.valueOf(suggestion.duration));
         PlaceChoice place=new PlaceChoice(ui,placeId);
-        EditText activity=field(ui,t("具体活动（预填到日历）"),str(current,"calendarActivity"),true);
+        EditText activity=field(ui,t("具体活动（预填到日历）"),suggestion == null ? str(current,"calendarActivity") : activityDraft,true);
         EditText note=field(ui,t("私人备注"),str(current,"details"),true);
         Spinner count=batch?select(ui,t("重复次数（含第一次）"),new String[]{"2","3","4","5","6","8","10","12"},"4"):null;
         Spinner step=batch?select(ui,t("每隔几周"),new String[]{"1","2","3","4"},"1"):null;
@@ -2727,6 +3452,7 @@ public final class MainActivity extends Activity {
         form(batch?t("批量安排约会"):current==null?t("新约会计划"):t("编辑计划"),ui,()->{
             String label=required(title,"标题");
             if(when.value<=0)throw new IllegalArgumentException("请先保存日期与时间。");
+            if (suggestion != null && when.value <= System.currentTimeMillis()) throw new IllegalArgumentException("请选择未来的时间。");
             JSONObject item=cloned(current);put(item,"title",label);put(item,"when",when.value);
             put(item,"durationMinutes",Integer.parseInt(choice(duration)));
             put(item,"calendarActivity",text(activity));put(item,"details",text(note));
@@ -3876,6 +4602,7 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
     @Override protected void onStop(){
+        if (aiChat != null) aiChat.leave();
         journalVisible.set(false);journalSchedule.stopped();endJournalTap();journalHandler.removeCallbacks(journalTick);stopJournalConnectionWatcher();
         privateEpoch++;journalHandler.removeCallbacks(privateBackupTick);
         if(backupSheet!=null){backupSheet.dismiss();backupSheet=null;}
@@ -3893,7 +4620,7 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy(){
-        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();musicNetwork.shutdownNow();rateNetwork.shutdownNow();
+        journalVisible.set(false);journalHandler.removeCallbacks(journalTick);journalNetwork.shutdownNow();ideaNetwork.shutdownNow();musicNetwork.shutdownNow();rateNetwork.shutdownNow();
         AppLockTrips.PROCESS.revoke(privateTrip);
         if(authCancellation!=null)authCancellation.cancel();
         clearRoutes();
@@ -4587,6 +5314,7 @@ public final class MainActivity extends Activity {
             privateTripReturned=AppLockTrips.PROCESS.consumeReturn(privateTrip);
             AppLockTrips.PROCESS.revoke(privateTrip);privateTrip=null;privateTripRequest=-1;
         }
+        if(request==CYCLE_RESULT || request==GEMINI_RESULT)return;
         if(request==WELCOME_RESULT){
             welcomeOpened=false;
             if(result!=RESULT_OK){finish();return;}

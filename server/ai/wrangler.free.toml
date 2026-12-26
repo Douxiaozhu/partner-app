@@ -1,0 +1,33 @@
+# Isolated, private QA only. Owner-managed Secrets are deliberately absent.
+name = "partner-ai-free-qa"
+main = "free.mjs"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["fetch_redirect_error"]
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[vars]
+PILOT_ENABLED = "false"
+INSTALL_ENABLED = "false"
+QUESTIONS_ENABLED = "false"
+# Direct chat also requires CHAT_BUILD_SHA256 from private packaging. Never put the build token here.
+DIRECT_ENABLED = "false"
+GEMINI_SERVICE_TIER = "free"
+ORIGINAL_TEXT_ENABLED = "false"
+
+# Failed authorization and first-use challenges only. Gemini meters accepted chats.
+[[ratelimits]]
+name = "INGRESS"
+namespace_id = "872017"
+simple = { limit = 12, period = 60 }
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "AIQuota"
+
+[[migrations]]
+tag = "free-qa-v1"
+new_sqlite_classes = ["AIQuota"]

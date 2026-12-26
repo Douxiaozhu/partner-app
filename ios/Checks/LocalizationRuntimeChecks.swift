@@ -2,6 +2,8 @@ import Foundation
 
 @main struct LocalizationRuntimeChecks {
     static func main() throws {
+        try PartnerAIChecks.run()
+        try AIChatChecks.run()
         let expected: [(SupportedLocale,String,String,String)] = [
             (.simplified,"登录已失效，请重新登录。","无法生成安全密钥。","旧版记录的金额"),
             (.traditional,"登入狀態已失效，請重新登入。","無法產生安全金鑰。","舊版記錄的金額"),

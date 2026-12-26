@@ -1,21 +1,200 @@
 # 《伴侣》版本史
 
-从早期「我们的时光」到「伴侣」2.7.12 开发版，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
+[项目介绍](README.md) · [按版本找下载、源码和构建号](docs/versions/README.md) · [公开附件与 SHA-256](docs/versions/assets.csv)
 
-- [项目介绍与当前用法](README.md)
-- [历史版本下载](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [逐文件索引与 SHA-256](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
+**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.26 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
 
-**怎么读：**「发布说明」来自当时随源码附带的 README 或 RELEASE；「源码对照」表示比较了文件或配置；「仅安装包」表示核对了 APK 清单或相邻版本说明，不能还原逐项改动。不把开发稿当成已发布功能。
+早期 iPhone 和 Android 分别编号。例如，iPhone 1.12 与 Android 2.1 属于同一轮同步试验。同名 APK 可能对应不同构建，需核对包名、versionCode 和签名。
 
-## 2.7.12 开发版 · 尚未发布
+[早期合辑](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [合辑内部文件清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
-[iPhone 51](ios/RELEASE-2.7.12.md) 和 [Android 体验版 55](android/RELEASE-2.7.12.md) 是同一轮客户端源码。[2.7.8 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.8-preview)的下载文件保持原样。
+版本说明优先采用当时随工程提供的 README 和 RELEASE。标注「源码对照」的内容来自文件或配置比较。若只留下安装包，可核对清单和相邻版本资料，无法据此还原每项改动。
+
+## 2.7.26 · 周期分析与 DeepSeek 测试接口
+
+[iPhone 65](ios/RELEASE-2.7.26.md) 和 [Android 体验版 69](android/RELEASE-2.7.26.md) 延续原应用标识和签名要求。更新了首页卡片、列表按钮、大字号布局、日期时间轴、月历与聊天输入区。聊天支持置顶、改名、按标题搜索和复制回复。旧账号、绑定、备份、重连协议和旧 Gemini 测试服务保持不变。
+
+[独立测试 Worker](server/ai/DEEPSEEK.md) 的示例配置仍默认模拟，预算为零。私有内测可单独启用联网。服务端区分上游认证、请求与额度错误。余额不足时，聊天页显示额度提示并隐藏立即重试。连接检查只验证到 Cloudflare 的连通性。
+
+- **简体中文**　至少四次开始日且间隔较稳定时，浅蓝标出六天的预计易孕窗口，蓝圈标出估算排卵日。日期在本机计算，无法确认排卵，不能用于避孕或诊断。单次同意后才可让 DeepSeek 根据周期数量、波动和趋势的分组选择解读重点。不会上传具体日期、流量、症状或伴侣记录。
+- **繁體中文**　至少四次開始日且間隔較穩定時，淺藍色標示六天的預計易孕期，藍圈標示推算排卵日。日期由本機計算，無法確認排卵，不可用於避孕或診斷。僅在單次同意後，DeepSeek 才可依週期數量、波動與趨勢分組選擇重點，不傳日期、流量、症狀或伴侶記錄。
+- **English**　With four starts and fairly consistent intervals, light blue marks a six-day estimated fertile window and a blue ring marks estimated ovulation. On-device dates cannot confirm ovulation or guide contraception or diagnosis. Only with one-time consent may DeepSeek prioritize an insight from count, variation and trend bands. Dates, flow, symptoms and partner records are excluded.
+- **日本語**　開始日が4回以上あり間隔が安定している場合、水色は推定される6日間の妊娠可能期間、青い輪は排卵日の目安です。端末での推定では排卵は確認できず、避妊や診断には使えません。毎回の同意後にのみ、周期数、ばらつき、傾向の区分から DeepSeek が注目点を選べます。日付、経血量、症状、パートナーの記録は送りません。
+- **한국어**　시작일이 네 번 이상이고 간격이 비교적 일정하면 하늘색으로 예상 가임기 6일, 파란 테두리로 예상 배란일을 표시해요. 기기 추정치로 배란을 확인하거나 피임 및 진단을 할 수 없어요. 매번 동의한 경우에만 DeepSeek가 주기 수, 변동, 추세 구간을 바탕으로 주요 항목을 선택해요. 날짜, 생리량, 증상, 파트너 기록은 보내지 않아요.
+
+## 2.7.25 · 共享标签、全屏对话历史和搜索
+
+[iPhone 64](ios/RELEASE-2.7.25.md) 和 [Android 体验版 68](android/RELEASE-2.7.25.md) 沿用原应用标识与签名要求。仅更新客户端和测试说明，未发布或部署。
+
+- iPhone 在后台准备本机数据库、解码和校验手帐、统计媒体及读取钥匙串。保留现有数据结构和应用锁，启动时显示进度。
+- 搜索基于当前账号或访客在本机的记录，不调用模型。AI 对话不与伴侣共享，经期共享仍需本人单独开启。
+- 简体中文　底栏「共享」集中两人聊天、AI 聊天和经期共享。内测 Gemini 页右滑打开全屏历史，左滑回到聊天。点右上角放大镜搜索本机问题和回复，点结果跳到对应消息。
+- 繁體中文　底部「共享」集中兩人聊天、AI 聊天和經期共享。內測 Gemini 頁面向右滑可開啟全螢幕歷程，向左滑返回。點右上角放大鏡，在本機搜尋問題和回覆，點選結果可跳至對應訊息。
+- English　The Shared tab brings together partner chat, AI chat and cycle sharing. In the private Gemini build, swipe right for full-screen history and left to return. Tap the top-right search icon to find questions and replies on this device. Select a result to jump to the matching exchange.
+- 日本語　「共有」タブから二人のチャット、AI チャット、周期の共有を開けます。非公開版の Gemini で右にスワイプすると履歴を全画面で表示し、左にスワイプすると戻ります。右上の虫眼鏡で端末内の質問と回答を検索し、結果をタップすると該当のやり取りに移動できます。
+- 한국어　공유 탭에서 둘만의 채팅, AI 채팅과 생리 주기 공유를 열 수 있어요. 비공개 Gemini 화면에서 오른쪽으로 밀면 전체 화면 기록이 열리고 왼쪽으로 밀면 돌아가요. 오른쪽 위 돋보기로 기기에 저장된 질문과 답변을 검색하고 결과를 눌러 해당 메시지로 이동하세요.
+
+## 2.7.24 · Gemini 连接检查和弱网优化
+
+[iPhone 63](ios/RELEASE-2.7.24.md) 和 [Android 体验版 67](android/RELEASE-2.7.24.md) 沿用原标识。仅更新客户端及测试说明，未部署或发版。
+
+- 在聊天顶部或失败提示中检查手机到 Cloudflare 的连接。检查不传问题或图片，不调用 Gemini，也不能验证模型可用性。
+- 问答最多等待 45 秒。手机将单张 JPEG 控制在 160 KiB 以内。发送失败时保留当前页面中的草稿，不自动重发。
+- 简体中文　聊天增加匿名连接检查。弱网下延长等待时间，缩小上传图片，区分网络故障和服务端错误。
+- 繁體中文　聊天新增匿名連線檢查。網路較慢時延長等待時間，縮小上傳圖片，分別提示網路與伺服器錯誤。
+- English　Chat adds an anonymous connection check, more time on slow networks, smaller uploads and separate network and server errors.
+- 日本語　チャットに匿名の接続確認を追加しました。低速回線の待ち時間を延長し、送信画像を小さくして、通信とサーバーのエラーを区別します。
+- 한국어　채팅에 익명 연결 확인 기능을 추가했어요. 느린 네트워크에서 대기 시간을 늘리고 이미지 크기를 줄였어요. 네트워크 오류와 서버 오류를 구분해 안내해요.
+
+## 2.7.23 · 聊天图片和经期共享内测
+
+[iPhone 62](ios/RELEASE-2.7.23.md) 和 [Android 体验版 66](android/RELEASE-2.7.23.md) 沿用原标识。只更新独立内测 Worker，未发布。
+
+- 新版 `/v1/ai/ask` 不读取手机来源国家。2.7.22 内测包也适用，历史授权入口保持原有范围。Google 仍按其条款决定服务资格。
+- 双端增加图片预览、停止、重试、侧滑历史和删除。经期记录由本人确认后加密共享，支持撤回和换绑隔离，不提交 AI。
+- 简体中文　内测聊天支持图片、头像和本机历史。当前伴侣经本人开启后可以只读查看完整经期记录。
+- 繁體中文　內測聊天支援圖片、頭像和本機記錄。開啟共享後，目前伴侶可唯讀查看所有經期資料。
+- English　Private chat adds image questions, a profile button and local history. Cycle tracking supports optional, read-only sharing with the current partner.
+- 日本語　非公開チャットに画像入力、プロフィール、端末履歴を追加しました。周期記録は現在のパートナーに閲覧専用で共有できます。
+- 한국어　비공개 채팅에 이미지, 프로필, 기기 기록을 추가했어요. 선택하면 현재 파트너에게 생리 기록을 읽기 전용으로 공유합니다.
+
+## 2.7.22 · 私人包直接聊天
+
+[iPhone 61](ios/RELEASE-2.7.22.md) 与 [Android 体验版 65](android/RELEASE-2.7.22.md) 保留原应用标识。仅更新独立的 [AI 测试 Worker](server/ai/FREE.md)，原安装授权和手动话题接口继续供旧包使用。
+
+- 手机点发送后直接请求 Cloudflare，Worker 核对内部构建标识后调用 Gemini，返回纯文本。没有账号查询、设备注册或预先激活。注册和登录页也可直接进入。
+- 支持多行问题和更长的回答。免费项目配额、隐私筛查和两条问题的上下文保留。测试包限美国和日本成年开发人员，不得转发。
+- **繁體中文**　內部測試包可直接提問。免登入或綁定裝置，支援多行文字。
+- **English**　The internal build supports multiline questions before sign-in, without invitations or device registration.
+- **日本語**　内部テスト版ではログインや端末登録をせずに複数行の質問を送信できます。
+- **한국어**　내부 테스트 버전에서 로그인이나 기기 등록 없이 여러 줄로 질문할 수 있어요.
+
+## 2.7.21 · 免费内测服务端更新
+
+[测试 Worker](server/ai/FREE.md) 沿用已有设备绑定，取消已授权聊天的本地次数上限。未授权请求仍受防滥用保护。收到 429 时保留草稿，不自动重试。
+
+- 简体中文　已授权的内测聊天按 Gemini 免费项目的实际配额使用，所有设备共享。不用重新安装。
+- 繁體中文　已授權的內測聊天依 Gemini 免費專案的實際配額使用，所有裝置共用。無須重新安裝。
+- English　Approved chats share the Gemini free project’s current quota across devices. No reinstall is needed.
+- 日本語　承認済みのチャットは Gemini 無料プロジェクトの実際の割り当てを端末間で共有します。再インストールは不要です。
+- 한국어　승인된 채팅은 모든 기기에서 Gemini 무료 프로젝트의 실제 할당량을 공유해요. 다시 설치할 필요가 없어요.
+
+## 2.7.21 · 未发布的 Gemini 普通问答内测
+
+[iPhone 60](ios/RELEASE-2.7.21.md) 和 [Android 体验版 64](android/RELEASE-2.7.21.md) 沿用[免费内测](server/ai/FREE.md)的美国私人安装授权。
+
+- 简体中文　私人包可直接提普通问题，最多带上最近两条问题。手帐和私聊不接入。输入框与本机草稿隔离。
+- 繁體中文　私人版可直接提出一般問題，最多附上最近兩個問題。手帳、私聊與本機草稿保持分開。
+- English　Private builds accept general questions with up to two prior questions. Diary entries, private chats and local drafts stay separate.
+- 日本語　限定版で一般的な質問ができます。直近2件までの質問を含めます。手帳、個人間の会話、端末内の下書きは含めません。
+- 한국어　비공개 빌드에서 일반 질문을 할 수 있어요. 이전 질문 최대 2개만 포함하고 일기, 개인 대화, 기기 내 초안은 제외해요.
+
+## 2.7.20 · 未发布的单击发送内测
+
+[iPhone 59](ios/RELEASE-2.7.20.md) 与 [Android 体验版 63](android/RELEASE-2.7.20.md) 沿用[免费内测](server/ai/FREE.md)的设备授权、限额和九类话题。
+
+- 简体中文　输入时显示匹配话题或本机回复。点一次发送、追问或重试即可，语气可在顶部调整。原文留在本机。
+- 繁體中文　輸入時顯示符合的話題或本機回覆。傳送、追問及重試只要點一下，語氣可在頂端調整。原文留在裝置上。
+- English　See the matched topic or local reply label as you type. Send, follow up or retry in one tap. Set the tone in the header. Your text stays on the device.
+- 日本語　入力中に話題や端末内での回答を表示します。送信、追加の質問、再試行はワンタップです。口調は上部で調整できます。原文は端末内に残ります。
+- 한국어　입력 중에 주제 또는 기기 내 답변을 표시해요. 보내기, 추가 질문, 재시도는 한 번만 누르면 돼요. 상단에서 말투를 조정할 수 있어요. 원문은 기기에 남아요.
+
+## 2.7.19 · 未发布的私人设备内测
+
+[iPhone 58](ios/RELEASE-2.7.19.md) 和 [Android 体验版 62](android/RELEASE-2.7.19.md) 使用[独立测试 Worker](server/ai/FREE.md)。美日手动授权保留。普通源码不含有效邀请。
+
+- 简体中文　美国私人测试包首次确认发送时自动授权本机。AI 服务不核验账号，也不接收登录令牌。
+- 繁體中文　美國私人測試版首次確認送出時自動授權此裝置，無須向 AI 服務提供帳號資料。
+- English　US private builds pair each installation on the first confirmed send. No account information goes to the AI service.
+- 日本語　米国内の限定版は初回送信時に端末を自動登録します。アカウント情報は AI サービスに送りません。
+- 한국어　미국 비공개 빌드는 첫 전송 시 기기를 자동 등록합니다. 계정 정보는 AI 서비스로 전송하지 않습니다.
+
+## 2.7.18 · 未发布的美国与日本内测
+
+[iPhone 57](ios/RELEASE-2.7.18.md) 和 [Android 体验版 61](android/RELEASE-2.7.18.md) 更新了[独立 Worker 授权步骤](server/ai/FREE.md)。原有账号、同步、备份、签名流程和日本授权保持兼容。
+
+- 简体中文　授权行按实际所在地生成。美国与日本分别审核，服务端每次核对网络来源，地区不符时保留本机回复。
+- 繁體中文　依實際所在地產生授權列，美國與日本分別審核。伺服器逐次核對連線地區。
+- English　The private developer pilot now supports separate approvals for the US and Japan. The Worker checks the network region on every call.
+- 日本語　米国と日本の開発者テストを地域別に承認し、接続元の地域を毎回確認します。
+- 한국어　미국과 일본의 개발자 테스트를 지역별로 승인하고 요청마다 접속 지역을 확인합니다.
+
+## 2.7.17 · 未发布的免费话题内测
+
+[iPhone 56](ios/RELEASE-2.7.17.md) 和 [Android 体验版 60](android/RELEASE-2.7.17.md) 保留原应用标识、签名流程和本机回复。
+
+- 增加[独立 Gemini 内测入口](server/ai/FREE.md)，只接受通用话题、语言、版本、长短和语气。手机先识别话题，逐次预览。手帐、问题原文、账号令牌和对话历史不进入此接口。
+- 新 Worker 通过管理员审核的临时设备授权、实际地区核对、入口限流和统一次数限制开放。默认关闭，无付费回退，不接触原同步服务。
+- 繁體中文　免費內測限獲准的成年開發人員。每次先確認話題和語氣，原文留在裝置。
+- English　Approved adult developers can preview a topic and tone before sending. The free pilot keeps all journal text on the device.
+- 日本語　承認された成人開発者向けに、話題と口調を確認して送信する無料テストを追加。原文は端末内に残ります。
+- 한국어　승인된 성인 개발자가 주제와 어조를 확인한 뒤 보낼 수 있는 무료 테스트를 추가했습니다. 원문은 기기에만 남습니다.
+
+## 2.7.16 · 未发布的 AI 聊天测试版
+
+[iPhone 55](ios/RELEASE-2.7.16.md) 与 [Android 体验版 59](android/RELEASE-2.7.16.md) 继续使用原应用标识，保留重连、经期追踪、共享手帐及原 AI 灵感。
+
+- 新增 AI 聊天、九类离线话题、上下文追问、清空与本机记录草稿选择。退出页面清空，聊天不加入双人消息及手帐备份。
+- 独立 Worker 新增 Gemini 话题与原文两条接口。原文模式需要单独核准的付费项目和逐次预览，历史最多三轮。免费和模拟环境拒绝原文请求。所有在线开关默认关闭，未配置密钥、模型及预算。见[AI 配置](server/ai/README.md)。
+- **繁體中文**　新增 AI 聊天、本機追問與手帳草稿。Gemini 仍關閉。
+- **English**　Added AI Chat, local follow-ups and optional diary drafts. Both Gemini routes remain disabled.
+- **日本語**　AI チャット、端末内の追加質問、手帳からの下書きに対応しました。Gemini は無効です。
+- **한국어**　AI 채팅과 기기 내 후속 질문, 다이어리 초안 기능을 추가했어요. Gemini는 꺼져 있어요.
+
+## 2.7.15 · 未发布的经期追踪测试版
+
+[iPhone 54](ios/RELEASE-2.7.15.md) 与 [Android 体验版 58](android/RELEASE-2.7.15.md) 沿用原应用标识、重连修复和离线 AI 灵感。未启用在线模型。
+
+- 从首页打开经期追踪，支持时间轴、月历补记、流量、点滴出血、十种症状、妊娠测试结果、周期因素、绝经阶段及经期历史。
+- 按最近最多六个间隔[在本机估算](docs/testing/cycle-tracking.md)下次开始范围。可关闭，不自动填写记录，不能用于避孕或诊断。
+- 数据按账号隔离，仅保存在本机，不与伴侣共享或进入手帐备份。可确认后删除当天或清空。删除账号会清理该账号在这台设备的记录。
+- **繁體中文**　新增僅存於本機的經期追蹤、症狀記錄、月曆和可關閉的下次經期估算。
+- **English**　Added private on-device cycle tracking, symptom logs, a calendar and optional period estimates.
+- **日本語**　端末内だけで使える周期記録、症状の記録、カレンダー、任意の月経予測を追加しました。
+- **한국어**　기기에만 저장되는 생리 주기 추적, 증상 기록, 달력과 선택형 생리일 예측을 추가했어요.
+
+## 2.7.14 · 未发布的离线稳定性测试版
+
+[iPhone 53](ios/RELEASE-2.7.14.md) 与 [Android 体验版 57](android/RELEASE-2.7.14.md) 沿用原应用标识、数据格式和重连修复。签名与安装仍由原签名持有人完成。
+
+- 注册和登录入口可离线体验约会、餐饮打卡及纪念日文案。体验界面不提供手帐读写或回忆。已有用户直接从首页进入。
+- 加入 12 个中国大陆城市、1 至 3 小时时长、结束时间、深夜提示和文案复制。九个主题每个有六条内容，连续三组不重复。无实时营业或具体场所承诺。
+- 本机生成不进入网络任务队列。若以后在获准的隔离构建中测试在线服务，失败时可展示明确标识的本机结果，不自动重发。独立 Worker 拒绝从中国大陆调用 Gemini，即使误配允许名单。手机的 AI 入口仍为空，真实 API 和预算保持关闭。
+- 新增边界时间、三轮去重、万条合成回忆、门户网页、断网及地区误配置测试。详见[双机验收](docs/testing/paired-acceptance.md)。
+- **繁體中文**　登入前可離線體驗。新增城市、時長、結束時間和文案複製。手帳權限維持不變。
+- **English**　Offline preview before sign-in, new cities, durations, end times and greeting copy. Diary access stays protected.
+- **日本語**　ログイン前のオフライン体験、都市、所要時間、終了時刻、メッセージのコピーを追加。手帳のアクセス権は変わりません。
+- **한국어**　로그인 전 오프라인 체험과 도시, 소요 시간, 종료 시각, 문구 복사를 추가했어요. 다이어리 접근 권한은 그대로예요.
+
+## 2.7.13 · 未发布的真机整合测试版
+
+[iPhone 52](ios/RELEASE-2.7.13.md) 和 [Android 体验版 56](android/RELEASE-2.7.13.md) 整合 [PR #4](https://github.com/Douxiaozhu/partner-app/pull/4) 与 [PR #5](https://github.com/Douxiaozhu/partner-app/pull/5)。仅提高客户端版本与构建号，覆盖安装需要原签名。
+
+### 重连恢复
+
+- Android 手动检查会重试同一网络中暂时失败的线路，排除明确拒绝的入口，工作线程繁忙时在原截止时间内重试。
+- iPhone 在线路过期后，先匿名检查再请求登录盐值、会话、资料或手帐。手动诊断复用探测结果，两端遵守服务器限流。
+- 增加匿名选择、限流、线程池恢复、过期重选和并行诊断测试。[Mac 与 Android 模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时仅核对配置。中国广电热点下的真机登录和同步仍待验证。
+
+### 首页 AI 灵感
+
+- 双端支持离线模拟、约会方案、餐饮和打卡方向，以及五种语言、三种风格的纪念日文案。方案只填入新计划草稿，须本人保存。
+- 回忆按约会日期在本机汇总。模型接口只接收固定选项，禁止上传自由文本、日记、礼物、照片、聊天、精确定位和身份资料。
+- 新增[独立 AI Worker 与测试](server/ai/README.md)，真实模型默认关闭。既有服务器、签名、应用标识、数据格式、配对和同步协议不变。
+- **繁體中文**　首頁新增離線 AI 靈感、約會草稿、餐飲與拍照建議、紀念日文案和本機回顧，尚未發行。
+- **English**　Unreleased offline ideas for dates, dining, photos and anniversaries, with editable drafts and an on-device recap.
+- **日本語**　デートの下書き、食事と写真のヒント、記念日の言葉、端末内の振り返りをホームに追加しました。未リリースです。
+- **한국어**　홈에 데이트 초안, 식사와 사진 아이디어, 기념일 문구, 기기 내 추억 돌아보기를 추가했어요. 아직 출시되지 않았어요.
+
+## [2.7.12 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)
+
+[iPhone 51](ios/RELEASE-2.7.12.md) 和 [Android 体验版 55](android/RELEASE-2.7.12.md) 为同一轮配套预览。下载包需沿用原签名，未包含 2.7.13 的重连修复与 AI 功能。
 
 | 开发版本 | iPhone 构建号 | Android 体验版构建号 | 主要变化 |
 | --- | ---: | ---: | --- |
-| 2.7.9 | 48 | 52 | 登录前检查连接、手动同步和换网后恢复。改进日历与照片加载，修复 iPhone 待发队列校验崩溃。 |
-| 2.7.10 | 49 | 53 | 账号、绑定和手帐优先检查同一服务。聊天独立选择线路。写入结果不明时不立即换线重发。 |
-| 2.7.11 | 50 | 54 | 优化聊天和附件恢复，增加本人可选的私人加密云备份。连接检查区分聊天、附件和私人备份。 |
+| [2.7.9](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.9-source) | 48 | 52 | 登录前检查连接、手动同步和换网后恢复。改进日历与照片加载，修复 iPhone 待发队列校验崩溃。 |
+| [2.7.10](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.10-source) | 49 | 53 | 账号、绑定和手帐优先检查同一服务。聊天独立选择线路。写入结果不明时不立即换线重发。 |
+| [2.7.11](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.11-source) | 50 | 54 | 优化聊天和附件恢复，增加本人可选的私人加密云备份。连接检查区分聊天、附件和私人备份。 |
 | 2.7.12 | 51 | 55 | 仅用系统 DNS，冷启动和换网时用匿名请求选择线路。短暂断连后尽早重试手帐同步，遵守服务器限流。修复部分弹窗关闭后 Android 手帐不再同步的问题。 |
 
 两端离线互测覆盖日记、约会、消息、照片、语音、丢失回执及冲突。原签名覆盖升级、旧数据保留和蜂窝网络下的双向收发仍需按[真机验收步骤](docs/testing/paired-acceptance.md)核对。
@@ -132,7 +311,7 @@
 
 ## 测试、兼容与未覆盖项
 
-- 历史说明中的域逻辑测试、构建、签名与模拟器结果各有边界。本次是文档整理，不重编译全部旧版本。2.6.7 的回归及签名校验已完成，**完整 iPhone ↔ Android 双真机同步仍待验证**。
+- 归档时重新运行了 2.7.9、2.7.10 和 2.7.11 的 Swift 与 Java 回归，并完成双端无签名构建。其他早期版本的测试结果来自当时的记录。2.6.7 的回归及签名校验已完成，**完整 iPhone ↔ Android 双真机同步仍待验证**。
 - iPhone 历史归档公开的是 Xcode 工程，不发布含个人设备配置的开发签名 IPA。Android 旧包按不同包名和签名渠道保存；同版本号不代表能覆盖。不建议为装旧包先卸载现有 App。
 - 从 GitHub 下载到的「版本归档」与旧手帐的「数据备份」是两种文件。备份恢复有版本和平台限制，恢复会替换并非合并；现实数据不要用作旧版本验收样本。
 - 早期仅有安装包、未留独立发布说明或只留中间联调稿的条目，已注明依据和缺口。下载索引按文件出现，同版本的不同平台、渠道与材料不算多个发行版本。

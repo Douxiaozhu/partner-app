@@ -19,6 +19,8 @@ struct BetweenUsApp: App {
     @State private var requireAccount = false
     private let enrollmentPreference = "partner.require-account-on-this-install.v1"
     @State private var bootError: String?
+    @State private var opening=false
+    @State private var preparingHome=false
     @State private var curtain=PrivacyCurtain()
     @State private var navigationSession=UUID()
     @Environment(\.scenePhase) private var phase
@@ -59,7 +61,7 @@ struct BetweenUsApp: App {
                     .onReceive(NotificationCenter.default.publisher(for:UIScene.didDisconnectNotification)) { note in
                         if let scene=note.object as? UIWindowScene { curtain.hide(in:scene) }
                     }
-                    .onChange(of:phase) { _,scene in
+                    .onChange(of:phase,initial:true) { _,scene in
                         if scene == .active {curtain.hideActivated()}
                     }
                     .onChange(of:workspace.active.mirrorScope) { previous,next in
@@ -78,19 +80,27 @@ struct BetweenUsApp: App {
                     } description: {
                         Text(LF("{0}\n没有删除或重置本地数据。", L(bootError)))
                     } actions: {
-                        Button(L("重试"), action: open).buttonStyle(.borderedProminent)
+                        Button(L("重试")) {Task {await open()}}.buttonStyle(.borderedProminent)
                     }
                 } else {
-                    ProgressView(L("正在打开本地手帐…"))
+                    VStack(spacing:18) {
+                        Image(systemName:"heart.fill").font(.system(size:42)).foregroundStyle(.pink.gradient)
+                            .accessibilityHidden(true)
+                        ProgressView(preparingHome ? L("正在准备首页…") : L("正在打开本地手帐…"))
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
             }.task {
-                if workspace == nil && bootError == nil { open() }
+                if workspace == nil && bootError == nil { await open() }
             }
         }
     }
 
-    private func open() {
-        bootError = nil
+    private func open() async {
+        guard workspace==nil,!opening else {return}
+        opening=true
+        defer {opening=false}
+        bootError=nil
+        preparingHome=false
         do {
             let preferences = UserDefaults.standard
             let persisted = preferences.object(forKey: enrollmentPreference) as? Bool
@@ -99,12 +109,19 @@ struct BetweenUsApp: App {
             // Determine the install cohort before DiaryStore can create an empty store.
             let oldStore = support.appendingPathComponent("BetweenUs/Diary.store").path
             let required = persisted ?? !FileManager.default.fileExists(atPath: oldStore)
-            let opened = try DiaryStore()
+            // Freeze the original install cohort before a first-time open creates any files.
             if persisted == nil { preferences.set(required, forKey: enrollmentPreference) }
-            requireAccount = required
-            // A keychain read problem should not take existing private, offline records away.
-            try? account.readStoredSession()
-            workspace = try DiaryWorkspace(local:opened)
+            let opened=try await DiaryStore.openLocal()
+            preparingHome=true
+            // Fail closed if the app lock cannot be read. A missing session alone
+            // must not prevent access to an existing offline diary.
+            let (lock,saved)=try await Task.detached(priority:.userInitiated) {
+                (try DeviceSettings.startupLock(),try? PartnerAccount.storedSession())
+            }.value
+            let ready=try DiaryWorkspace(local:opened,lock:lock)
+            requireAccount=required
+            account.restoreSession(saved)
+            workspace=ready
         } catch { bootError = error.localizedDescription }
     }
 }
@@ -264,7 +281,7 @@ struct RootView: View {
                     TabView(selection:$activeTab) {
                         Tab(L("首页"), systemImage: "house", value:MainTab.home) { NavigationStack { HomeView() } }
                         Tab(L("计划"), systemImage: "calendar", value:MainTab.plans) { NavigationStack { PlansView() } }
-                        Tab(L("聊天"), systemImage: "bubble.left.and.bubble.right", value:MainTab.chat) {
+                        Tab(L("共享"), systemImage: "person.2", value:MainTab.chat) {
                             NavigationStack { PartnerChatHub() }
                         }
                         Tab(L("回忆"), systemImage: "photo.on.rectangle", value:MainTab.memories) { NavigationStack { MemoriesAndPlacesView() } }
@@ -400,19 +417,21 @@ struct EntryLink: View {
     let title: String
     let subtitle: String
     let icon: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment:typeSize.isAccessibilitySize ? .top : .center, spacing:12) {
+            Image(systemName:icon)
+                .font(.system(size:16,weight:.semibold)).foregroundStyle(.tint)
+                .frame(width:34,height:34)
+                .background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:10))
+                .accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:4) {
                 Text(title).font(.body.weight(.medium))
                 if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
-            }
-        } icon: {
-            Image(systemName: icon)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
-                .frame(width: 30, height: 30)
-                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
+            }.multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
         }
+        .frame(maxWidth:.infinity,minHeight:subtitle.isEmpty ? 44 : 52,alignment:.leading)
+        .contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
 }
 

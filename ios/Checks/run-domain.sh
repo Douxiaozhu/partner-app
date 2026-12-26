@@ -7,6 +7,8 @@ compiler="${SWIFTC:-swiftc}"
 "$compiler" -frontend -parse -module-cache-path "$scratch/cache" BetweenUs/*.swift Checks/DomainSmoke.swift
 "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift Checks/DomainSmoke.swift Checks/BackupTransferChecks.swift Checks/FrameworkDomainChecks.swift -o "$scratch/domain"
 "$scratch/domain"
+"$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/AccountLocalFiles.swift BetweenUs/CycleLog.swift Checks/CycleChecks.swift -o "$scratch/cycle"
+"$scratch/cycle"
 
 
 "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift Checks/ProjectCheck.swift -o "$scratch/project"
@@ -42,7 +44,7 @@ if [ "$(uname -s)" = Darwin ]; then
   "$scratch/account-cleanup"
   mkdir -p "$scratch/LocaleFixture.app/Contents/MacOS" "$scratch/LocaleFixture.app/Contents/Resources"
   cp BetweenUs/Translations.json "$scratch/LocaleFixture.app/Contents/Resources/"
-  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift BetweenUs/SharedCipher.swift BetweenUs/SyncPilotWire.swift Checks/LocalizationRuntimeChecks.swift -o "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
+  "$compiler" -module-cache-path "$scratch/cache" -swift-version 5 -warnings-as-errors BetweenUs/Domain.swift BetweenUs/EverydayDomain.swift BetweenUs/UpgradeDomain.swift BetweenUs/BackupTransfer.swift BetweenUs/WholeDiaryProjection.swift BetweenUs/SharedCipher.swift BetweenUs/SyncPilotWire.swift BetweenUs/PartnerAI.swift BetweenUs/AIChat.swift Checks/AIChatChecks.swift Checks/PartnerAIChecks.swift Checks/LocalizationRuntimeChecks.swift -o "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
   "$scratch/LocaleFixture.app/Contents/MacOS/LocaleFixture"
 fi
 

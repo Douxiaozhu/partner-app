@@ -150,7 +150,8 @@ final class SyncPilot {
         }
         // Return a snapshot for one request. Never hold the routing lock during
         // name resolution or I/O. A working origin stays first during its lease.
-        synchronized String[] candidates(){
+        synchronized String[] candidates(){return candidates(false);}
+        private String[] candidates(boolean manualHealth){
             if(!enabled)return order.clone();
             long now=clock.getAsLong();
             String first=needsProbe()?null:chosen;
@@ -173,9 +174,11 @@ final class SyncPilot {
                     deferred[slot]=i;
                 }
             }
-            // During a total outage permit a single recovery attempt. If a
-            // working route fails, retain the older routes as a last resort.
-            if(count==0)return new String[]{order[deferred[0]]};
+            // Automatic recovery stays single-host during an outage. An explicit
+            // anonymous check may retest all transport failures: changing a proxy
+            // on the same Wi-Fi need not trigger a network callback. Rejected
+            // hosts were already excluded above and remain excluded.
+            if(count==0&&!manualHealth)return new String[]{order[deferred[0]]};
             for(int i=0;i<cooling;i++)routes[count++]=order[deferred[i]];
             return count==routes.length?routes:java.util.Arrays.copyOf(routes,count);
         }
@@ -221,12 +224,24 @@ final class SyncPilot {
         // Only callers with a fixed public health path may use this. The regular
         // request method below remains sequential for every authenticated request.
         JSONObject checkPublic(Exchange<JSONObject> probe,int[] attempts)throws Exception{
-            return checkPublic(probe,attempts,2_000L,18_000L);
+            return checkPublic(probe,attempts,null);
+        }
+        JSONObject checkPublic(Exchange<JSONObject> probe,int[] attempts,String manualScope)throws Exception{
+            // A locally blocked tap must not start a fresh Retry-After interval.
+            if(manualScope!=null)checkCooldown(manualScope);
+            try{return checkPublic(probe,attempts,2_000L,18_000L,manualScope!=null);}
+            catch(Problem p){
+                if(manualScope!=null)cool(manualScope,p);
+                throw p;
+            }
         }
         JSONObject checkPublic(Exchange<JSONObject> probe,int[] attempts,long staggerMs,long timeoutMs)throws Exception{
+            return checkPublic(probe,attempts,staggerMs,timeoutMs,false);
+        }
+        private JSONObject checkPublic(Exchange<JSONObject> probe,int[] attempts,long staggerMs,long timeoutMs,boolean manual)throws Exception{
             long ticket,epoch;
             String[] plan;
-            synchronized(this){ticket=++issued;epoch=networkEpoch;plan=candidates();}
+            synchronized(this){ticket=++issued;epoch=networkEpoch;plan=candidates(manual);}
             Route[] choices=new Route[plan.length];
             for(int i=0;i<plan.length;i++)choices[i]=new Route(plan[i],i,26_000);
             SyncHealthRace.Reply reply=SyncHealthRace.first(choices,probe,(route,denied)->{
@@ -248,14 +263,17 @@ final class SyncPilot {
             Long until=blockedUntil.get(scope);
             if(until==null||until-now<delay)blockedUntil.put(scope,now+delay);
         }
+        private synchronized void checkCooldown(String scope)throws Problem{
+            Long until=blockedUntil.get(scope);
+            if(until!=null&&until-clock.getAsLong()>0)throw new Problem(429,"slow_down");
+        }
         void prepare(String scope,ContactGate probe)throws Exception{
             if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
             FutureTask<Void> job;
             boolean lead;
             long epoch;
             synchronized(this){
-                Long until=blockedUntil.get(scope);
-                if(until!=null&&until-clock.getAsLong()>0)throw new Problem(429,"slow_down");
+                checkCooldown(scope);
                 if(!needsProbe())return;
                 epoch=networkEpoch;
                 job=warming.get(scope);
@@ -326,17 +344,20 @@ final class SyncPilot {
     static <T> T contactRequest(String method,Exchange<T> exchange)throws Exception{
         // Contact status itself is a POST. Resolve a cold route with an anonymous,
         // idempotent read before sending any chat, location or media request body.
-        CONTACT_ROUTES.prepare("contact",SyncPilot::checkContactService);
+        CONTACT_ROUTES.prepare("contact",()->checkContactService(false));
         return CONTACT_ROUTES.request(method,false,exchange);
     }
 
     static void checkContactService() throws Exception {
+        checkContactService(true);
+    }
+    private static void checkContactService(boolean manual) throws Exception {
         CONTACT_ROUTES.checkPublic(route->{
             JSONObject reply=exchange(route,route.origin(),"/v6/contact/health",null,null,"GET");
             if(!Boolean.TRUE.equals(reply.opt("ok"))||!Integer.valueOf(1).equals(reply.opt("version"))
                     ||!(reply.opt("readReceipts") instanceof Boolean))throw new Problem(200,"unexpected_response");
             return reply;
-        },null);
+        },null,manual?"contact":null);
     }
 
     // A 401 proves reachability of the authorization gate only. An unexpected
@@ -612,9 +633,9 @@ final class SyncPilot {
         return exchange(route,route.origin(),service.path,null,null,"GET");
     }
     static JSONObject checkService(SyncConnection.Service service) throws Exception {
-        return checkPublic(service,SyncPilot::checkService,null);
+        return checkPublic(service,SyncPilot::checkService,null,false);
     }
-    static JSONObject checkPublic(SyncConnection.Service service,SyncConnection.Probe probe,int[] attempts)throws Exception{
+    static JSONObject checkPublic(SyncConnection.Service service,SyncConnection.Probe probe,int[] attempts,boolean manual)throws Exception{
         return ROUTES.checkPublic(route->{
             JSONObject data=probe.get(service,route);
             if(!service.ready(data)){
@@ -623,7 +644,7 @@ final class SyncPilot {
                 if(route.retry)throw new Problem(503,"setup_required");
             }
             return data;
-        },attempts);
+        },attempts,manual?service.name():null);
     }
     private static JSONObject exchange(Route route,String host,String path,JSONObject request,String token,String method) throws Exception {
         HttpsURLConnection c=(HttpsURLConnection)new URL(host+path).openConnection();

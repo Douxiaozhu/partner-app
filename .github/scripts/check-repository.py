@@ -47,6 +47,10 @@ print(f"PASS Partner {version} · iPhone {ios} · Android {android}")
 # Check tracked files, including images embedded with HTML in the README.
 tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
               .decode("utf-8").split("\0"))
+require(read("ios/BetweenUs/PartnerQAInvite.txt") == "disabled\n"
+        and "android/app/src/main/assets/PartnerQAInvite.txt" not in tracked,
+        "Internal chat credentials must stay out of public builds")
+print("PASS internal chat credentials excluded")
 docs = sorted(path for path in tracked if path.endswith(".md"))
 for path in docs:
     source = read(path)

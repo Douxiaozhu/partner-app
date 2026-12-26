@@ -34,6 +34,10 @@ final class PartnerAccount: ObservableObject {
     }
 
     func readStoredSession() throws {
+        restoreSession(try Self.storedSession())
+    }
+
+    nonisolated static func storedSession() throws -> Session? {
         let saved: Session?
         if let raw = try SharedKeychain.get("session") {
             let current = try JSONDecoder().decode(Session.self, from: Data(raw.utf8))
@@ -43,6 +47,10 @@ final class PartnerAccount: ObservableObject {
             }
             saved = current
         } else { saved = nil }
+        return saved
+    }
+
+    func restoreSession(_ saved:Session?) {
         applySession(saved.flatMap { deletedOwners.contains($0.username) ? nil : $0 })
     }
 
@@ -658,6 +666,22 @@ struct AccountWelcomeView: View {
                 if stage == .identity || stage == .login {
                     secondary(stage == .identity ? "已有账号？去登录" : "没有账号？去注册",
                               id: "partner.account.changeMode") { change(stage == .identity ? .login : .identity) }
+                    if AIChat.Pilot.bundled != nil {
+                        NavigationLink {
+                            GeminiChat(allowRecords:false)
+                        } label: {
+                            Label(L("DeepSeek 在线聊天"),systemImage:"bubble.left.and.bubble.right")
+                                .font(.subheadline.weight(.medium)).frame(minHeight:44)
+                        }
+                        .accessibilityIdentifier("partner.account.directChat")
+                    }
+                    NavigationLink {
+                        PartnerAIView(access: .preview)
+                    } label: {
+                        Label(L("离线体验 AI 灵感"), systemImage: "sparkles")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("partner.account.offlineIdeas")
                 }
                 if stage == .create { secondary("上一步", id: "partner.account.back") { change(.identity) } }
                 if stage == .login { secondary("使用备用恢复密钥", id: "partner.account.recoveryMode") { change(.recovery) } }

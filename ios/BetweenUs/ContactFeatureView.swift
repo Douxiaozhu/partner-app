@@ -317,8 +317,21 @@ struct PartnerChatHub: View {
                     chatHubRow(L("两人聊天"), detail: L("查看历史消息，继续和对方聊天。"),
                                symbol: "bubble.left.and.bubble.right.fill", tint: .accentColor, featured: true)
                 }.accessibilityIdentifier("partner.chat.open")
+                NavigationLink {
+                    Group {
+                        if AIChat.Pilot.bundled != nil { GeminiChat(allowRecords:true) }
+                        else { AIChatView() }
+                    }.toolbarVisibility(.hidden,for:.tabBar)
+                } label: {
+                    chatHubRow(L("AI 聊天"), detail: L("AI 对话不会共享给伴侣。"),
+                               symbol: "sparkles", tint: .blue, featured: true)
+                }.accessibilityIdentifier("partner.ai.chat")
             }
             Section {
+                NavigationLink { CycleTrackingView() } label: {
+                    chatHubRow(L("经期共享"), detail: L("记录和预测经期，按需与伴侣共享。"),
+                               symbol: "drop.fill", tint: .pink)
+                }.accessibilityIdentifier("partner.shared.cycle")
                 NavigationLink {
                     PartnerSharedAlbum()
                 } label: {
@@ -332,7 +345,7 @@ struct PartnerChatHub: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(L("聊天"))
+        .navigationTitle(L("共享"))
     }
 
     private func chatHubRow(_ title: String, detail: String, symbol: String,

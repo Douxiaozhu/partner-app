@@ -259,6 +259,33 @@ public final class SyncTransportTest {
         }
     }
 
+    private static void manualRecovery()throws Exception{
+        String pages=SyncPilot.BACKUP_ORIGIN,third=SyncPilot.SECONDARY;
+        SyncPilot.networkChanged();
+        for(String host:new String[]{pages,ORIGIN,third})new Fake(host,ACCOUNT,"GET",0,PRIVATE);
+        String failed=SyncConnection.report("zh-Hans",SyncPilot::checkService);
+        check(failed.contains("超时")&&failed.contains("未检查")&&!failed.contains(PRIVATE));
+        // A proxy was turned off on the same Wi-Fi. No network callback or 30s wait.
+        new Fake(pages,ACCOUNT,"GET",0,PRIVATE);
+        new Fake(ORIGIN,ACCOUNT,"GET",0,PRIVATE);
+        new Fake(third,ACCOUNT,"GET",200,"{\"ready\":true,\"iterations\":600000}");
+        new Fake(third,"/v3/health","GET",200,"{\"ok\":true,\"ready\":true,\"version\":3,\"mode\":\"partner-shared\"}");
+        new Fake(third,"/v4/health","GET",200,"{\"ok\":true,\"ready\":true,\"version\":4}");
+        String restored=SyncConnection.report("zh-Hans",SyncPilot::checkService);
+        check(restored.contains("已重试两次")&&restored.contains("服务可达")&&third.equals(SyncPilot.accountOrigin()));
+        new Fake(third,LOGIN,"POST",200,"{}");
+        SyncPilot.passwordLogin("123456",TOKEN);
+        if(!CONTACT.equals(ORIGIN))new Fake(CONTACT,CONTACT_HEALTH,"GET",0,PRIVATE);
+        new Fake(ORIGIN,CONTACT_HEALTH,"GET",0,PRIVATE);
+        new Fake(third,CONTACT_HEALTH,"GET",0,PRIVATE);
+        try{SyncPilot.checkContactService();throw new AssertionError();}catch(SocketTimeoutException expected){}
+        if(!CONTACT.equals(ORIGIN))new Fake(CONTACT,CONTACT_HEALTH,"GET",0,PRIVATE);
+        new Fake(ORIGIN,CONTACT_HEALTH,"GET",0,PRIVATE);
+        new Fake(third,CONTACT_HEALTH,"GET",200,"{\"ok\":true,\"version\":1,\"readReceipts\":true}");
+        SyncPilot.checkContactService();
+        check(third.equals(SyncPilot.contactOrigin())&&pending.isEmpty());
+    }
+
     private static void threeOrigins()throws Exception{
         String pages=SyncPilot.BACKUP_ORIGIN, third="https://sync2.shidoudou.ccwu.cc";
         String ok="{\"ready\":true,\"iterations\":600000}", login="{\"error\":\"login_required\"}";
@@ -363,13 +390,7 @@ public final class SyncTransportTest {
         rejected(401,"<html>"+PRIVATE+"</html>","unexpected_response","HTTP 401");
         rejected(401,"{\"error\":\"login_required\"}","unexpected_response","HTTP 401");
         rejected(403,"{\"error\":null,\"code\":1010,\"ray_id\":\""+PRIVATE+"\"}","unexpected_response","1010");
-        for(int status:new int[]{429,0}){
-            new Fake(ACCOUNT,status,PRIVATE);
-            if(status==0&&SyncPilot.BACKUP_ORIGIN!=null)new Fake(SyncPilot.SECONDARY,ACCOUNT,"GET",0,PRIVATE);
-            if(status==0&&SyncPilot.BACKUP_ORIGIN!=null)new Fake(SyncPilot.BACKUP_ORIGIN,ACCOUNT,"GET",0,PRIVATE);
-            String report=SyncConnection.report("zh-Hans",SyncPilot::checkService);
-            check(report.contains(status==429?"操作太频繁":"超时")&&report.contains("未检查")&&!report.contains(PRIVATE));
-        }
+        manualRecovery();
         if(SyncPilot.BACKUP_ORIGIN!=null)twoOrigins(SyncPilot.BACKUP_ORIGIN);
         else{
             IOException dns=new UnknownHostException();
@@ -403,12 +424,25 @@ public final class SyncTransportTest {
             SyncPilot.networkChanged();
             try{SyncPilot.passwordSalt("123456");throw new AssertionError();}
             catch(SyncPilot.Problem limited){check(limited.status==429);}
+            String blocked=SyncConnection.report("zh-Hans",SyncPilot::checkService);
+            check(blocked.contains("操作太频繁")&&blocked.contains("未检查")&&!blocked.contains(PRIVATE));
             new Fake(pages,"/v3/health","GET",200,binding);
             new Fake(pages,"/v3/me","GET",200,"{}");
             SyncPilot.sharedCall("me",null,TOKEN);
+            new Fake(pages,"/v3/health","GET",429,PRIVATE);
+            try{SyncPilot.checkPublic(SyncConnection.Service.BINDING,SyncPilot::checkService,null,true);throw new AssertionError();}
+            catch(SyncPilot.Problem p){check(p.status==429&&!p.diagnostic.contains(PRIVATE)&&pending.isEmpty());}
+            new Fake(pages,"/v4/health","GET",503,"{\"error\":\"busy\"}").retryAfter=true;
+            for(int status:new int[]{503,429}){
+                try{SyncPilot.checkPublic(SyncConnection.Service.JOURNAL,SyncPilot::checkService,null,true);throw new AssertionError();}
+                catch(SyncPilot.Problem p){check(p.status==status&&p.cooldownSeconds()>0&&pending.isEmpty());}
+                SyncPilot.networkChanged();
+            }
         }
         new Fake(CONTACT,CONTACT_HEALTH,"GET",429,"{\"error\":\"slow_down\"}");
         try{SyncPilot.contact("status",new JSONObject(),TOKEN);throw new AssertionError();}
+        catch(SyncPilot.Problem p){check(p.status==429);}
+        try{SyncPilot.checkContactService();throw new AssertionError();}
         catch(SyncPilot.Problem p){check(p.status==429);}
         SyncPilot.networkChanged();
         try{SyncPilot.contact("status",new JSONObject(),TOKEN);throw new AssertionError();}

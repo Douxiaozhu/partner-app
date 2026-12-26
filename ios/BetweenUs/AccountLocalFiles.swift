@@ -4,7 +4,7 @@ import Foundation
 /// private diary, a sibling account, offline tracks, or the entire sync/cache root.
 struct AccountLocalFiles: Sendable {
     enum Group: CaseIterable {
-        case outbox, journalStaging, mirror, footprints
+        case outbox, journalStaging, mirror, footprints, cycles, aiHistory
     }
     let support: URL
     let owner: String
@@ -24,6 +24,8 @@ struct AccountLocalFiles: Sendable {
         case .outbox: return ["BetweenUs","JournalSync","journal-v4-outbox",owner]
         case .journalStaging: return ["BetweenUs","JournalSync","staging",owner]
         case .mirror: return ["BetweenUs","SharedMirrors",owner]
+        case .aiHistory: return ["PartnerAIHistory-v1", owner]
+        case .cycles: return ["PartnerCycles-v1", owner]
         case .footprints: return ["BetweenUsPrivateFootprints-v1",Self.footprintSubdirectory(owner)]
         }
     }
