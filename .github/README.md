@@ -1,18 +1,18 @@
 <a name="zh-cn"></a>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/cover-dark.png"><img src="../docs/showcase/cover-light.png" width="100%" alt="伴侣 Partner · 双人手帐。画面为 2.7.26 内测版的首页与计划。"></picture>
+<a href="../docs/showcase/README.md" title="浏览界面图册"><picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/cover-dark.png"><img src="../docs/showcase/cover-light.png" width="100%" alt="伴侣 Partner · 双人手帐。画面为 2.7.26 内测版的首页与计划。"></picture></a>
 
 <p align="center">
-  <a href="#zh-cn">简体中文</a> · <a href="#zh-tw">繁體中文</a> · <a href="#en">English</a> · <a href="#ja">日本語</a> · <a href="#ko">한국어</a>
+  <a href="#zh-cn" title="简体中文">简体</a>&#8239;·&#8239;<a href="#zh-tw" title="繁體中文">繁體</a>&#8239;·&#8239;<a href="#en">English</a>&#8239;·&#8239;<a href="#ja">日本語</a>&#8239;·&#8239;<a href="#ko">한국어</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview"><img src="../docs/showcase/go-preview.svg" width="29%" alt="下载公开预览 2.7.12"></a>
-  <a href="https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source"><img src="../docs/showcase/go-source.svg" width="29%" alt="浏览 2.7.26 内测源码"></a>
-  <a href="../docs/catalog/README.md"><img src="../docs/showcase/go-catalog.svg" width="29%" alt="查看全部版本"></a>
+  <a href="https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview"><img src="../docs/showcase/go-preview.svg" width="29%" alt="公开预览" title="下载公开预览 2.7.12"></a>
+  <a href="https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source"><img src="../docs/showcase/go-source.svg" width="29%" alt="内测源码" title="浏览 2.7.26 内测源码"></a>
+  <a href="../docs/catalog/README.md"><img src="../docs/showcase/go-catalog.svg" width="29%" alt="全部版本" title="查看所有版本和下载"></a>
 </p>
 
-<p align="center"><strong>伴侣 · Partner</strong>　一起计划下一次见面，把照片和故事留在同一天。</p>
+<p align="center"><strong>计划下次见面，回看每次约会。</strong></p>
 
 <p align="center">
   <a href="../docs/showcase/README.md#sharing"><picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/card-shared-dark.png"><img src="../docs/showcase/card-shared-light.png" width="32%" alt="两人共享，查看聊天与共享空间"></picture></a>
@@ -20,22 +20,22 @@
   <a href="../docs/showcase/README.md#days"><picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/card-memories-dark.png"><img src="../docs/showcase/card-memories-light.png" width="32%" alt="约会回忆，查看约会时间线"></picture></a>
 </p>
 
-<p align="center"><a href="../docs/showcase/README.md"><b>查看完整图册</b></a> · <a href="../docs/showcase/README.md#sharing">iPhone 与 Android</a> · <a href="../docs/showcase/README.md#themes">浅色与深色</a> · <a href="../docs/showcase/README.md#deepseek">DeepSeek 内测</a></p>
+<p align="center"><a href="../docs/showcase/README.md"><b>图册</b></a> · <a href="../docs/showcase/README.md#sharing">双端共享</a> · <a href="../docs/showcase/README.md#themes">外观</a> · <a href="../docs/showcase/README.md#deepseek">DeepSeek</a></p>
 
-以上界面来自 **2.7.26 内测版**，使用模拟器和虚构记录。两个人可以在不同平台上安排约会、分享消息，按日期回看照片与足迹。私人礼物开销留在各自的账本里。
+伴侣让两个人用 iPhone 和 Android 一起安排约会、分享消息，按日期回看照片与足迹。私人礼物开销留在各自的账本里。上图来自 **2.7.26 内测版**，使用模拟器和虚构记录。
 
 ## 版本与下载
 
-| 平台 | 公开预览 2.7.12 | 内测源码 2.7.26 |
+| 平台 | 公开预览<br>[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) | 内测源码<br>[2.7.26](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) |
 | :--- | :--- | :--- |
-| **iPhone** | [Xcode ZIP · 51](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-iPhone-2.7.12-51-Xcode-QA.zip) | [说明 · 65](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/ios/RELEASE-2.7.26.md) |
-| **Android** | [未签名 ZIP · 55](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip) | [说明 · 69](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/android/RELEASE-2.7.26.md) |
+| **iOS** | [Xcode&#8239;51](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-iPhone-2.7.12-51-Xcode-QA.zip) | [说明&#8239;65](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/ios/RELEASE-2.7.26.md) |
+| **安卓** | [未签名&#8239;55](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip) | [说明&#8239;69](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/android/RELEASE-2.7.26.md) |
 
-支持 iOS 26+ 和 Android 8.0+，包括可安装 APK 的华为设备。
+公开预览提供 Xcode 工程和 Android 未签名包，均为 ZIP 文件。支持 iOS 26+ 和 Android 8.0+，包括可安装 APK 的华为设备。
 
 **已经装过伴侣？** 先备份手帐，单独保存恢复密钥。iPhone 需要在 Mac 上用原 Team 和 Bundle ID 签名。Android 需用原包名和原签名，未签名包不能直接安装。遇到签名冲突请保留旧应用，也请勿用旧版覆盖新版。
 
-[各版变化与源码 ZIP](../docs/catalog/README.md) · [按平台查找附件](../docs/catalog/downloads.md) · [核对文件 SHA-256](../docs/catalog/assets.csv)
+[版本与源码](../docs/catalog/README.md) · [附件下载](../docs/catalog/downloads.md) · [SHA-256](../docs/catalog/assets.csv)
 
 ## 内测版体验
 
@@ -43,7 +43,7 @@
 - **[AI 聊天](../docs/showcase/README.md#deepseek)**　公开源码默认使用本机问答。配置[独立 DeepSeek 服务](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/server/ai/DEEPSEEK.md)的内测包可提问和选图，右滑浏览本机历史。私有授权和密钥不随源码分发。
 - **[经期追踪](../docs/showcase/README.md#cycle)**　记录和估算在本机完成。本人开启共享后，当前伴侣可只读查看全部记录。联网解读每次单独确认，仅发送分组统计。经期记录不在手帐备份内，估算不能用于诊断或避孕。
 
-[五语言更新记录](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md) · [对比上一版](https://github.com/Douxiaozhu/partner-app/compare/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36...189f5750a73600605d9ab41391ec10fffa6fcca1) · [早期聊天与相册截图](../docs/screenshots/ios-2.6.8/README.md)
+[更新记录](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md) · [版本对比](https://github.com/Douxiaozhu/partner-app/compare/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36...189f5750a73600605d9ab41391ec10fffa6fcca1) · [早期截图](../docs/screenshots/ios-2.6.8/README.md)
 
 <details>
 <summary><b>两个人怎么开始</b>　配对、同步与隐私</summary>
@@ -101,4 +101,4 @@ The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7
 
 ---
 
-[返回顶部 / Back to top](#zh-cn) · [MIT License](../LICENSE) · [图标、第三方文件和历史版本的授权范围 / Licensing scope](../LICENSING.md)
+[返回顶部 / Top](#zh-cn) · [MIT License](../LICENSE) · [许可范围 / Scope](../LICENSING.md)
