@@ -22,7 +22,7 @@
 
 <p align="center"><a href="../docs/showcase/README.md"><b>图册</b></a> · <a href="../docs/showcase/README.md#sharing">双端共享</a> · <a href="../docs/showcase/README.md#themes">外观</a> · <a href="../docs/showcase/README.md#deepseek">DeepSeek</a></p>
 
-伴侣让两个人用 iPhone 和 Android 一起安排约会、分享消息，按日期回看照片与足迹。私人礼物开销留在各自的账本里。上图来自 **2.7.26 内测版**，使用模拟器和虚构记录。
+伴侣让两个人用 iPhone 和 Android 一起安排约会、分享消息，按日期回看照片与足迹。私人礼物开销留在各自的账本里。上图来自 **2.7.26 内测版**，使用模拟器和虚构记录。[离线看图](../docs/showcase/README.md#offline)
 
 ## 版本与下载
 
@@ -81,7 +81,7 @@
 
 **Partner is a shared journal for two.** Plan a date on an iPhone, add photos on Android, and revisit the day together. Pair both accounts and confirm sharing to sync the journal. Private gift expenses stay out of the shared ledger.
 
-The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) includes an Xcode project and an unsigned Android package. Back up first and keep your existing signing identity. [2.7.26 test source](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) adds AI chat, image questions and on-device cycle estimates. AI uses a mock provider by default. Cycle sharing requires opt-in. [Screenshots](../docs/showcase/README.md) · [All versions](../docs/catalog/README.md) · [Downloads](../docs/catalog/downloads.md)
+The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) includes an Xcode project and an unsigned Android package. Back up first and keep your existing signing identity. [2.7.26 test source](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) adds AI chat, image questions and on-device cycle estimates. AI uses a mock provider by default. Cycle sharing requires opt-in. [Screenshots](../docs/showcase/README.md) · [Offline gallery](../docs/showcase/README.md#offline) · [All versions](../docs/catalog/README.md) · [Downloads](../docs/catalog/downloads.md)
 
 <a name="ja"></a>
 

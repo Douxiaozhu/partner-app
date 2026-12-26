@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>伴侣 · Partner 2.7.26 离线图册</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #fbf9fa;
+      --panel: #fff;
+      --text: #30212c;
+      --sub: #675d64;
+      --accent: #a5224a;
+      --tint: #f9e3e9;
+      --line: #e7dfe4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #111014;
+        --panel: #201d23;
+        --text: #fff5f9;
+        --sub: #cfc4cb;
+        --accent: #ffa7c0;
+        --tint: #482330;
+        --line: #3b353b;
+      }
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: auto;
+      width: min(960px, 100% - 36px);
+      background: var(--paper);
+      color: var(--text);
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    a { color: var(--accent); text-decoration: none }
+    a:hover { text-decoration: underline; text-underline-offset: 4px }
+    a:focus-visible, input:focus-visible + label {
+      outline: 3px solid var(--accent);
+      outline-offset: 4px;
+    }
+    header, footer, nav, .group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap }
+    header, footer { justify-content: space-between; padding: 22px 0; font-size: 14px }
+    header b { font-size: 20px; letter-spacing: -.02em }
+    header span { color: var(--accent); padding-right: 6px }
+    .hero { display: block; width: 100%; height: auto; border-radius: 26px }
+    h1, h2 { letter-spacing: -.025em; line-height: 1.25; margin: 0 }
+    h1 { font-size: clamp(26px, 4vw, 36px); margin-top: 30px }
+    h2 { font-size: clamp(21px, 3vw, 26px) }
+    p { margin: 10px 0 20px; color: var(--sub) }
+    nav { margin: 18px 0; gap: 8px }
+    nav a, label {
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      border-radius: 18px;
+      padding: 8px 15px;
+    }
+    nav a { background: var(--tint) }
+    fieldset { min-inline-size: 0; margin: 0; padding: 0; border: none }
+    legend { padding: 0; margin: 0 0 10px; font-size: 14px; color: var(--sub) }
+    input { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%) }
+    label { background: var(--panel); border: 1px solid var(--line); display: inline-block }
+    input:checked + label { background: var(--text); color: var(--paper); border-color: var(--text) }
+    #light:checked ~ section .dark, #dark:checked ~ section .light { display: none }
+    section { margin: 36px 0; padding-top: 26px; border-top: 1px solid var(--line); scroll-margin-top: 14px }
+    .group { justify-content: center; align-items: stretch; gap: 18px }
+    .group a {
+      flex: 0 0 calc((100% - 36px) / 3);
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 15px;
+      background: var(--panel);
+      color: var(--text);
+      border-radius: 22px;
+      border: 1px solid var(--line);
+    }
+    .group a:hover { border-color: var(--accent); text-decoration: none }
+    .group img { border-radius: 14px; width: 100%; height: auto; margin: auto 0 }
+    .group b { margin-top: 14px }
+    small { color: var(--sub); margin-top: 2px }
+    footer { border-top: 1px solid var(--line); padding-bottom: 40px; color: var(--sub) }
+    @media (max-width: 700px) {
+      .hero { border-radius: 16px }
+      p { font-size: 15px }
+      nav { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center }
+      nav a, label { padding: 9px 10px; font-size: 14px }
+      header b { font-size: 17px }
+      .group { gap: 12px }
+      .group a { flex-basis: calc((100% - 12px) / 2); border-radius: 16px; padding: 9px }
+      .group img { border-radius: 9px }
+      .group b { font-size: 14px; margin-top: 9px }
+      small { font-size: 12px }
+    }
+    @media print {
+      body { width: 100%; background: #fff; color: #111 }
+      nav, input, label, legend, footer, .hero { display: none }
+      section { break-inside: avoid }
+      .group a { break-inside: avoid; flex-basis: 28% }
+    }
+  </style>
+</head>
+<body id="top">
+  <header>
+    <b><span aria-hidden="true">♥</span>伴侣 · Partner</b>
+    <a href="https://github.com/Douxiaozhu/partner-app">GitHub 首页 ↗</a>
+  </header>
+  <main>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="cover-dark.png">
+      <img class="hero" src="cover-light.png" width="1440" height="584" alt="两个人的日常，记在同一本手帐里。">
+    </picture>
+    <h1>离线图册</h1>
+    <p><b>2.7.26 内测版</b>　iPhone 65 · Android 69</p>
+    <p>20 张截图来自模拟器，使用虚构昵称、日期和记录。点开图片可以查看原图，用浏览器的返回按钮回到图册。</p>
+    <nav aria-label="按功能跳转">
+      <a href="#days">约会</a>
+      <a href="#sharing">共享</a>
+      <a href="#ideas">AI 灵感</a>
+      <a href="#cycle">经期</a>
+      <a href="#deepseek">聊天</a>
+      <a href="#about">版本</a>
+    </nav>
+    <fieldset>
+      <legend>选择截图外观。仅有一张截图的页面始终显示。</legend>
+      <input type="radio" id="all" name="appearance" checked>
+      <label for="all">全部外观</label>
+      <input type="radio" id="light" name="appearance">
+      <label for="light">浅色</label>
+      <input type="radio" id="dark" name="appearance">
+      <label for="dark">深色</label>
+
+      <section id="days">
+        <h2>约会与回忆</h2>
+        <p>从首页看在一起的天数，安排下一次见面，沿着时间线回忆一起去过的地方。</p>
+        <div class="group">
+          <a class="light" href="ios-home-light.png">
+            <img src="ios-home-light.png" alt="首页，iPhone · 浅色" loading="lazy">
+            <b>首页</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-home-dark.png">
+            <img src="ios-home-dark.png" alt="首页，iPhone · 深色" loading="lazy">
+            <b>首页</b><small>iPhone · 深色</small>
+          </a>
+          <a class="light" href="ios-plans-light.png">
+            <img src="ios-plans-light.png" alt="计划，iPhone · 浅色" loading="lazy">
+            <b>计划</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-plans-dark.png">
+            <img src="ios-plans-dark.png" alt="计划，iPhone · 深色" loading="lazy">
+            <b>计划</b><small>iPhone · 深色</small>
+          </a>
+          <a class="light" href="ios-memories-light.png">
+            <img src="ios-memories-light.png" alt="回忆，iPhone · 浅色" loading="lazy">
+            <b>回忆</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-memories-dark.png">
+            <img src="ios-memories-dark.png" alt="回忆，iPhone · 深色" loading="lazy">
+            <b>回忆</b><small>iPhone · 深色</small>
+          </a>
+        </div>
+      </section>
+
+      <section id="sharing">
+        <h2>双端共享</h2>
+        <p>两端都从「共享」进入双人聊天、AI 聊天和经期共享。AI 对话不会自动发给伴侣。</p>
+        <div class="group">
+          <a class="light" href="ios-shared-light.png">
+            <img src="ios-shared-light.png" alt="iPhone 共享页，iPhone · 浅色" loading="lazy">
+            <b>iPhone 共享页</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-shared-dark.png">
+            <img src="ios-shared-dark.png" alt="iPhone 共享页，iPhone · 深色" loading="lazy">
+            <b>iPhone 共享页</b><small>iPhone · 深色</small>
+          </a>
+          <a class="fixed" href="android-shared.png">
+            <img src="android-shared.png" alt="Android 共享页，Android · 单一外观" loading="lazy">
+            <b>Android 共享页</b><small>Android · 单一外观</small>
+          </a>
+        </div>
+      </section>
+
+      <section id="ideas">
+        <h2>本机问答与约会助手</h2>
+        <p>公开源码默认使用本机模拟。约会建议可以继续编辑，确认保存后才会加入计划。</p>
+        <div class="group">
+          <a class="light" href="ios-ideas-light.png">
+            <img src="ios-ideas-light.png" alt="AI 灵感，iPhone · 浅色" loading="lazy">
+            <b>AI 灵感</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-ideas-dark.png">
+            <img src="ios-ideas-dark.png" alt="AI 灵感，iPhone · 深色" loading="lazy">
+            <b>AI 灵感</b><small>iPhone · 深色</small>
+          </a>
+          <a class="light" href="ios-date-light.png">
+            <img src="ios-date-light.png" alt="约会助手，iPhone · 浅色" loading="lazy">
+            <b>约会助手</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-date-dark.png">
+            <img src="ios-date-dark.png" alt="约会助手，iPhone · 深色" loading="lazy">
+            <b>约会助手</b><small>iPhone · 深色</small>
+          </a>
+          <a class="light" href="ios-local-chat-light.png">
+            <img src="ios-local-chat-light.png" alt="本机问答，iPhone · 浅色" loading="lazy">
+            <b>本机问答</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-local-chat-dark.png">
+            <img src="ios-local-chat-dark.png" alt="本机问答，iPhone · 深色" loading="lazy">
+            <b>本机问答</b><small>iPhone · 深色</small>
+          </a>
+        </div>
+      </section>
+
+      <section id="cycle">
+        <h2>经期追踪</h2>
+        <p>记录默认仅自己可见。本人选择共享并确认后，当前绑定的伴侣可以只读查看。示例日期为虚构数据。</p>
+        <div class="group">
+          <a class="light" href="ios-cycle-light.png">
+            <img src="ios-cycle-light.png" alt="经期追踪，iPhone · 浅色" loading="lazy">
+            <b>经期追踪</b><small>iPhone · 浅色</small>
+          </a>
+          <a class="dark" href="ios-cycle-dark.png">
+            <img src="ios-cycle-dark.png" alt="经期追踪，iPhone · 深色" loading="lazy">
+            <b>经期追踪</b><small>iPhone · 深色</small>
+          </a>
+          <a class="fixed" href="ios-calendar.png">
+            <img src="ios-calendar.png" alt="月历补记，iPhone · 单一外观" loading="lazy">
+            <b>月历补记</b><small>iPhone · 单一外观</small>
+          </a>
+        </div>
+      </section>
+
+      <section id="deepseek">
+        <h2>DeepSeek 内测</h2>
+        <p>聊天、选图和本机对话历史来自单独配置的内测包。公开源码没有内测授权或模型密钥。</p>
+        <div class="group">
+          <a class="fixed" href="ios-deepseek.png">
+            <img src="ios-deepseek.png" alt="DeepSeek 聊天，iPhone · 单一外观" loading="lazy">
+            <b>DeepSeek 聊天</b><small>iPhone · 单一外观</small>
+          </a>
+          <a class="fixed" href="ios-history.png">
+            <img src="ios-history.png" alt="历史与搜索，iPhone · 单一外观" loading="lazy">
+            <b>历史与搜索</b><small>iPhone · 单一外观</small>
+          </a>
+        </div>
+      </section>
+    </fieldset>
+    <section id="about">
+      <h2>关于图册</h2>
+      <p>请把本页和同目录的 PNG 图片保存在一起。只有打开下面的 GitHub 链接时才需要联网。</p>
+      <p>截图展示的是 2.7.26 内测版。公开预览版为 2.7.12，功能有所不同。</p>
+      <p>
+        <a href="https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview">公开预览</a> ·
+        <a href="https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source">内测源码</a> ·
+        <a href="https://github.com/Douxiaozhu/partner-app/blob/main/docs/catalog/README.md">全部版本</a>
+      </p>
+    </section>
+  </main>
+  <footer>
+    <span>伴侣 · Partner</span>
+    <a href="#top">返回顶部 ↑</a>
+  </footer>
+</body>
+</html>

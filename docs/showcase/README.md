@@ -10,6 +10,12 @@
 
 These simulator screenshots use fictional data. They show the [2.7.26 test source](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) and a separate DeepSeek test build. Open “Full size” below each group for individual images.
 
+<a name="offline"></a>
+
+**图片加载慢？** [下载仓库 ZIP](https://github.com/Douxiaozhu/partner-app/archive/refs/heads/main.zip)，完整解压后用浏览器打开 `docs/showcase/gallery.html`。20 张截图都在同一文件夹，保留在一起即可离线浏览。压缩包中还含有 `main` 的源码。
+
+**Offline viewing**　[Download the repository ZIP](https://github.com/Douxiaozhu/partner-app/archive/refs/heads/main.zip), extract it, then open `docs/showcase/gallery.html` in a browser. Keep the neighboring PNG files in place.
+
 <a name="days"></a>
 
 ## 约会与回忆 · Dates
