@@ -110,3 +110,24 @@ test("both endpoints share one live reservation and stop on a denied reservation
   assert.equal((await f.run(cycle,"cycle")).status,429);
   assert.equal(f.calls.length,1);assert.deepEqual(ids,["deepseek-live","deepseek-live"]);
 });
+
+test("authenticated provider failure categories suppress immediate quota retries without disclosing the upstream response",async()=>{
+  for (const [upstream,status,error] of [
+    [401,502,"provider_access"],[403,502,"provider_access"],[402,429,"provider_quota"],
+    [400,502,"provider_request"],[422,502,"provider_request"],[429,429,"limited"],[503,502,"unavailable"]
+  ]) {
+    for (const [path,body] of [["ask",question],["cycle",cycle]]) {
+      const f=await fixture();f.enable();
+      f.respond=()=>new Response("synthetic provider detail",{status:upstream,headers:{"x-internal-test":"no"}});
+      const r=await f.run(body,path);
+      assert.equal(r.status,status);
+      assert.equal(r.headers.get("x-internal-test"),null);
+      assert.equal(r.headers.get("cache-control"),"no-store");
+      assert.deepEqual(await r.json(),{error});
+      assert.equal(f.calls.length,1);
+      assert.equal(f.reservations.length,1);
+      assert.deepEqual(await (await f.probe()).json(),{ok:true});
+      assert.equal(f.calls.length,1);
+    }
+  }
+});

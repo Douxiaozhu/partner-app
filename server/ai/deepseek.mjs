@@ -108,7 +108,12 @@ export function createDeepSeek(send = fetch) {
           method:"POST",redirect:"error",signal,headers:{"Content-Type":"application/json",
             Authorization:"Bearer " + env.DEEPSEEK_API_KEY},body:JSON.stringify(payload(input,cycle))
         });
+        // Never forward upstream bodies or headers. The mobile clients suppress
+        // immediate chat retries for quota errors, including a depleted API balance.
+        if (r.status === 402) fail(429,"provider_quota");
         if (r.status === 429) fail(429,"limited");
+        if (r.status === 401 || r.status === 403) fail(502,"provider_access");
+        if (r.status === 400 || r.status === 422) fail(502,"provider_request");
         if (r.status !== 200) fail(502,"unavailable");
         return readJSON(r,cycle ? 4096 : 32768,502);
       });

@@ -62,7 +62,7 @@
 
 在「共享 → AI 聊天」右滑打开全屏历史，左滑返回。右上角可搜索本机标题和问答，长按一条对话可置顶、改名或删除。点头像查看数据范围，点加号选择一张测试图。历史按本机账号或访客隔离，最多保存 20 段对话，每段 24 轮，不保存图片。
 
-私有包使用[独立 DeepSeek 测试服务](server/ai/DEEPSEEK.md)。默认模拟，未部署，未启用计费。启用后仅发送本次公开问题、所选非私人图片及最近两轮中成功发给 DeepSeek 的问题。不会自动重发旧 Gemini 内容。连接检查只测手机到 Cloudflare。
+私有包使用[独立 DeepSeek 测试服务](server/ai/DEEPSEEK.md)。仓库示例默认模拟，私有服务可单独启用联网并限制用量。联网时仅发送本次公开问题、所选非私人图片及最近两轮中成功发给 DeepSeek 的问题。不会自动重发旧 Gemini 内容。连接检查只测手机到 Cloudflare。
 
 ### 共享 → 经期共享（测试版）
 
@@ -118,7 +118,7 @@ Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原
 
 在「共享 → AI 聊天」向右滑動開啟全螢幕記錄，向左滑動返回。右上角可搜尋本機標題和問答，長按對話可置頂、重新命名或刪除。點頭像檢視傳送範圍，加號可選擇一張測試圖。每個帳號或訪客在本機最多保留 20 段對話，每段 24 輪，不儲存圖片。
 
-私有版採用[獨立 DeepSeek 測試服務](server/ai/DEEPSEEK.md)。預設模擬，未部署，未啟用計費。啟用後僅傳送本次公開問題、選取的非私人圖片，以及最近兩輪中成功傳給 DeepSeek 的問題。不會自動重送舊版 Gemini 內容。連線檢查只測試裝置到 Cloudflare。
+私有版採用[獨立 DeepSeek 測試服務](server/ai/DEEPSEEK.md)。儲存庫範例預設模擬，私有服務可另行啟用連線並限制用量。連線時僅傳送本次公開問題、選取的非私人圖片，以及最近兩輪中成功傳給 DeepSeek 的問題。不會自動重送舊版 Gemini 內容。連線檢查只測試裝置到 Cloudflare。
 
 ### 共享 → 經期共享
 
@@ -177,7 +177,7 @@ Android manual checks reconsider temporary failures and retry busy workers withi
 
 In Shared → AI Chat, swipe right for full-screen history and left to return. Search local titles, questions and replies at the top right. Long-press a chat to pin, rename or delete it. Tap the avatar for privacy details or + to attach a test image. Each local profile or guest keeps up to 20 chats of 24 turns each. Images are excluded.
 
-Private builds target a [separate DeepSeek Worker](server/ai/DEEPSEEK.md). It defaults to mock responses and has not been deployed or enabled for billing. Once enabled, send only public questions and non-private images. Context includes successful DeepSeek questions from the last two turns. Old Gemini history stays local. The connection check reaches Cloudflare only.
+Private builds target a [separate DeepSeek Worker](server/ai/DEEPSEEK.md). The example configuration defaults to mock responses. Private testing can enable live requests with a spending limit. Send only public questions and non-private images. Context includes successful DeepSeek questions from the last two turns. Old Gemini history stays local. The connection check reaches Cloudflare only.
 
 ### Shared → Cycle sharing
 
@@ -236,7 +236,7 @@ Android は手動接続チェック時に経路を再選択し、処理が混み
 
 「共有 → AI チャット」で右にスワイプすると全画面の履歴が開き、左で戻ります。右上で端末内のタイトルと会話を検索でき、長押しで固定、名前の変更、削除ができます。アバターで送信範囲を確認し、＋でテスト画像を1枚選べます。アカウントとゲスト別に端末内で最大20件、各24往復を保存し、画像は残しません。
 
-非公開版では[独立した DeepSeek テストサービス](server/ai/DEEPSEEK.md)を使用します。初期設定はモックで、デプロイも課金の有効化もしていません。有効化後は公開可能な質問と選択した公開用画像、直近2往復で DeepSeek に送信済みの質問のみを送ります。以前の Gemini 履歴は端末に残り、接続確認は Cloudflare までです。
+非公開版では[独立した DeepSeek テストサービス](server/ai/DEEPSEEK.md)を使用します。設定例の初期値はモックです。非公開テスト用のサービスでは、利用額に上限を設けてオンライン機能を個別に有効化できます。有効化後は公開可能な質問と選択した公開用画像、直近2往復で DeepSeek に送信済みの質問のみを送ります。以前の Gemini 履歴は端末に残り、接続確認は Cloudflare までです。
 
 ### 共有 → 周期の共有
 
@@ -295,7 +295,7 @@ Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 �
 
 공유 → AI 채팅에서 오른쪽으로 밀어 전체 화면 기록을 열고 왼쪽으로 밀어 돌아오세요. 오른쪽 위에서 기기의 제목과 문답을 검색하고 길게 눌러 고정, 이름 변경, 삭제할 수 있어요. 프로필에서 전송 범위를 확인하고 ＋로 테스트 이미지 한 장을 선택하세요. 기기에서 계정과 게스트별로 대화 20개, 각 24회까지만 보관하며 이미지는 저장하지 않아요.
 
-비공개 버전은 [별도의 DeepSeek 테스트 서비스](server/ai/DEEPSEEK.md)를 사용합니다. 기본은 모의 응답이며 배포하거나 과금을 켜지 않았어요. 활성화되면 공개 질문, 선택한 공개 이미지, 최근 두 차례 중 DeepSeek로 보낸 질문만 전송해요. 기존 Gemini 기록은 기기에 남고 연결 확인은 Cloudflare까지만 검사해요.
+비공개 버전은 [별도의 DeepSeek 테스트 서비스](server/ai/DEEPSEEK.md)를 사용합니다. 설정 예시는 기본적으로 모의 응답을 사용해요. 비공개 테스트에서는 비용 한도를 정하고 온라인 기능을 별도로 켤 수 있어요. 활성화되면 공개 질문, 선택한 공개 이미지, 최근 두 차례 중 DeepSeek로 보낸 질문만 전송해요. 기존 Gemini 기록은 기기에 남고 연결 확인은 Cloudflare까지만 검사해요.
 
 ### 공유 → 생리 주기 공유
 

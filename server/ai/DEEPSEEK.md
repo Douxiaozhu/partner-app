@@ -1,6 +1,6 @@
 # Partner 2.7.26 · DeepSeek 内测
 
-**当前状态**　仓库提供独立 Worker、双端客户端和离线测试。未创建线上 Worker、未部署、未启用真实调用。默认模拟、预算为零、周期接口关闭。不要用旧 Gemini 服务地址或密钥替代。公开源码的内测标识为 disabled，普通手帐与本机分析无需 API。
+**配置范围**　仓库提供独立 Worker、双端客户端和离线测试。示例默认模拟、预算为零、周期接口关闭。私有内测服务的在线开关和限额由维护者在仓库外管理。不要用旧 Gemini 服务地址或密钥替代。公开源码的内测标识为 disabled，普通手帐与本机分析无需 API。
 
 - **繁體中文**　獨立測試服務預設模擬，預算為零。金鑰只放在 Cloudflare Secret。週期日期在本機推算，只有逐次同意後才可傳送分組。
 - **English**　This separate test Worker defaults to mock mode and zero budget. Store the key only as a Cloudflare Secret. Dates are calculated locally. Each analysis request requires separate consent to send coarse bands.
@@ -41,6 +41,25 @@
 5. 单独核准后才能改为 AI_PROVIDER=deepseek 和 LIVE_ENABLED=true。模型固定为 [deepseek-flash](https://api-docs.deepseek.com/zh-cn/guides/vision/)，非流式，单次上游超时 18 秒。回答上限 1400 tokens，周期[结构化输出](https://api-docs.deepseek.com/guides/json_mode/)上限 64 tokens。模型或费用变动需重新审核。CYCLE_ENABLED 为单独开关，保持 false 即可只验证普通聊天。
 6. MAX_CALL_MICRO_CNY 和 DAILY_MICRO_CNY 使用百万分之一元为单位的正整数。前者需按当期价格、输入上限、图片和输出上限保守估计单次最高费用，后者为每日预留总额。缺失、无效、为零或余额不足均拒绝真实请求。共享账本按 UTC 日累计，在调用之前原子预留，失败和超时不返还。该预留不是官方账单，需另外核对平台余额和费用告警。
 7. 入口每 IP 每分钟 12 次，SQLite 账本按内测包每分钟 4 次、每天 20 次，项目每天 500 次。聊天和周期共用额度。只用合成内容验证。停用时先关闭 LIVE_ENABLED 和 CYCLE_ENABLED，切回 mock，预算归零并移除密钥。超时不自动重发。
+
+## 联网验收和排查
+
+1. 在「共享 → AI 聊天」点顶部 DeepSeek 菜单，选择「检查 AI 连接」。成功表示手机能访问 Worker。此步骤不检查密钥、账户余额或模型，不能用它判断推理成功。
+2. 检查 Worker 版本和 `wrangler secret list` 列出的名称及类型，两项绑定均应为 `secret_text`。仅由持有人在 Cloudflare 隐藏输入中更新专用密钥。不要读取或展示值，不要将上游响应正文、请求头或提示正文写入日志。
+3. 用合成问题检查已知计算结果，再发送不含个人信息的图形，核对左右顺序和颜色。两次都要核对响应来源为 `deepseek`。用四组虚构日期验证本机估算，先取消分析，再单次同意。只有收到受支持的重点代码后才能显示「DeepSeek 选取的重点」。
+4. 任何模型请求在发出前预留额度。状态不明时先排查，不要连续重试。内测包不会自动充值或切换其他模型。
+
+只有通过内测标识校验的请求才可能收到以下上游错误分类。手机端只显示本地文案。公开健康页不包含这些内容。
+
+| 内测返回 | 含义与处理 |
+| --- | --- |
+| `429 provider_quota` | 上游报告 402。由服务维护者检查该密钥对应的 API 账户余额。余额恢复后再手动测试 |
+| `429 limited` | 入口、计数器或上游限流。等待相应时间窗口结束 |
+| `502 provider_access` | 上游报告 401 或 403。确认专用密钥状态和服务权限。不要索取用户密码 |
+| `502 provider_request` | 上游拒绝格式或参数。复核已批准的模型、消息格式和图片限制 |
+| `502 unavailable` 或 `504 timeout` | 暂时不可用、响应不符合协议或超时。保留本机功能，检查服务状态 |
+
+参阅 [DeepSeek 错误码](https://api-docs.deepseek.com/zh-cn/quick_start/error_codes/) 和 [Cloudflare Secret 配置](https://developers.cloudflare.com/workers/configuration/secrets/)。
 
 ## 回归重点
 
