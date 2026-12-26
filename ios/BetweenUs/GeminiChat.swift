@@ -19,6 +19,13 @@ private struct GeminiThread: Codable, Identifiable {
     var title: String { String((turns.first?.question ?? "").prefix(48)).replacingOccurrences(of:"\n",with:" ") }
 }
 
+private struct HistoryHit: Identifiable {
+    let thread: GeminiThread
+    let snippet: String?
+    let turnID: UUID?
+    var id: UUID { thread.id }
+}
+
 private enum GeminiArchive {
     static func file(_ owner:String?) throws -> URL {
         let root = try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,
@@ -90,6 +97,12 @@ struct GeminiChat: View {
     @State private var owner:String?
     @State private var storageReady=false
     @State private var panel=false
+    @State private var searching=false
+    @State private var query=""
+    @FocusState private var searchFocus:Bool
+    @GestureState(resetTransaction: Transaction(animation:.snappy(duration:0.23))) private var drag:CGFloat=0
+    @State private var destination:UUID?
+    @State private var jump=UUID()
     @State private var accountSheet=false
     @State private var removing:GeminiThread?
     @State private var error:String?
@@ -109,53 +122,73 @@ struct GeminiChat: View {
     private var trimmed:String {draft.trimmingCharacters(in:.whitespacesAndNewlines)}
     private var busy:Bool {sendTask != nil}
     private var name:String? {account.profile?.displayName}
-    private func drawer(_ open:Bool) {
+    private func showHistory(_ open:Bool, search:Bool=false) {
         focus=false
-        withAnimation(reduce ? nil : .snappy(duration:0.26)) {panel=open}
+        searchFocus=false
+        query=""
+        withAnimation(reduce ? nil : .snappy(duration:0.25)) {
+            panel=open
+            searching=open && search
+        }
+    }
+
+    private func pageSwipe(width:CGFloat) -> some Gesture {
+        DragGesture(minimumDistance:18).updating($drag) { value,state,_ in
+            let x=value.translation.width
+            guard !reduce,abs(x)>1.6*abs(value.translation.height) else {return}
+            state=panel ? max(-width,min(0,x)) : min(width,max(0,x))
+        }.onEnded { value in
+            if AIChat.History.shouldSwitch(showingHistory:panel,x:value.translation.width,
+                                           y:value.translation.height,width:width) {
+                showHistory(!panel)
+            }
+        }
     }
 
     var body:some View {
-        ZStack(alignment:.trailing) {
-            paper.ignoresSafeArea()
-            VStack(spacing:0) {
-                header
-                if thread.turns.isEmpty && !busy { welcome } else { conversation }
-                if let error {
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                        .padding(.horizontal).padding(.vertical,6)
+        GeometryReader { proxy in
+            let width=proxy.size.width
+            let offset=min(width,max(0,(panel ? width : 0)+drag))
+            ZStack {
+                paper.ignoresSafeArea()
+                if panel || drag>0 {
+                    history(width:width)
+                        .frame(width:width,height:proxy.size.height)
+                        .background(paper)
+                        .offset(x:offset-width)
+                        .allowsHitTesting(panel)
+                        .accessibilityHidden(!panel)
+                        .transition(.move(edge:.leading))
                 }
-                if let issue=lastIssue,!busy {
-                    VStack(spacing:2) {
-                        Text(issue.message).font(.footnote).multilineTextAlignment(.center)
-                        HStack(spacing:22) {
-                            Button(L("检查 AI 连接")) {focus=false;showConnection=true}
-                            if issue.retry {Button(L("重试")) {send()}}
-                        }.font(.footnote.bold()).frame(minHeight:36)
-                    }.padding(.horizontal,15).padding(.vertical,5)
-                        .background(fill,in:RoundedRectangle(cornerRadius:16))
-                        .padding(.horizontal,14).accessibilityElement(children:.contain)
+                VStack(spacing:0) {
+                    VStack(spacing:0) {
+                        header
+                        if thread.turns.isEmpty && !busy { welcome } else { conversation }
+                    }.contentShape(Rectangle()).simultaneousGesture(pageSwipe(width:width))
+                    notices
+                    composer
                 }
-                composer
-            }.accessibilityHidden(panel)
-            if panel {
-                Color.black.opacity(0.28).ignoresSafeArea().onTapGesture {drawer(false)}
-                history.transition(.move(edge:.trailing)).accessibilityAddTraits(.isModal)
-            }
+                .frame(width:width,height:proxy.size.height)
+                .background(paper)
+                .offset(x:offset)
+                .allowsHitTesting(!panel)
+                .accessibilityHidden(panel)
+                .zIndex(1)
+            }.clipped()
         }
-        .simultaneousGesture(DragGesture(minimumDistance:28).onEnded { v in
-            if abs(v.translation.width) > 1.6*abs(v.translation.height) {
-                if v.translation.width < -65 { drawer(true) }
-                if v.translation.width > 65 { drawer(false) }
-            }
-        })
         .toolbar(.hidden,for:.navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .accessibilityAction(.escape) {if panel {showHistory(false)} else {dismiss()}}
         .privacySensitive()
         .onChange(of:account.session?.username,initial:true) { _,user in
+            showHistory(false);removing=nil;destination=nil
             reset(); owner=user; list=[];storageReady=false
             do {list=try GeminiArchive.load(user); storageReady=true}
             catch {self.error=L("无法读取本机记录。原数据未改动。")}
         }
-        .onChange(of:phase) { _,mode in if mode == .background {cancel();focus=false} }
+        .onChange(of:phase) { _,mode in
+            if mode == .background {cancel();focus=false;searchFocus=false;query="";searching=false}
+        }
         .onDisappear {cancel()}
         .photosPicker(isPresented:$picking,selection:$selected,matching:.images)
         .task(id:selected) {
@@ -188,10 +221,27 @@ struct GeminiChat: View {
             }
         }
     }
+    @ViewBuilder private var notices:some View {
+        if let error {
+            Text(error).font(.footnote).foregroundStyle(.secondary)
+                .padding(.horizontal).padding(.vertical,6)
+        }
+        if let issue=lastIssue,!busy {
+            VStack(spacing:2) {
+                Text(issue.message).font(.footnote).multilineTextAlignment(.center)
+                HStack(spacing:22) {
+                    Button(L("检查 AI 连接")) {focus=false;showConnection=true}
+                    if issue.retry {Button(L("重试")) {send()}}
+                }.font(.footnote.bold()).frame(minHeight:36)
+            }.padding(.horizontal,15).padding(.vertical,5)
+                .background(fill,in:RoundedRectangle(cornerRadius:16))
+                .padding(.horizontal,14).accessibilityElement(children:.contain)
+        }
+    }
     private var header:some View {
         HStack(spacing:0) {
-            Button {dismiss()} label:{ Image(systemName:"chevron.left").frame(width:38,height:46) }.accessibilityLabel(L("返回"))
-            Button {drawer(true)} label:{ Image(systemName:"line.3.horizontal").frame(width:44,height:46) }.accessibilityLabel(L("聊天历史"))
+            Button {dismiss()} label:{ Image(systemName:"chevron.left").frame(width:40,height:46) }.accessibilityLabel(L("返回"))
+            Button {showHistory(true)} label:{ Image(systemName:"line.3.horizontal").frame(width:44,height:46) }.accessibilityLabel(L("聊天历史")).accessibilityIdentifier("partner.gemini.history")
             Spacer()
             Menu {
                 Text("Gemini 3.1 Flash-Lite")
@@ -205,12 +255,17 @@ struct GeminiChat: View {
                 Button(L("本机回复"),systemImage:"iphone") {showLocal=true}
             } label: {
                 HStack(spacing:5) {
-                    Text("Gemini").font(.system(size:19,weight:.medium))
+                    Text("Gemini").font(.system(size:19,weight:.medium)).lineLimit(1).minimumScaleFactor(0.8)
                     Image(systemName:"chevron.down").font(.caption.bold())
                 }.frame(minHeight:44)
             }.disabled(busy)
             Spacer()
-            Button {reset()} label:{ Image(systemName:"square.and.pencil").frame(width:42,height:46) }.accessibilityLabel(L("新对话"))
+            Button {showHistory(true,search:true)} label:{ Image(systemName:"magnifyingglass").frame(width:44,height:46) }
+                .accessibilityLabel(L("搜索对话")).accessibilityIdentifier("partner.gemini.search")
+            if !thread.turns.isEmpty || busy {
+                Button {reset()} label:{ Image(systemName:"square.and.pencil").frame(width:44,height:46) }
+                    .accessibilityLabel(L("新对话"))
+            }
             Button {accountSheet=true} label:{
                 AccountAvatarView(avatar:account.profile?.avatar,side:34).frame(width:44,height:46)
             }.accessibilityLabel(L("账户"))
@@ -219,6 +274,9 @@ struct GeminiChat: View {
     private var welcome:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
+                Image(systemName:"sparkle").font(.system(size:36))
+                    .foregroundStyle(LinearGradient(colors:[.blue,.indigo,.pink],startPoint:.bottomLeading,endPoint:.topTrailing))
+                    .accessibilityHidden(true)
                 Text(name.map { LF("你好，{0}",$0) } ?? L("你好"))
                     .font(.system(size:34,weight:.medium))
                     .foregroundStyle(LinearGradient(colors:[.blue,.indigo,Color(red:0.82,green:0.35,blue:0.55)],startPoint:.leading,endPoint:.trailing))
@@ -233,7 +291,7 @@ struct GeminiChat: View {
                     }.buttonStyle(.plain)
                 }
             }.padding(.horizontal,26).frame(maxWidth:.infinity,alignment:.leading)
-                .padding(.top,focus ? 22 : 82).padding(.bottom,20)
+                .padding(.top,focus ? 16 : 58).padding(.bottom,20)
         }.scrollDismissesKeyboard(.interactively)
     }
 
@@ -243,11 +301,13 @@ struct GeminiChat: View {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:22) {
                     ForEach(thread.turns) { item in
-                        question(item.question,image:item.includedImage)
-                        HStack(alignment:.top,spacing:12) {
-                            Image(systemName:"sparkle").foregroundStyle(accent).font(.title2)
-                            Text(item.reply).lineSpacing(4).textSelection(.enabled)
-                        }
+                        VStack(alignment:.leading,spacing:20) {
+                            question(item.question,image:item.includedImage)
+                            HStack(alignment:.top,spacing:12) {
+                                Image(systemName:"sparkle").foregroundStyle(accent).font(.title2)
+                                Text(item.reply).lineSpacing(4).textSelection(.enabled)
+                            }
+                        }.id(item.id)
                     }
                     if busy {
                         question(trimmed.isEmpty ? L("请描述这张图片。") : trimmed,image:photo != nil)
@@ -256,8 +316,13 @@ struct GeminiChat: View {
                     Color.clear.frame(height:2).id("end")
                 }.padding(.horizontal,20).padding(.vertical,16)
             }.scrollDismissesKeyboard(.interactively)
-                .onChange(of:thread.turns.last?.id, initial:true) { _,_ in reader.scrollTo("end",anchor:.bottom) }
-                .onChange(of:busy) { _,_ in reader.scrollTo("end",anchor:.bottom) }
+                .task(id:jump) {
+                    await Task.yield()
+                    guard !Task.isCancelled else {return}
+                    if let destination {reader.scrollTo(destination,anchor:.top)}
+                    else {reader.scrollTo("end",anchor:.bottom)}
+                }
+                .onChange(of:busy) { _,_ in if destination == nil {reader.scrollTo("end",anchor:.bottom)} }
                 .onChange(of:focus) { _,active in if active {reader.scrollTo("end",anchor:.bottom)} }
         }
     }
@@ -308,47 +373,122 @@ struct GeminiChat: View {
             }.padding(11).background(fill,in:RoundedRectangle(cornerRadius:29))
         }.padding(.horizontal,14).padding(.bottom,8).foregroundStyle(.primary)
     }
-    private var history:some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack {
-                Text(L("聊天历史")).font(.title2.bold())
-                Spacer()
-                Button {drawer(false)} label:{Image(systemName:"xmark").frame(width:44,height:44)}
-                    .accessibilityLabel(L("关闭"))
-            }
-            Button {reset();drawer(false)} label:{
-                Label(L("新对话"),systemImage:"square.and.pencil").padding(15).frame(maxWidth:.infinity,alignment:.leading)
-                    .background(paper,in:Capsule())
-            }.foregroundStyle(accent)
-            Text(L("本机保留最近 20 段对话，每段最多 24 轮，不保存图片。"))
-                .font(.footnote).foregroundStyle(.secondary)
-            ScrollView {
-                LazyVStack(spacing:6) {
-                    if list.isEmpty {
-                        Text(L("还没有对话")).foregroundStyle(.secondary).padding(.top,36)
-                    }
-                    ForEach(list) { item in
-                        HStack(spacing:2) {
-                            Button {
-                                if item.id != thread.id {reset();thread=item}
-                                drawer(false)
-                            } label:{
-                                VStack(alignment:.leading,spacing:5) {
-                                    Text(item.title).lineLimit(1)
-                                    Text(item.updated,style:.date).foregroundStyle(.secondary).font(.caption)
-                                }.padding(10).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                            }
-                            Button {removing=item} label:{
-                                Image(systemName:"trash").frame(width:44,height:44)
-                            }.accessibilityLabel(L("删除")).foregroundStyle(.secondary)
-                        }.background(item.id==thread.id ? accent.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:16))
-                    }
+    private var matches:[HistoryHit] {
+        let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        return list.compactMap { item in
+            if term.isEmpty {return HistoryHit(thread:item,snippet:nil,turnID:nil)}
+            for turn in item.turns.reversed() {
+                if let text=AIChat.History.snippet(in:turn.question,matching:term)
+                    ?? AIChat.History.snippet(in:turn.reply,matching:term) {
+                    return HistoryHit(thread:item,snippet:text,turnID:turn.id)
                 }
             }
-        }.buttonStyle(.plain).padding(18).frame(maxWidth:340,maxHeight:.infinity)
-            .containerRelativeFrame(.horizontal,alignment:.trailing) {length,_ in min(340,length*0.86)}
-            .background(fill.ignoresSafeArea())
+            return nil
+        }
     }
+
+    private var historyHeader:some View {
+        HStack(spacing:6) {
+            if searching {
+                HStack(spacing:10) {
+                    Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                    TextField(L("搜索问题和回复"),text:$query)
+                        .accessibilityIdentifier("partner.history.query")
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($searchFocus).submitLabel(.search)
+                        .onSubmit {searchFocus=false}
+                        .task {
+                            if !reduce {try? await Task.sleep(for:.milliseconds(245))}
+                            if !Task.isCancelled,searching,panel {searchFocus=true}
+                        }
+                    if !query.isEmpty {
+                        Button {query="";searchFocus=true} label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)}
+                            .accessibilityLabel(L("清除搜索"))
+                    }
+                }.padding(.horizontal,15).frame(minHeight:46).background(fill,in:Capsule())
+                Button(L("取消")) {query="";searchFocus=false;searching=false}
+                    .foregroundStyle(accent).padding(.horizontal,6).frame(minHeight:44)
+            } else {
+                Button {showHistory(false)} label:{Image(systemName:"arrow.right").frame(width:44,height:44)}
+                    .accessibilityLabel(L("返回对话")).accessibilityIdentifier("partner.history.return")
+                Text(L("聊天历史")).font(.title2.weight(.semibold))
+                Spacer()
+                Button {searching=true} label:{Image(systemName:"magnifyingglass").font(.title3).frame(width:44,height:44)}
+                    .accessibilityLabel(L("搜索对话")).accessibilityIdentifier("partner.history.search")
+            }
+        }.padding(.horizontal,14).padding(.vertical,7)
+    }
+
+    private func history(width:CGFloat) -> some View {
+        let results=matches
+        let filtering = !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        return VStack(spacing:0) {
+            historyHeader
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:4) {
+                    if !searching {
+                        Button { reset();showHistory(false) } label: {
+                            Label(L("新对话"),systemImage:"square.and.pencil")
+                                .font(.headline).foregroundStyle(accent).padding(.horizontal,18).padding(.vertical,15)
+                                .frame(maxWidth:.infinity,alignment:.leading).background(fill,in:Capsule())
+                        }.padding(.vertical,10)
+                    }
+                    if results.isEmpty {
+                        VStack(spacing:12) {
+                            Image(systemName:filtering ? "magnifyingglass" : "bubble.left.and.bubble.right")
+                                .font(.system(size:31,weight:.medium)).foregroundStyle(accent)
+                                .frame(width:76,height:76).background(fill,in:Circle())
+                            Text(L(filtering ? "没有找到匹配的对话" : "还没有对话")).font(.title3.weight(.medium))
+                            Text(L(filtering ? "换个关键词试试" : "发出问题并收到回复后，对话会出现在这里。"))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }.multilineTextAlignment(.center).frame(maxWidth:.infinity)
+                            .padding(.horizontal).padding(.vertical,64)
+                    } else {
+                        Text(L(filtering ? "搜索结果" : "最近的对话")).font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary).padding(.leading,12).padding(.vertical,12)
+                        ForEach(results) { hit in historyRow(hit) }
+                    }
+                    if !searching {
+                        Text(L("本机保留最近 20 段对话，每段最多 24 轮，不保存图片。"))
+                            .font(.caption).foregroundStyle(.secondary).padding(.horizontal,12).padding(.vertical,22)
+                    }
+                }.padding(.horizontal,16).frame(maxWidth:.infinity,alignment:.leading)
+            }.scrollDismissesKeyboard(.interactively)
+                .contentShape(Rectangle()).simultaneousGesture(pageSwipe(width:width))
+        }.buttonStyle(.plain).accessibilityElement(children:.contain)
+            .accessibilityIdentifier("partner.history.page")
+    }
+
+    private func historyRow(_ hit:HistoryHit) -> some View {
+        let item=hit.thread
+        let active=item.id==thread.id
+        return HStack(spacing:1) {
+            Button {
+                if !active {reset();thread=item}
+                destination=hit.turnID;jump=UUID()
+                showHistory(false)
+            } label: {
+                HStack(spacing:14) {
+                    Image(systemName:active ? "bubble.left.fill" : "bubble.left")
+                        .foregroundStyle(active ? accent : .secondary)
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(item.title).font(.body.weight(.medium)).lineLimit(1)
+                        if let snippet=hit.snippet {
+                            Text(snippet).font(.subheadline).lineLimit(2).foregroundStyle(.secondary)
+                        } else {
+                            Text(item.updated,style:.date).foregroundStyle(.secondary).font(.caption)
+                        }
+                    }
+                }.padding(12).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }
+            Menu {
+                Button(L("删除"),systemImage:"trash",role:.destructive) {removing=item}
+            } label:{
+                Image(systemName:"ellipsis").frame(width:44,height:48).foregroundStyle(.secondary)
+            }.accessibilityLabel(L("选项"))
+        }.background(active ? accent.opacity(0.10) : .clear,in:RoundedRectangle(cornerRadius:18))
+    }
+
     private var profile:some View {
         VStack(spacing:16) {
             AccountAvatarView(avatar:account.profile?.avatar,side:64)
@@ -367,7 +507,7 @@ struct GeminiChat: View {
         sendTask?.cancel();sendTask=nil
     }
     private func reset() {
-        cancel();thread=GeminiThread();error=nil;lastIssue=nil;showConnection=false;draft="";photo=nil;selected=nil;isReading=false;focus=false
+        cancel();destination=nil;thread=GeminiThread();error=nil;lastIssue=nil;showConnection=false;draft="";photo=nil;selected=nil;isReading=false;focus=false
     }
     private func send() {
         guard !busy,!isReading,owner==account.session?.username,let pilot=AIChat.Pilot.bundled,
@@ -379,6 +519,7 @@ struct GeminiChat: View {
             error=L("请去掉私人信息、凭据或链接后再发送。");return
         }
         error=nil;lastIssue=nil;focus=false
+        destination=nil
         sendTask=Task { @MainActor in
             defer { if !Task.isCancelled {sendTask=nil} }
             do {
@@ -387,7 +528,7 @@ struct GeminiChat: View {
                 thread.turns.append(.init(question:text,reply:answer.text,includedImage:image))
                 thread.turns=Array(thread.turns.suffix(24));thread.updated=Date()
                 list.removeAll {$0.id==thread.id};list.insert(thread,at:0);list=Array(list.prefix(20))
-                draft="";photo=nil;persist()
+                draft="";photo=nil;jump=UUID();persist()
             } catch {
                 guard !Task.isCancelled,thread.id==current else {return}
                 lastIssue=AIChat.LinkIssue(error)

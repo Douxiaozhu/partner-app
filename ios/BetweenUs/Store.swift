@@ -47,13 +47,13 @@ final class DiaryStore {
     @ObservationIgnored private(set) var lastCommitWasLocal = false
     private(set) var syncCheckpoint: Data?
     private(set) var retired = false
-    private let syncCheckpointKey = "journal-checkpoint-v1"
+    private nonisolated static let checkpointName = "journal-checkpoint-v1"
+    private var syncCheckpointKey:String {Self.checkpointName}
     @ObservationIgnored private var runsAlerts: Bool
     private let container: ModelContainer
     private let context: ModelContext
     private let folder: URL
     private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
     @ObservationIgnored private var backupBusy = false
     private(set) var snapshot = Snapshot()
     var error: String?
@@ -62,8 +62,18 @@ final class DiaryStore {
     @ObservationIgnored private var alertJob: Task<Void, Never>?
     @ObservationIgnored private var alertGeneration = 0
 
-    init(mirrorScope: DiaryMirrorScope? = nil) throws {
-        self.mirrorScope=mirrorScope; self.runsAlerts=(mirrorScope == nil)
+    private struct Storage: Sendable {
+        let container: ModelContainer
+        let folder: URL
+    }
+    private struct RowValue: Sendable {
+        let key, kind: String
+        let payload: Data
+    }
+
+    // Build the container before touching the editing context. No SwiftData record
+    // or ModelContext crosses the boundary between the UI and background work.
+    private nonisolated static func prepare(_ mirrorScope: DiaryMirrorScope?) throws -> Storage {
         let fm = FileManager.default
         let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         var root = support.appendingPathComponent("BetweenUs", isDirectory: true)
@@ -75,21 +85,57 @@ final class DiaryStore {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try root.setResourceValues(values)
-        folder = root.appendingPathComponent("Media", isDirectory: true)
+        let folder = root.appendingPathComponent("Media", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         let schema = Schema(versionedSchema: SchemaOne.self)
         let config = ModelConfiguration(schema: schema, url: root.appendingPathComponent("Diary.store"), cloudKitDatabase: .none)
         let store = try ModelContainer(for: schema, migrationPlan: DiaryMigrations.self, configurations: [config])
-        container = store
-        let editing = ModelContext(store)
-        editing.autosaveEnabled = false
-        context = editing
-        try reload()
-        pruneMedia(keeping: snapshot.photoIDs)
+        return Storage(container:store,folder:folder)
     }
 
-    private func reload() throws {
-        let rows = try context.fetch(FetchDescriptor<LocalRecord>())
+    private init(storage:Storage, mirrorScope:DiaryMirrorScope?) {
+        self.mirrorScope=mirrorScope
+        runsAlerts=mirrorScope == nil
+        folder=storage.folder
+        container=storage.container
+        let editing=ModelContext(storage.container)
+        editing.autosaveEnabled=false
+        context=editing
+    }
+
+    static func openLocal() async throws -> DiaryStore {
+        let files=try await Task.detached(priority:.userInitiated) { try prepare(nil) }.value
+        let book=DiaryStore(storage:files,mirrorScope:nil)
+        let values=try book.readRows()
+        let loaded=try await Task.detached(priority:.userInitiated) {
+            let snapshot=try decode(values,shared:false)
+            return (snapshot,mediaSize(in:files.folder,keeping:snapshot.photoIDs))
+        }.value
+        book.snapshot=loaded.0
+        book.mediaBytes=loaded.1
+        return book
+    }
+
+    private func readRows() throws -> [RowValue] {
+        let records=try context.fetch(FetchDescriptor<LocalRecord>())
+        return try records.map { row in
+            let key=row.key
+            guard persistedRows.updateValue(row,forKey:key)==nil else {
+                throw DiaryError.invalid("发现不一致的本地记录。没有删除任何数据。")
+            }
+            if key==syncCheckpointKey {syncCheckpoint=row.payload}
+            return RowValue(key:key,kind:row.kind,payload:row.payload)
+        }
+    }
+
+    convenience init(mirrorScope:DiaryMirrorScope) throws {
+        self.init(storage:try Self.prepare(mirrorScope),mirrorScope:mirrorScope)
+        snapshot=try Self.decode(readRows(),shared:true)
+        pruneMedia(keeping:snapshot.photoIDs)
+    }
+
+    private nonisolated static func decode(_ rows:[RowValue],shared:Bool) throws -> Snapshot {
+        let decoder=JSONDecoder()
         var initial = Snapshot()
         func read<T: Entry>(_ type: T.Type) throws -> [T] {
             try rows.filter { $0.kind == T.storageKind }.map { row in
@@ -104,7 +150,7 @@ final class DiaryStore {
                              Wishlist.storageKind, Goal.storageKind, SpecialDay.storageKind, Journal.storageKind,
                              Expense.storageKind, DiaryTodo.storageKind])
         guard rows.allSatisfy({
-            if $0.kind == syncCheckpointKey { return mirrorScope != nil && $0.key == syncCheckpointKey && $0.payload.count <= 2*1024*1024 }
+            if $0.kind == checkpointName { return shared && $0.key == checkpointName && $0.payload.count <= 2*1024*1024 }
             return supported.contains($0.kind) && ($0.kind != "profile" || $0.key == "profile")
         }) else {
             throw DiaryError.invalid("本地数据包含不支持的版本。没有删除任何数据。")
@@ -120,9 +166,7 @@ final class DiaryStore {
         initial.expenses = try read(Expense.self)
         initial.todos = try read(DiaryTodo.self)
         try initial.validate()
-        persistedRows = Dictionary(uniqueKeysWithValues: rows.map { ($0.key, $0) })
-        syncCheckpoint=persistedRows[syncCheckpointKey]?.payload
-        snapshot = initial
+        return initial
     }
 
     /// Save the confirmed base without mutating the corresponding native record.
@@ -324,6 +368,9 @@ final class DiaryStore {
     func mediaURL(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString).appendingPathExtension("jpg") }
 
     private func pruneMedia(keeping: Set<UUID>) {
+        mediaBytes=Self.mediaSize(in:folder,keeping:keeping)
+    }
+    private nonisolated static func mediaSize(in folder:URL,keeping:Set<UUID>) -> Int {
         let fm = FileManager.default
         var remainingBytes = 0
         let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: [.skipsHiddenFiles])) ?? []
@@ -336,7 +383,7 @@ final class DiaryStore {
             }
             remainingBytes += values.fileSize ?? 0
         }
-        mediaBytes = remainingBytes
+        return remainingBytes
     }
 
     nonisolated static func validImage(_ data: Data) -> Bool {
@@ -571,7 +618,7 @@ enum DateExpenseAlerts {
 
 
 @MainActor @Observable final class DeviceSettings {
-    private static let lockSlot="device-app-lock-v1"
+    private nonisolated static let lockSlot="device-app-lock-v1"
     private let defaults:UserDefaults
     private var lockChoice:Bool?
     private(set) var language:SupportedLocale
@@ -579,12 +626,16 @@ enum DateExpenseAlerts {
     var unlocked=false
     var locked:Bool {lockChoice ?? false}
 
-    init(legacy:Profile,defaults:UserDefaults = .standard) throws {
+    nonisolated static func startupLock() throws -> Bool? {
+        try DeviceLockPreference.storedChoice(SharedKeychain.get(lockSlot))
+    }
+
+    init(legacy:Profile,lock:Bool?,defaults:UserDefaults = .standard) throws {
         self.defaults=defaults
         language=defaults.string(forKey:"partner.device.language").flatMap(SupportedLocale.init(rawValue:))
             ?? legacy.language ?? SupportedLocale.preferred(Locale.preferredLanguages)
         theme=ThemePalette.find(defaults.string(forKey:"partner.device.theme") ?? legacy.theme).id
-        lockChoice=try DeviceLockPreference.storedChoice(SharedKeychain.get(Self.lockSlot))
+        lockChoice=lock
         try preserveLegacyLock(legacy.locked)
         AppCopy.current=language
     }
@@ -626,9 +677,9 @@ enum DateExpenseAlerts {
     @ObservationIgnored private var verified: Lease?
     @ObservationIgnored private var mirrors: [DiaryMirrorScope:DiaryStore]=[:]
     @ObservationIgnored private var retiredOwners: Set<String> = []
-    init(local: DiaryStore) throws {
+    init(local: DiaryStore,lock:Bool?) throws {
         original=local;active=local
-        device=try DeviceSettings(legacy:local.snapshot.profile)
+        device=try DeviceSettings(legacy:local.snapshot.profile,lock:lock)
     }
 
     /// Requires a verified current session, scope and consent before calling. Does not mount an empty draft.

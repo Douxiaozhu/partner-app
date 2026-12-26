@@ -1,16 +1,26 @@
 # Partner · Gemini 免费开发内测
 
-## 2.7.24 内测包
+## 2.7.25 内测包
 
-在私有内测包点首页「AI 聊天」或登录页「Gemini 在线聊天」，直接发送一般问题。点加号选择一张非私人测试图，点右上角头像查看数据说明，向左滑动可继续或删除本机对话。手机只请求 Cloudflare，由独立 Worker 调用 Gemini。新版通道不按 IP 地区筛选，无需登录、邀请码、绑定设备或逐条确认。仅供符合[使用条款](https://ai.google.dev/gemini-api/terms)和[地区要求](https://ai.google.dev/gemini-api/docs/available-regions)的成年开发者内测。免费服务可能人工审核，禁止发送个人、机密或敏感内容。
+底栏「共享」集中两人聊天、AI 聊天和经期共享。内测 Gemini 页右滑打开全屏历史，左滑回到聊天。点右上角放大镜搜索本机问题和回复，点结果跳到对应消息。
 
-私有內測版可從首頁或登入頁直接開啟 Gemini 聊天。點加號選擇一張非私人測試圖，點右上角頭像查看資料說明，向左滑動可繼續或刪除本機對話。手機只連線至 Cloudflare，由 Worker 呼叫 Gemini。新通道不依 IP 地區篩選，無須登入、邀請碼、裝置綁定或逐次確認。僅供符合 Google 條款及地區資格的成年開發者內測。免費服務可能人工審查，請勿傳送個人、機密或敏感內容。
+在私有内测包点「共享 → AI 聊天」或登录页「Gemini 在线聊天」，直接发送一般问题。点加号选择一张非私人测试图，点右上角头像查看数据说明。可从历史列表继续对话或点更多选项删除。手机只请求 Cloudflare，由独立 Worker 调用 Gemini。新版通道不按 IP 地区筛选，无需登录、邀请码、绑定设备或逐条确认。仅供符合[使用条款](https://ai.google.dev/gemini-api/terms)和[地区要求](https://ai.google.dev/gemini-api/docs/available-regions)的成年开发者内测。免费服务可能人工审核，禁止发送个人、机密或敏感内容。
 
-Open Gemini from Home or sign-in in the private build. Tap + to attach a non-private test image, tap your avatar for privacy details or swipe left to resume or delete a local chat. The app sends one request to Cloudflare. The Worker calls Gemini without an IP country check on this channel. No sign-in, invitations, device enrollment or per-message confirmations are needed. Only eligible adult developers in [supported regions](https://ai.google.dev/gemini-api/docs/available-regions) may test. Free requests may be reviewed by people. Keep personal, confidential and sensitive content out of chat.
+底部「共享」集中兩人聊天、AI 聊天和經期共享。內測 Gemini 頁面向右滑可開啟全螢幕歷程，向左滑返回。點右上角放大鏡，在本機搜尋問題和回覆，點選結果可跳至對應訊息。
 
-非公開テスト版ではホームまたはログイン画面から Gemini を開けます。＋で公開可能なテスト画像を1枚添付し、右上のアイコンで送信内容を確認できます。左にスワイプすると端末の履歴から再開・削除できます。端末から Cloudflare に送信し、Worker が Gemini を呼び出します。この経路で IP の地域判定は行いません。ログイン、招待、端末登録、送信ごとの確認は不要です。利用規約と地域要件を満たす成人開発者のみが対象です。人による確認があり得るため、個人情報や機密・センシティブな内容を送信しないでください。
+私有內測版可從「共享」或登入頁直接開啟 Gemini 聊天。點加號選擇一張非私人測試圖，點右上角頭像查看資料說明。可從歷程繼續或刪除本機對話。手機只連線至 Cloudflare，由 Worker 呼叫 Gemini。新通道不依 IP 地區篩選，無須登入、邀請碼、裝置綁定或逐次確認。僅供符合 Google 條款及地區資格的成年開發者內測。免費服務可能人工審查，請勿傳送個人、機密或敏感內容。
 
-비공개 테스트 버전의 홈이나 로그인 화면에서 Gemini를 여세요. ＋로 공개 가능한 테스트 이미지 한 장을 첨부하고 오른쪽 위 프로필에서 전송 항목을 확인할 수 있어요. 왼쪽으로 밀면 기기 대화를 이어 가거나 삭제할 수 있어요. 휴대폰이 Cloudflare로 보내면 Worker가 Gemini를 호출합니다. 이 경로에서는 IP 지역을 확인하지 않으며 로그인, 초대, 기기 등록, 매번 확인이 필요 없어요. Google 약관과 지역 조건을 충족하는 성인 개발자만 사용할 수 있어요. 사람이 검토할 수 있으므로 개인 정보, 기밀 또는 민감한 내용을 보내지 마세요.
+The Shared tab brings together partner chat, AI chat and cycle sharing. In the private Gemini build, swipe right for full-screen history and left to return. Tap the top-right search icon to find questions and replies on this device. Select a result to jump to the matching exchange.
+
+Open Gemini from Shared or sign-in in the private build. Tap + to attach a non-private test image, tap your avatar for privacy details. Resume or delete a local chat from history. The app sends one request to Cloudflare. The Worker calls Gemini without an IP country check on this channel. No sign-in, invitations, device enrollment or per-message confirmations are needed. Only eligible adult developers in [supported regions](https://ai.google.dev/gemini-api/docs/available-regions) may test. Free requests may be reviewed by people. Keep personal, confidential and sensitive content out of chat.
+
+「共有」タブから二人のチャット、AI チャット、周期の共有を開けます。非公開版の Gemini で右にスワイプすると履歴を全画面で表示し、左にスワイプすると戻ります。右上の虫眼鏡で端末内の質問と回答を検索し、結果をタップすると該当のやり取りに移動できます。
+
+非公開テスト版では「共有」またはログイン画面から Gemini を開けます。＋で公開可能なテスト画像を1枚添付し、右上のアイコンで送信内容を確認できます。端末内の履歴からチャットを再開・削除できます。端末から Cloudflare に送信し、Worker が Gemini を呼び出します。この経路で IP の地域判定は行いません。ログイン、招待、端末登録、送信ごとの確認は不要です。利用規約と地域要件を満たす成人開発者のみが対象です。人による確認があり得るため、個人情報や機密・センシティブな内容を送信しないでください。
+
+공유 탭에서 둘만의 채팅, AI 채팅과 생리 주기 공유를 열 수 있어요. 비공개 Gemini 화면에서 오른쪽으로 밀면 전체 화면 기록이 열리고 왼쪽으로 밀면 돌아가요. 오른쪽 위 돋보기로 기기에 저장된 질문과 답변을 검색하고 결과를 눌러 해당 메시지로 이동하세요.
+
+비공개 테스트 버전의 공유 탭이나 로그인 화면에서 Gemini를 여세요. ＋로 공개 가능한 테스트 이미지 한 장을 첨부하고 오른쪽 위 프로필에서 전송 항목을 확인할 수 있어요. 기기의 기록에서 대화를 이어 가거나 삭제할 수 있어요. 휴대폰이 Cloudflare로 보내면 Worker가 Gemini를 호출합니다. 이 경로에서는 IP 지역을 확인하지 않으며 로그인, 초대, 기기 등록, 매번 확인이 필요 없어요. Google 약관과 지역 조건을 충족하는 성인 개발자만 사용할 수 있어요. 사람이 검토할 수 있으므로 개인 정보, 기밀 또는 민감한 내용을 보내지 마세요.
 
 <a id="link-check"></a>
 

@@ -1,8 +1,8 @@
 # 伴侣 · iPhone
 
-**2.7.24（63）内部真机测试版，未发布** · iOS 26.0 及以上 · Swift、SwiftUI、SwiftData
+**2.7.25（64）内部真机测试版，未发布** · iOS 26.0 及以上 · Swift、SwiftUI、SwiftData
 
-[本版改动](RELEASE-2.7.24.md) · [历代版本和构建号](../docs/versions/README.md) · [配套 Android 工程](../android/README.md) · [图标来源与许可](ICON-CREDITS.md)
+[本版改动](RELEASE-2.7.25.md) · [历代版本和构建号](../docs/versions/README.md) · [配套 Android 工程](../android/README.md) · [图标来源与许可](ICON-CREDITS.md)
 
 ## 从源码运行
 

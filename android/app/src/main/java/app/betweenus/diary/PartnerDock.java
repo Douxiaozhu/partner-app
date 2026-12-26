@@ -18,18 +18,18 @@ import java.util.function.IntConsumer;
 /** Permanent tab bar for the diary and chat hub, never the pushed conversation. */
 final class PartnerDock {
     private static final int[] PAGES={0,1,5,3,4};
-    private static final String[] LABELS={"首页","计划","聊天","回忆","我们"};
-    private static final int[] ICONS={R.drawable.tab_home,R.drawable.tab_plans,R.drawable.tab_chat,R.drawable.tab_memories,R.drawable.tab_us};
-    private static final int[] FILLED={R.drawable.tab_home_filled,R.drawable.tab_plans_filled,R.drawable.tab_chat,R.drawable.tab_memories_filled,R.drawable.tab_us_filled};
+    private static final String[] LABELS={"首页","计划","共享","回忆","我们"};
+    private static final int[] ICONS={R.drawable.tab_home,R.drawable.tab_plans,R.drawable.tab_shared,R.drawable.tab_memories,R.drawable.tab_us};
+    private static final int[] FILLED={R.drawable.tab_home_filled,R.drawable.tab_plans_filled,R.drawable.tab_shared,R.drawable.tab_memories_filled,R.drawable.tab_us_filled};
     private PartnerDock(){}
     static String contactText(String language,int index) {
         String lang=language==null?"":language;
         switch(lang){
-            case "en":return new String[]{"Location","Meet up","Share a live location with your partner","Chat"}[index];
-            case "zh-Hant":return new String[]{"定位","約會碰面","與另一半限時共享位置","聊天"}[index];
-            case "ja":return new String[]{"位置情報","待ち合わせ","パートナーと位置情報を一時的に共有","チャット"}[index];
-            case "ko":return new String[]{"위치","만남","파트너와 일정 시간 위치 공유","채팅"}[index];
-            default:return new String[]{"定位","约会碰面","与另一半限时共享位置","聊天"}[index];
+            case "en":return new String[]{"Location","Meet up","Share a live location with your partner"}[index];
+            case "zh-Hant":return new String[]{"定位","約會碰面","與另一半限時共享位置"}[index];
+            case "ja":return new String[]{"位置情報","待ち合わせ","パートナーと位置情報を一時的に共有"}[index];
+            case "ko":return new String[]{"위치","만남","파트너와 일정 시간 위치 공유"}[index];
+            default:return new String[]{"定位","约会碰面","与另一半限时共享位置"}[index];
         }
     }
     static View create(Context ctx,int page,String lang,int[] palette,IntConsumer activate){
@@ -57,7 +57,7 @@ final class PartnerDock {
             final int dest=PAGES[i];
             boolean selected=dest==page;
             int color=selected?accent:palette[3];
-            String title=dest==5?contactText(lang,3):LocalCopy.text(lang,LABELS[i]);
+            String title=LocalCopy.text(lang,LABELS[i]);
             LinearLayout cell=new LinearLayout(ctx);
             cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);
             cell.setMinimumHeight(dp(density,60));cell.setPadding(0,dp(density,4),0,dp(density,3));

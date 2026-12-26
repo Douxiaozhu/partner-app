@@ -13,6 +13,41 @@ final class AIChat {
     static final boolean GUIDED_ENABLED = false;
     static final boolean ORIGINAL_ENABLED = false;
 
+    /** Local, literal history search, newest matching exchange first. */
+    static final class History {
+        final Pattern pattern;
+        History(String query) {
+            String term=query.trim();
+            pattern=term.isEmpty()?null:Pattern.compile(term,Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE|Pattern.LITERAL);
+        }
+        static final class Hit {
+            final int index;
+            final String snippet;
+            Hit(int index,String snippet){this.index=index;this.snippet=snippet;}
+        }
+        Hit find(JSONArray turns){
+            if(pattern==null)return new Hit(-1,null);
+            for(int i=turns.length()-1;i>=0;i--){
+                JSONObject item=turns.optJSONObject(i);
+                String preview=snippet(item.optString("question"));
+                if(preview==null)preview=snippet(item.optString("reply"));
+                if(preview!=null)return new Hit(i,preview);
+            }
+            return null;
+        }
+        private String snippet(String text){
+            java.util.regex.Matcher match=pattern.matcher(text);
+            if(!match.find())return null;
+            int start=text.offsetByCodePoints(match.start(),-Math.min(14,text.codePointCount(0,match.start())));
+            int end=text.offsetByCodePoints(match.end(),Math.min(44,text.codePointCount(match.end(),text.length())));
+            return (start>0?"…":"")+text.substring(start,end).replace('\n',' ')+(end<text.length()?"…":"");
+        }
+        static boolean shouldSwitch(boolean open,float dx,float dy,float width){
+            float distance=open?-dx:dx;
+            return distance>=Math.min(92,Math.max(52,width*0.17f))&&distance>1.6f*Math.abs(dy);
+        }
+    }
+
     enum Channel {
         LOCAL("本机回复"), GUIDED("话题模式"), ORIGINAL("原文模式");
         final String title;

@@ -6,6 +6,23 @@ enum AIChat {
     // Opt in separately in reviewed builds. No destination can be set from the UI.
     static let guidedEnabled = false
     static let originalEnabled = false
+    // Search only the already decrypted turns of the current account. Treat punctuation as text.
+    enum History {
+        static func snippet(in text: String, matching query: String) -> String? {
+            let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !term.isEmpty,let match=text.range(of:term,options:[.caseInsensitive,.widthInsensitive],
+                                                      locale:Locale(identifier:"en_US_POSIX")) else { return nil }
+            let start=text.index(match.lowerBound,offsetBy:-14,limitedBy:text.startIndex) ?? text.startIndex
+            let end=text.index(match.upperBound,offsetBy:44,limitedBy:text.endIndex) ?? text.endIndex
+            return (start==text.startIndex ? "" : "…") +
+                text[start..<end].replacingOccurrences(of:"\n",with:" ") + (end==text.endIndex ? "" : "…")
+        }
+        static func shouldSwitch(showingHistory: Bool, x: Double, y: Double, width: Double) -> Bool {
+            let distance=showingHistory ? -x : x
+            return distance >= min(92,max(52,width*0.17)) && distance > 1.6*abs(y)
+        }
+    }
+
     enum Channel: String, CaseIterable {
         case local, guided, original
         var available: Bool {

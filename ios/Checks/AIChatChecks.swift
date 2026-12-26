@@ -2,6 +2,18 @@ import Foundation
 
 enum AIChatChecks {
     static func run() throws {
+        let longText=String(repeating:"🌷",count:35)+"River [a+b] 旅行"+String(repeating:"春",count:120)
+        let snippet=AIChat.History.snippet(in:longText,matching:" river [A+B] ")
+        precondition(snippet?.contains("River [a+b]")==true && snippet!.count < 80)
+        precondition(AIChat.History.snippet(in:"나들이",matching:"들이")=="나들이")
+        precondition(AIChat.History.snippet(in:"海边",matching:".*")==nil)
+        precondition(AIChat.History.snippet(in:"你好",matching:" ")==nil)
+        precondition(AIChat.History.shouldSwitch(showingHistory:false,x:100,y:9,width:393))
+        precondition(AIChat.History.shouldSwitch(showingHistory:true,x:-100,y:9,width:393))
+        precondition(!AIChat.History.shouldSwitch(showingHistory:false,x:-120,y:0,width:393))
+        precondition(!AIChat.History.shouldSwitch(showingHistory:true,x:-96,y:131,width:393))
+        precondition(!AIChat.History.shouldSwitch(showingHistory:false,x:24,y:1,width:393))
+        print("PASS local literal history search, Unicode and directional swipes")
         let language = AppCopy.current
         defer { AppCopy.current = language }
         precondition(AIChat.Channel.local.available && !AIChat.Channel.original.available && !AIChat.Channel.guided.available)

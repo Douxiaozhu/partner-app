@@ -6,25 +6,6 @@ struct PartnerAIView: View {
 
     var body: some View {
         List {
-            if access.canUseDiary {
-                Section {
-                    NavigationLink { Group {
-                        if AIChat.Pilot.bundled != nil { GeminiChat(allowRecords:true) }
-                        else { AIChatView() }
-                    }.toolbarVisibility(.hidden, for:.tabBar) } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "bubble.left.and.bubble.right.fill").font(.title2)
-                                .foregroundStyle(.white).frame(width: 46, height: 46)
-                                .background(LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading,
-                                                           endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 14))
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L("AI 聊天")).font(.headline)
-                                Text(AIChat.Pilot.bundled != nil ? L("Gemini 在线聊天") : L("聊聊约会、相处和想说的话")).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }.padding(.vertical, 5)
-                    }.accessibilityIdentifier("partner.ai.chat")
-                }
-            }
             Section {
                 NavigationLink { IdeaForm(kind: .date, access: access) } label: { Label(PartnerAI.Kind.date.title, systemImage: "calendar.badge.plus") }
                 NavigationLink { IdeaForm(kind: .place, access: access) } label: { Label(PartnerAI.Kind.place.title, systemImage: "fork.knife") }

@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
     };
     private static final String APPEARANCE_PREFS="appearance", COLOR_KEY="accent";
     // Legacy page IDs are intentionally stable for saved navigation and notifications.
-    private static final String[] TABS={"首页","计划","足迹","回忆","我们","聊天"};
+    private static final String[] TABS={"首页","计划","足迹","回忆","我们","共享"};
     private static final int[] TAB_ICONS={R.drawable.tab_home,R.drawable.tab_plans,R.drawable.tab_places,
             R.drawable.tab_memories,R.drawable.tab_us};
     private static final int[] TAB_FILLED={R.drawable.tab_home_filled,R.drawable.tab_plans_filled,
@@ -1010,7 +1010,17 @@ public final class MainActivity extends Activity {
     }
 
     private void chatMusicHub(){
-        entry(content,t("两人聊天"),"",R.drawable.tab_chat,()->openContact(true));
+        entry(content,t("两人聊天"),t("查看历史消息，继续和对方聊天。"),R.drawable.tab_chat,()->openContact(true));
+        entry(content,t("AI 聊天"),t("AI 对话不会共享给伴侣。"),R.drawable.ic_sparkle,()->{
+            if(!privateReady() || onboardingRequired || model.archived())return;
+            if(AccountActivity.chatBuild(this)!=null)openGemini();
+            else detail(t("AI 聊天"),(body,page)->aiChat=new AIChatPage(body,page));
+        });
+        gap(content,12);
+        entry(content,t("经期共享"),t("记录和预测经期，按需与伴侣共享。"),R.drawable.ic_cycle,()->{
+            if(privateReady() && !onboardingRequired && !model.archived())
+                launchPrivateChild(new Intent(this,CycleTrackingActivity.class).putExtra("language",appLanguage), CYCLE_RESULT);
+        });
         entry(content,t("共享歌单"),t("用自己的音乐 App 搜歌"),R.drawable.ic_journal,this::sharedMusic);
     }
     private boolean canShareMusic(){return model!=null&&mirrorStamp!=null&&!model.archived()&&!isLocked();}
@@ -1289,14 +1299,7 @@ public final class MainActivity extends Activity {
         homeAction(actions,t("记录约会"),R.drawable.ic_plus,()->dateEditor(null),true,stack);
         homeAction(actions,t("安排约会"),R.drawable.ic_calendar,()->planEditor(null),false,stack);
         gap(content,15);
-        if(AccountActivity.chatBuild(this)!=null)
-            entry(content,t("AI 聊天"),t("Gemini 在线聊天"),R.drawable.ic_sparkle,this::openGemini);
         entry(content, t("AI 灵感"), t("安排约会、寻找美食，或写一句纪念日祝福"), R.drawable.ic_sparkle, this::ideaHub);
-        gap(content,8);
-        entry(content, t("经期追踪"), t("可与伴侣共享"), R.drawable.ic_cycle, () -> {
-            if (privateReady() && !onboardingRequired && !model.archived())
-                launchPrivateChild(new Intent(this,CycleTrackingActivity.class).putExtra("language",appLanguage), CYCLE_RESULT);
-        });
         gap(content,8);
         ArrayList<HomeSummary.Card> counts=new ArrayList<>(visible);
         counts.remove(HomeSummary.Card.TOGETHER);counts.remove(HomeSummary.Card.DATE_SPEND);counts.remove(HomeSummary.Card.GIFT_SPEND);
@@ -1326,13 +1329,6 @@ public final class MainActivity extends Activity {
     }
     private void ideaHub() {
         detail(t("AI 灵感"), (area, route) -> {
-            entry(area, t("AI 聊天"), t(AccountActivity.chatBuild(this)!=null?"Gemini 在线聊天":"聊聊约会、相处和想说的话"), R.drawable.ic_sparkle, () -> {
-                if (privateReady() && !onboardingRequired && !model.archived()) {
-                    if(AccountActivity.chatBuild(this)!=null){openGemini();return;}
-                    detail(t("AI 聊天"), (body, page) -> aiChat = new AIChatPage(body, page));
-                }
-            });
-            gap(area, 8);
             if(AccountActivity.chatBuild(this)!=null) {
                 entry(area,t("本机回复"),t("聊聊约会、相处和想说的话"),R.drawable.ic_sparkle,()->
                     detail(t("本机回复"),(body,page)->{

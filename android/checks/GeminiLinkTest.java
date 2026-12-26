@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.*;
 import javax.net.ssl.*;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 /** Synthetic exchange only. No sockets, credentials, production accounts or installed packages. */
 public final class GeminiLinkTest {
@@ -48,6 +49,22 @@ public final class GeminiLinkTest {
         });
     }
     public static void main(String[] args)throws Exception {
+        JSONArray fixture=new JSONArray()
+            .put(new JSONObject().put("question","River").put("reply","海边"))
+            .put(new JSONObject().put("question","나들이").put("reply","🌷".repeat(35)+"River [a+b] 旅行"+"春".repeat(120)));
+        AIChat.History.Hit hit=new AIChat.History(" RIVER [A+B] ").find(fixture);
+        require(hit.index==1&&hit.snippet.contains("River [a+b]")&&hit.snippet.length()<100);
+        require(new AIChat.History("river").find(fixture).index==1);
+        require(new AIChat.History("海边").find(fixture).index==0);
+        require(new AIChat.History("들이").find(fixture).index==1);
+        require(new AIChat.History(".*").find(fixture)==null);
+        require(new AIChat.History("  ").find(fixture).index==-1);
+        require(AIChat.History.shouldSwitch(false,100,9,393));
+        require(AIChat.History.shouldSwitch(true,-100,9,393));
+        require(!AIChat.History.shouldSwitch(false,-120,0,393));
+        require(!AIChat.History.shouldSwitch(true,-96,131,393));
+        require(!AIChat.History.shouldSwitch(false,24,1,393));
+        System.out.println("PASS local reply and question search, literal Unicode, directional swipes");
         AIChat.Pilot build=AIChat.Pilot.bundled(new ByteArrayInputStream(
             ("chat-v1:"+"b".repeat(64)).getBytes(StandardCharsets.US_ASCII)));
         URL health=new URL(build.origin+"/v1/ai/health"),ask=new URL(build.origin+"/v1/ai/ask");

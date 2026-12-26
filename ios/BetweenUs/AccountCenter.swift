@@ -34,6 +34,10 @@ final class PartnerAccount: ObservableObject {
     }
 
     func readStoredSession() throws {
+        restoreSession(try Self.storedSession())
+    }
+
+    nonisolated static func storedSession() throws -> Session? {
         let saved: Session?
         if let raw = try SharedKeychain.get("session") {
             let current = try JSONDecoder().decode(Session.self, from: Data(raw.utf8))
@@ -43,6 +47,10 @@ final class PartnerAccount: ObservableObject {
             }
             saved = current
         } else { saved = nil }
+        return saved
+    }
+
+    func restoreSession(_ saved:Session?) {
         applySession(saved.flatMap { deletedOwners.contains($0.username) ? nil : $0 })
     }
 

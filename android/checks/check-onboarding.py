@@ -32,3 +32,15 @@ assert 'threads.size()>20' in direct and 'turns.length()>24' in direct
 assert 'Math.max(0,turns.length()-2)' in direct and 'Intent.ACTION_OPEN_DOCUMENT' in direct
 assert all(word not in direct for word in ['getString("token")','CycleLog','DiaryModel','ContactChat','getSimCountryIso','getNetworkCountryIso'])
 print("PASS direct internal chat sends no session, journal, cycle or location data automatically")
+
+hub=(src/'MainActivity.java').read_text().split('private void chatMusicHub()',1)[1].split('private boolean canShareMusic()',1)[0]
+dock=(src/'PartnerDock.java').read_text()
+assert '"首页","计划","共享","回忆","我们"' in dock
+assert 't("两人聊天")' in hub and 't("AI 聊天")' in hub and 't("经期共享")' in hub and 'CycleTrackingActivity.class' in hub
+for table in strings.values():
+    assert all(table[key] for key in ("共享","两人聊天","查看历史消息，继续和对方聊天。","AI 聊天","AI 对话不会共享给伴侣。","经期共享","记录和预测经期，按需与伴侣共享。"))
+history=direct.split('private void ensureHistory()',1)[1].split('private String question()',1)[0]
+assert 'root.addView(historyPage,-1,-1)' in history and 'query.find(thread)' in history
+assert 'AIChat.History.shouldSwitch' in history and 'box.setSaveEnabled(false)' in history
+assert 'scrollTurn=hit.index' in history and 'call.send(' not in history and 'vault.' not in history
+print('PASS shared dock navigation, full-width history and local-only search')

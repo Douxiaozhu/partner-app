@@ -31,20 +31,12 @@ struct HomeView: View {
                 if !diary.dates.isEmpty || !diary.plans.isEmpty || !diary.special.isEmpty || diary.profile.relationshipStart() != nil {
                     section("近期重点") { highlights }
                 }
-                NavigationLink {
-                    if AIChat.Pilot.bundled != nil { GeminiChat(allowRecords:true).toolbarVisibility(.hidden, for:.tabBar) }
-                    else { PartnerAIView() }
-                } label: {
-                    highlight(AIChat.Pilot.bundled == nil ? L("AI 灵感") : L("AI 聊天"), detail: AIChat.Pilot.bundled == nil ? L("安排约会、寻找美食，或写一句纪念日祝福") : L("Gemini 在线聊天"),
-                              footnote: AIChat.Pilot.bundled == nil && PartnerAI.origin.isEmpty ? L("本机模拟 · 离线可用") : "",
+                NavigationLink { PartnerAIView() } label: {
+                    highlight(L("AI 灵感"), detail: L("安排约会、寻找美食，或写一句纪念日祝福"),
+                              footnote: PartnerAI.origin.isEmpty ? L("本机模拟 · 离线可用") : "",
                               icon: "sparkles", color: .indigo, linked: true)
                 }.buttonStyle(DiaryTileStyle())
                     .accessibilityIdentifier("partner.home.ai")
-                NavigationLink { CycleTrackingView() } label: {
-                    highlight(L("经期追踪"), detail: L("记录经期和症状，查看周期变化"),
-                              footnote: L("可与伴侣共享"), icon: "drop.fill", color: .pink, linked: true)
-                }.buttonStyle(DiaryTileStyle())
-                    .accessibilityIdentifier("partner.home.cycle")
                 section("定位") {
                     NavigationLink { ContactFeatureView(mode: .meetup) } label: {
                         highlight(L("约会碰面"), detail: L("与另一半限时共享位置"),
