@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 238 70" width="238" height="70" role="img" aria-label="全部版本">
+  <title>全部版本</title>
+  <rect x="1" y="1" width="236" height="68" rx="23" fill="#e7edfa"/>
+  <g transform="translate(34 19)" stroke="#224781" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="m16 3 14 7-14 7-14-7ZM2 16l14 7 14-7M2 22l14 7 14-7"/></g>
+  <text x="84" y="45" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="28" font-weight="600" letter-spacing="1" fill="#224781">全部版本</text>
+</svg>

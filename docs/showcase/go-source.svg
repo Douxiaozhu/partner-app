@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 238 70" width="238" height="70" role="img" aria-label="内测源码">
+  <title>内测源码</title>
+  <rect x="1" y="1" width="236" height="68" rx="23" fill="#fce5eb"/>
+  <g transform="translate(34 19)" stroke="#96284b" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="m10 8-8 8 8 8M22 8l8 8-8 8M19 3l-6 26"/></g>
+  <text x="84" y="45" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="28" font-weight="600" letter-spacing="1" fill="#96284b">内测源码</text>
+</svg>

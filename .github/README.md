@@ -1,24 +1,30 @@
-<img src="../docs/catalog/partner.svg" width="100%" alt="伴侣 · Partner — 两个人的日常，记在同一本手帐里。">
+<a name="zh-cn"></a>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/cover-dark.png"><img src="../docs/showcase/cover-light.png" width="100%" alt="伴侣 Partner · 双人手帐。画面为 2.7.26 内测版的首页与计划。"></picture>
 
 <p align="center">
   <a href="#zh-cn">简体中文</a> · <a href="#zh-tw">繁體中文</a> · <a href="#en">English</a> · <a href="#ja">日本語</a> · <a href="#ko">한국어</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview"><b>预览 2.7.12</b></a> · <a href="https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source"><b>源码 2.7.26</b></a> · <a href="../docs/catalog/README.md"><b>全部版本</b></a>
+  <a href="https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview"><img src="../docs/showcase/go-preview.svg" width="29%" alt="下载公开预览 2.7.12"></a>
+  <a href="https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source"><img src="../docs/showcase/go-source.svg" width="29%" alt="浏览 2.7.26 内测源码"></a>
+  <a href="../docs/catalog/README.md"><img src="../docs/showcase/go-catalog.svg" width="29%" alt="查看全部版本"></a>
 </p>
 
-<a name="zh-cn"></a>
+<p align="center"><strong>伴侣 · Partner</strong>　一起计划下一次见面，把照片和故事留在同一天。</p>
 
-# 伴侣 · Partner
+<p align="center">
+  <a href="../docs/showcase/README.md#sharing"><picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/card-shared-dark.png"><img src="../docs/showcase/card-shared-light.png" width="32%" alt="两人共享，查看聊天与共享空间"></picture></a>
+  <a href="../docs/showcase/README.md#ideas"><picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/card-chat-dark.png"><img src="../docs/showcase/card-chat-light.png" width="32%" alt="本机问答，查看 AI 灵感与聊天"></picture></a>
+  <a href="../docs/showcase/README.md#days"><picture><source media="(prefers-color-scheme: dark)" srcset="../docs/showcase/card-memories-dark.png"><img src="../docs/showcase/card-memories-light.png" width="32%" alt="约会回忆，查看约会时间线"></picture></a>
+</p>
 
-一人用 iPhone，另一人用 Android，也能一起写手帐。从「想去」里挑一家店，定好下次见面的日子。约会结束后，照片、足迹和那天的故事都能从日历里找回来。
+<p align="center"><a href="../docs/showcase/README.md"><b>查看完整图册</b></a> · <a href="../docs/showcase/README.md#sharing">iPhone 与 Android</a> · <a href="../docs/showcase/README.md#themes">浅色与深色</a> · <a href="../docs/showcase/README.md#deepseek">DeepSeek 内测</a></p>
 
-| 见面计划 | 共同回忆 | 个人空间 |
-| :--- | :--- | :--- |
-| 收藏餐厅，安排约会和纪念日。 | 互发消息，把照片留在共同相册。 | 单独管理礼物开销和私人备份。 |
+以上界面来自 **2.7.26 内测版**，使用模拟器和虚构记录。两个人可以在不同平台上安排约会、分享消息，按日期回看照片与足迹。私人礼物开销留在各自的账本里。
 
-## 选一个版本
+## 版本与下载
 
 | 平台 | 公开预览 2.7.12 | 内测源码 2.7.26 |
 | :--- | :--- | :--- |
@@ -31,7 +37,16 @@
 
 [各版变化与源码 ZIP](../docs/catalog/README.md) · [按平台查找附件](../docs/catalog/downloads.md) · [核对文件 SHA-256](../docs/catalog/assets.csv)
 
-## 两个人怎么开始
+## 内测版体验
+
+- **[约会灵感](../docs/showcase/README.md#ideas)**　选择预算、时长和偏好，生成约会方案。确认后再加入计划。餐饮灵感、纪念日文案和回忆摘要也可以离线使用。
+- **[AI 聊天](../docs/showcase/README.md#deepseek)**　公开源码默认使用本机问答。配置[独立 DeepSeek 服务](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/server/ai/DEEPSEEK.md)的内测包可提问和选图，右滑浏览本机历史。私有授权和密钥不随源码分发。
+- **[经期追踪](../docs/showcase/README.md#cycle)**　记录和估算在本机完成。本人开启共享后，当前伴侣可只读查看全部记录。联网解读每次单独确认，仅发送分组统计。经期记录不在手帐备份内，估算不能用于诊断或避孕。
+
+[五语言更新记录](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md) · [对比上一版](https://github.com/Douxiaozhu/partner-app/compare/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36...189f5750a73600605d9ab41391ec10fffa6fcca1) · [早期聊天与相册截图](../docs/screenshots/ios-2.6.8/README.md)
+
+<details>
+<summary><b>两个人怎么开始</b>　配对、同步与隐私</summary>
 
 1. 双方各自登录，在「我们」里用绑定码配对。已经绑定过的账号先核对原来的伴侣。
 2. 确认要合并的记录并开启共享。两台手机保持前台，试着在一端新建一条虚构约会，在另一端修改，检查两边是否都更新。
@@ -39,30 +54,16 @@
 
 位置分享由本人主动开启，最长 30 分钟。私人礼物的开销、备注和专属照片不进入共同账本。换机前请保留独立备份。
 
-<details>
-<summary>查看三张界面示例 · iPhone 2.6.8</summary>
-
-| 聊天首页 | 双人对话 | 共同相册 |
-| :---: | :---: | :---: |
-| <img src="../docs/screenshots/ios-2.6.8/hub.jpg" width="220" alt="聊天和共享相册入口"> | <img src="../docs/screenshots/ios-2.6.8/chat.jpg" width="220" alt="示例对话"> | <img src="../docs/screenshots/ios-2.6.8/album.jpg" width="220" alt="相册里的六张示例图"> |
-
-[这组截图](../docs/screenshots/ios-2.6.8/README.md)在模拟器中使用虚构数据拍摄，展示的是较早版本。
-
 </details>
 
-## 内测版有哪些变化
-
-**以下功能收录在 2.7.26 内测源码中。** [查看完整改动](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md) · [对比 2.7.25](https://github.com/Douxiaozhu/partner-app/compare/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36...189f5750a73600605d9ab41391ec10fffa6fcca1)
-
-- **共享与聊天**　在「共享」里打开 AI 聊天。右滑查看全屏历史，可搜索、置顶和重命名。约会方案由自己决定是否加入计划。
-- **图片问答**　[DeepSeek 测试接口](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/server/ai/DEEPSEEK.md)需单独配置。公开源码默认模拟，不附服务密钥或私有授权。联网测试请用公开问题和虚构图片。
-- **经期追踪**　[记录与估算](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/docs/testing/cycle-tracking.md)在本机完成，共享由记录本人开启。每次选择联网解读都需同意，只发送分组统计。经期记录不在手帐备份内，估算不能用于诊断或避孕。
-
-## 开发与反馈
+<details>
+<summary><b>开发与反馈</b>　构建、双端测试和问题报告</summary>
 
 [构建指南](../CONTRIBUTING.md) · [iOS](../ios/README.md) · [Android](../android/README.md) · [自动检查](https://github.com/Douxiaozhu/partner-app/actions/workflows/checks.yml) · [双机验收](../docs/testing/paired-acceptance.md) · [离线手帐互测](../docs/testing/interop/README.md) · [聊天互测](../docs/testing/contact-interop/README.md)
 
 [报告问题](https://github.com/Douxiaozhu/partner-app/issues/new/choose)时请写明平台、系统、版本、构建号和复现步骤。公开讨论请使用虚构数据，去掉账号、照片、聊天、健康记录、坐标、密钥及原始日志。
+
+</details>
 
 ---
 
@@ -72,7 +73,7 @@
 
 **伴侶是兩個人一起寫的生活手帳。** 在 iPhone 和 Android 上規劃約會、分享照片、回顧足跡。雙方確認配對與共享後即可同步，私人禮物支出保留在自己的帳本。
 
-[公開預覽版 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)提供 Xcode 專案和未簽署的 Android 體驗包。升級前請備份，沿用原本的簽署身分。[內測原始碼 2.7.26](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source)包含聊天、圖片問答與經期追蹤。AI 預設使用模擬模式，經期資料需自行開啟共享。[瀏覽所有版本](../docs/catalog/README.md)
+[公開預覽版 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)提供 Xcode 專案和未簽署的 Android 體驗包。升級前請備份，沿用原本的簽署身分。[內測原始碼 2.7.26](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source)包含聊天、圖片問答與經期追蹤。線上模型預設關閉，經期資料需自行開啟共享。[介面圖集](../docs/showcase/README.md) · [瀏覽所有版本](../docs/catalog/README.md)
 
 <a name="en"></a>
 
@@ -80,7 +81,7 @@
 
 **Partner is a shared journal for two.** Plan a date on an iPhone, add photos on Android, and revisit the day together. Pair both accounts and confirm sharing to sync the journal. Private gift expenses stay out of the shared ledger.
 
-The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) includes an Xcode project and an unsigned Android package. Back up first and keep your existing signing identity. [2.7.26 test source](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) adds AI chat, image questions and on-device cycle estimates. AI uses a mock provider by default. Cycle sharing requires opt-in. [All versions](../docs/catalog/README.md) · [Downloads](../docs/catalog/downloads.md)
+The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) includes an Xcode project and an unsigned Android package. Back up first and keep your existing signing identity. [2.7.26 test source](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) adds AI chat, image questions and on-device cycle estimates. AI uses a mock provider by default. Cycle sharing requires opt-in. [Screenshots](../docs/showcase/README.md) · [All versions](../docs/catalog/README.md) · [Downloads](../docs/catalog/downloads.md)
 
 <a name="ja"></a>
 
@@ -88,7 +89,7 @@ The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7
 
 **パートナーは、ふたりでつくる日記アプリです。** iPhone と Android でデートの予定を立て、写真や訪れた場所を一緒に振り返れます。ペア設定後に共有を有効にすると日記が同期されます。プレゼントの出費は相手に共有されません。
 
-[公開プレビュー 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)には Xcode プロジェクトと未署名の Android パッケージが含まれます。更新前にバックアップを取り、元の署名を使ってください。[テスト版 2.7.26 のソース](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source)では AI チャット、画像についての質問、端末内での月経周期の推定を試せます。AI の初期設定はモックで、周期の共有は任意です。[全バージョン](../docs/catalog/README.md)
+[公開プレビュー 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)には Xcode プロジェクトと未署名の Android パッケージが含まれます。更新前にバックアップを取り、元の署名を使ってください。[テスト版 2.7.26 のソース](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source)では AI チャット、画像についての質問、端末内での月経周期の推定を試せます。AI の初期設定はモックで、周期の共有は任意です。[画面を見る](../docs/showcase/README.md) · [全バージョン](../docs/catalog/README.md)
 
 <a name="ko"></a>
 
@@ -96,7 +97,7 @@ The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7
 
 **연인은 두 사람이 함께 쓰는 일기장입니다.** iPhone과 Android에서 데이트를 계획하고 사진과 다녀온 장소를 함께 돌아볼 수 있어요. 계정을 연결하고 공유에 동의하면 일기가 동기화돼요. 개인 선물 비용은 공유되지 않아요.
 
-[공개 미리보기 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 Xcode 프로젝트와 서명되지 않은 Android 패키지가 들어 있어요. 업데이트 전에 백업하고 기존 서명을 유지하세요. [테스트용 2.7.26 소스](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source)에서는 AI 채팅, 이미지 질문, 기기 내 생리 주기 예측을 지원해요. AI는 기본적으로 모의 응답을 사용하며 주기 공유는 직접 켜야 해요. [전체 버전](../docs/catalog/README.md)
+[공개 미리보기 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 Xcode 프로젝트와 서명되지 않은 Android 패키지가 들어 있어요. 업데이트 전에 백업하고 기존 서명을 유지하세요. [테스트용 2.7.26 소스](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source)에서는 AI 채팅, 이미지 질문, 기기 내 생리 주기 예측을 지원해요. AI는 기본적으로 모의 응답을 사용하며 주기 공유는 직접 켜야 해요. [화면 보기](../docs/showcase/README.md) · [전체 버전](../docs/catalog/README.md)
 
 ---
 

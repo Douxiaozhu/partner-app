@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 238 70" width="238" height="70" role="img" aria-label="公开预览">
+  <title>公开预览</title>
+  <rect x="1" y="1" width="236" height="68" rx="23" fill="#bd365b"/>
+  <g transform="translate(34 19)" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M16 3v18M9.5 14.5 16 21l6.5-6.5M4 21v5a3 3 0 0 0 3 3h18a3 3 0 0 0 3-3v-5"/></g>
+  <text x="84" y="45" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="28" font-weight="600" letter-spacing="1" fill="#ffffff">公开预览</text>
+</svg>

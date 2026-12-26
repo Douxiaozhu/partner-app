@@ -6,7 +6,7 @@
 
 [下载预览版](https://github.com/Douxiaozhu/partner-app/releases) · [版本记录](CHANGELOG.md) · [构建与测试](CONTRIBUTING.md) · [反馈问题](https://github.com/Douxiaozhu/partner-app/issues/new/choose)
 
-**[项目首页 / Partner](.github/README.md)** · [所有版本 / All versions](docs/catalog/README.md) · [历史下载 / Downloads](docs/catalog/downloads.md) · [校验清单 / SHA-256](docs/catalog/assets.csv)
+**[项目首页 / Partner](.github/README.md)** · [界面图册 / Screenshots](docs/showcase/README.md) · [所有版本 / All versions](docs/catalog/README.md) · [历史下载 / Downloads](docs/catalog/downloads.md) · [校验清单 / SHA-256](docs/catalog/assets.csv)
 
 | 公开预览 / Public preview | 内测源码 / Test source |
 | --- | --- |

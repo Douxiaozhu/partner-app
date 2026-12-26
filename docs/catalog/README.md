@@ -1,6 +1,8 @@
+<img src="partner.svg" width="100%" alt="伴侣 · Partner 版本归档">
+
 # 伴侣 · Partner 版本总表
 
-[返回首页](../../.github/README.md)　·　[公开预览](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)　·　[下载文件](downloads.md)　·　[源码清单](sources.csv)　·　[变更记录](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md)
+[返回首页](../../.github/README.md)　·　[界面图册](../showcase/README.md)　·　[公开预览](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)　·　[下载文件](downloads.md)　·　[源码清单](sources.csv)　·　[变更记录](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md)
 
 <a name="overview"></a>
 
