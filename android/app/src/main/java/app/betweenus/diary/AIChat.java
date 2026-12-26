@@ -26,7 +26,8 @@ final class AIChat {
             Hit(int index,String snippet){this.index=index;this.snippet=snippet;}
         }
         Hit find(JSONArray turns){
-            if(pattern==null)return new Hit(-1,null);
+            if(pattern==null || (turns.length()>0 && pattern.matcher(turns.optJSONObject(0).optString("customTitle")).find()))
+                return new Hit(-1,null);
             for(int i=turns.length()-1;i>=0;i--){
                 JSONObject item=turns.optJSONObject(i);
                 String preview=snippet(item.optString("question"));
@@ -76,7 +77,7 @@ final class AIChat {
             } catch(java.io.IOException ignored) {return null;}
         }
         private Pilot(String build) {
-            origin="https://partner-ai-free-qa."+QA_SUBDOMAIN+".workers.dev";
+            origin="https://partner-ai-deepseek-qa."+QA_SUBDOMAIN+".workers.dev";
             this.build=build;
             device=ticket=null;
             reviewID="";
@@ -123,6 +124,10 @@ final class AIChat {
         private static String fingerprint(String value) throws Exception {
             return hex(java.security.MessageDigest.getInstance("SHA-256").digest(
                 ("partner-ai-v1:"+value).getBytes(StandardCharsets.UTF_8))).substring(0,32);
+        }
+        String cycleHeader() throws PartnerAI.Problem {
+            if(!direct) throw new PartnerAI.Problem(403);
+            return "PartnerBuild "+build;
         }
         String authorize(Request request,String token) throws Exception {
             return authorize(request,token,false);
@@ -389,12 +394,40 @@ final class AIChat {
                 if ("mock".equals(data.get("source")) && data.has("text") && data.isNull("text"))
                     return new Answer(choice.reply(language),false);
             } else if (data.length()!=5 || !"conversation".equals(data.get("kind"))) throw bad;
-            if (!"gemini".equals(data.get("source")) || !(data.get("text") instanceof String)) throw bad;
+            boolean mock=direct() && "mock".equals(data.get("source"));
+            if ((!mock && !(direct()?"deepseek":"gemini").equals(data.get("source"))) || !(data.get("text") instanceof String)) throw bad;
             String text=data.getString("text");
             if(direct()) {
                 if(!safe(text,4096) || Pattern.compile("(?i)@|(?:https?|tel|mailto|data|javascript):|www\\.").matcher(text).find())throw bad;
             } else if (!safe(text,600) || ACTIVE.matcher(text).find()) throw bad;
-            return new Answer(text,true);
+            return new Answer(text,!mock);
+        }
+    }
+    static final class Insight {
+        final String language,history,variation,trend;
+        Insight(boolean extended,boolean wide,int difference,String language) {
+            if(!java.util.Arrays.asList("zh-Hans","zh-Hant","en","ja","ko").contains(language))throw new IllegalArgumentException();
+            this.language=language;
+            history=extended?"extended":"short";
+            variation=wide?"wide":"narrow";
+            trend=difference < -1?"shorter":difference > 1?"longer":"similar";
+        }
+        byte[] encode()throws Exception{
+            return new JSONObject().put("language",language).put("history",history)
+                    .put("variation",variation).put("trend",trend).toString().getBytes(StandardCharsets.UTF_8);
+        }
+        enum Focus { HISTORY,VARIATION,TREND }
+        Focus decode(byte[] bytes)throws Exception{
+            if(bytes.length>512)throw new PartnerAI.Problem(502);
+            JSONObject obj=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            if(obj.length()!=5||!Integer.valueOf(1).equals(obj.get("version"))||!"deepseek".equals(obj.get("source"))||
+                !"cycle".equals(obj.get("kind"))||!language.equals(obj.get("language")))throw new PartnerAI.Problem(502);
+            switch(obj.getString("focus")){
+                case "history":return Focus.HISTORY;
+                case "variation":return Focus.VARIATION;
+                case "trend":return Focus.TREND;
+                default:throw new PartnerAI.Problem(502);
+            }
         }
     }
     static final class Answer {
@@ -444,7 +477,7 @@ final class AIChat {
         switch(code) {
             case 400: return "请检查消息长度并移除密码、密钥或登录凭证。";
             case 401: return "请登录后重试，或使用本机模拟。";
-            case 403: return "当前无法使用 Gemini，可切换到本机回复。";
+            case 403: return "当前无法使用 DeepSeek，可切换到本机回复。";
             case 429: return "已达到使用上限，请稍后再试。";
             default: return "在线回复暂不可用，请稍后重试。";
         }

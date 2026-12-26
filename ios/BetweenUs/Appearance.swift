@@ -173,11 +173,12 @@ extension View {
 }
 
 struct DiaryTileStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.contentShape(Rectangle())
-            .scaleEffect(!reduced && configuration.isPressed ? 0.977 : 1)
-            .opacity(configuration.isPressed ? 0.8 : 1)
+        configuration.label.frame(minHeight:44).contentShape(Rectangle())
+            .scaleEffect(!reduced && configuration.isPressed ? 0.986 : 1)
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.82 : 1)
             .animation(reduced ? nil : .smooth(duration: 0.18), value: configuration.isPressed)
     }
 }

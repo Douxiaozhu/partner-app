@@ -52,7 +52,12 @@ enum SyncPilotWire {
         SyncPilotWire.rows=try JSONDecoder().decode([SyncPilotWire.EncryptedEntry].self,from:Data(contentsOf:file))
         let service=CycleSharing(owner:"bravo",token:"mock")
         var log=CycleLog()
-        for n in [18000,18028,18056] {log.set(.init(flow:3,symptoms:301,test:2),on:n,today:18060)}
+        for n in [17972,18000,18028,18056] {log.set(.init(flow:3,symptoms:301,test:2),on:n,today:18060)}
+        let history=log.history(through:18060)
+        precondition(log.estimate(history,today:18060) == .paused)
+        var ordinary=log
+        ordinary.set(.init(flow:3,symptoms:301,test:1),on:18056,today:18060)
+        precondition(ordinary.window(history,today:18060)?.reference == 18071)
         let check=try await service.sync(log:log,action:.refresh)
         precondition(SyncPilotWire.writes==0)
         if CommandLine.arguments[1]=="end" {

@@ -61,7 +61,7 @@ final class PartnerDock {
             LinearLayout cell=new LinearLayout(ctx);
             cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);
             cell.setMinimumHeight(dp(density,60));cell.setPadding(0,dp(density,4),0,dp(density,3));
-            cell.setContentDescription(title);cell.setSelected(selected);cell.setFocusable(true);
+            cell.setContentDescription(title);cell.setTooltipText(title);cell.setSelected(selected);cell.setFocusable(true);
             cell.setBackground(new RippleDrawable(ColorStateList.valueOf((accent&0x00ffffff)|0x21000000),
                 null,rounded(Color.WHITE,dp(density,14))));
             FrameLayout tile=new FrameLayout(ctx);
@@ -74,7 +74,8 @@ final class PartnerDock {
             TextView caption=new TextView(ctx);
             caption.setText(title);caption.setTextSize(11);caption.setTextColor(color);caption.setGravity(Gravity.CENTER);
             if(selected)caption.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-            caption.setIncludeFontPadding(false);caption.setMaxLines(1);caption.setEllipsize(TextUtils.TruncateAt.END);
+            caption.setIncludeFontPadding(false);
+            caption.setMaxLines(ctx.getResources().getConfiguration().fontScale>1.25f?2:1);caption.setEllipsize(TextUtils.TruncateAt.END);
             caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             LinearLayout.LayoutParams label=new LinearLayout.LayoutParams(-1,-2);label.topMargin=dp(density,2);
             cell.addView(caption,label);row.addView(cell,new LinearLayout.LayoutParams(0,-2,1f));

@@ -32,7 +32,15 @@ public final class AIChatTest {
         }
         String code="Explain this code\nif a < b { print(a) }";
         AIChat.Request one=AIChat.Request.ask("en",code,java.util.List.of("What is Swift?"),direct,"warm");
-        check(one.direct() && (direct.origin+one.pilotPath()).equals("https://partner-ai-free-qa.douxiaozhudehao.workers.dev/v1/ai/ask"));
+        AIChat.Insight bands=new AIChat.Insight(false,true,3,"en");
+        JSONObject categories=new JSONObject(new String(bands.encode(),java.nio.charset.StandardCharsets.UTF_8));
+        check(categories.length()==4 && categories.getString("trend").equals("longer")
+            && categories.getString("history").equals("short") && categories.getString("variation").equals("wide"));
+        JSONObject result=new JSONObject().put("version",1).put("kind","cycle").put("source","deepseek").put("language","en").put("focus","trend");
+        check(bands.decode(bytes(result))==AIChat.Insight.Focus.TREND);
+        result.put("date","2000-01-01");
+        try {bands.decode(bytes(result));throw new AssertionError();}catch(PartnerAI.Problem expected){}
+        check(one.direct() && (direct.origin+one.pilotPath()).equals("https://partner-ai-deepseek-qa.douxiaozhudehao.workers.dev/v1/ai/ask"));
         check(direct.authorize(one,null).equals("PartnerBuild "+"b".repeat(64)));
         check(one.payload().length()==4 && one.payload().getString("question").equals(code));
         check(!one.payload().toString().contains(localToken) && !one.payload().toString().contains("b".repeat(64)));
@@ -55,7 +63,7 @@ public final class AIChatTest {
             catch(IllegalArgumentException expected) {}
         }
         String longText="a < b\n"+"星".repeat(1900);
-        byte[] replyBytes=bytes(new JSONObject().put("version",1).put("source","gemini").put("kind","answer")
+        byte[] replyBytes=bytes(new JSONObject().put("version",1).put("source","deepseek").put("kind","answer")
             .put("language","en").put("tone","warm").put("text",longText));
         check(one.parse(replyBytes,200).text.equals(longText));
         reject(one,replyBytes,428);

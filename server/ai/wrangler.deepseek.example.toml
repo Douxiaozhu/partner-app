@@ -1,0 +1,29 @@
+name = "partner-ai-deepseek-qa"
+main = "deepseek.mjs"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["fetch_redirect_error"]
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[vars]
+AI_PROVIDER = "mock"
+LIVE_ENABLED = "false"
+CYCLE_ENABLED = "false"
+MAX_CALL_MICRO_CNY = "0"
+DAILY_MICRO_CNY = "0"
+
+[[ratelimits]]
+name = "INGRESS"
+namespace_id = "872026"
+simple = { limit = 12, period = 60 }
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "AIQuota"
+
+[[migrations]]
+tag = "deepseek-qa-v1"
+new_sqlite_classes = ["AIQuota"]

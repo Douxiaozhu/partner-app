@@ -328,7 +328,7 @@ public final class AccountActivity extends PrivatePartnerActivity {
             ()->moveTo(login?Enrollment.Step.IDENTITY:Enrollment.Step.LOGIN,!login));
         if(identity || login && !backupLogin) {
             AIChat.Pilot build=chatBuild(this);
-            if(build!=null)button(actions,"Gemini 在线聊天",false,()->launchPrivateNested(new Intent(this,GeminiActivity.class).putExtra("language",language)));
+            if(build!=null)button(actions,"DeepSeek 在线聊天",false,()->launchPrivateNested(new Intent(this,GeminiActivity.class).putExtra("language",language)));
             button(actions,"离线体验 AI 灵感",false,this::offlineIdeas);
         }
         if(identity){

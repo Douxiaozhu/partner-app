@@ -85,7 +85,7 @@ public final class GeminiLinkTest {
         AIChat.Request question=AIChat.Request.ask("en","What is the capital of Japan?",List.of(),build,"warm");
         Wire reply=new Wire(ask);
         reply.content=new JSONObject().put("kind","answer").put("language","en").put("tone","warm")
-            .put("version",1).put("source","gemini").put("text","Tokyo").toString();
+            .put("version",1).put("source","deepseek").put("text","Tokyo").toString();
         PartnerAI.DirectCall once=call(reply);
         require(once.send(question).text.equals("Tokyo")&&reply.reads==1);
         require(reply.getRequestMethod().equals("POST")&&!reply.getInstanceFollowRedirects()&&!reply.getUseCaches());

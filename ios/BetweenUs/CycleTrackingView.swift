@@ -41,6 +41,8 @@ private struct CycleMark: View {
     let entry: CycleLog.Entry
     let forecast: Bool
     let size: CGFloat
+    var fertile = false
+    var reference = false
     var body: some View {
         ZStack {
             if entry.period { Circle().fill(coral) }
@@ -54,15 +56,22 @@ private struct CycleMark: View {
                     context.stroke(stripes, with: .color(coral), lineWidth: 2.4)
                 }.background(coral.opacity(0.12)).clipShape(Circle())
             }
+            else if fertile {
+                Circle().fill(Color.cyan.opacity(0.22))
+                if reference { Circle().strokeBorder(Color.blue,lineWidth:2) }
+            }
         }.frame(width: size, height: size)
     }
 }
 
-@MainActor private func dayLabel(_ day: Int, _ item: CycleLog.Entry, _ forecast: Bool) -> String {
+@MainActor private func dayLabel(_ day: Int, _ item: CycleLog.Entry, _ forecast: Bool, _ window: CycleLog.Window?) -> String {
     var labels = [dayText(day, "yMMMEd")]
     if item.flow > 0 { labels.append(L(flows[item.flow])) }
     if item.extra { labels.append(L("其他数据")) }
     if forecast && !item.period { labels.append(L("预计开始范围")) }
+    if let window, window.contains(day) {
+        labels.append(L(day == window.reference ? "估算排卵日" : "预计易孕窗口"))
+    }
     return labels.joined(separator: ", ")
 }
 
@@ -71,6 +80,7 @@ private struct CycleTimeline: View {
     let today: Int
     let log: CycleLog
     let estimate: CycleLog.Estimate
+    let window: CycleLog.Window?
     let change: (Int) -> Void
     @GestureState private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -112,14 +122,15 @@ private struct CycleTimeline: View {
                                     .frame(width: 21, height: 21)
                                     .background(Circle().fill(active ? Color.primary : .clear))
                                 VStack(spacing: 6) {
-                                    CycleMark(entry: item, forecast: forecast, size: active ? step * 0.83 : step * 0.68)
+                                    CycleMark(entry: item, forecast: forecast, size: active ? step * 0.83 : step * 0.68,
+                                              fertile:window?.contains(day) == true, reference:day == window?.reference)
                                     Circle().fill(item.extra ? violet : .clear).frame(width: active ? 12 : 10, height: active ? 12 : 10)
                                 }
                                 .frame(width: active ? step : step * 0.88, height: active ? step * 1.53 : step * 1.37)
-                                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                                .background(window?.contains(day) == true ? Color.cyan.opacity(0.16) : Color(uiColor: .secondarySystemBackground), in: Capsule())
                             }.frame(width: step, height: 120, alignment: .top).contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                            .accessibilityLabel(dayLabel(day, item, forecast))
+                            .accessibilityLabel(dayLabel(day, item, forecast, window))
                             .accessibilityAddTraits(active ? .isSelected : [])
                             .opacity(day < CycleDay.earliest || day > today + 90 ? 0 : 1)
                     }
@@ -138,6 +149,83 @@ private struct CycleTimeline: View {
             }.clipped().frame(height: 128)
         }
         .padding(.top, 24).padding(.bottom, 12)
+    }
+}
+
+private struct CycleWindowCard: View {
+    let window: CycleLog.Window
+    @Binding var selected: Int
+    @Environment(\.scenePhase) private var phase
+    @State private var consent = false
+    @State private var job: Task<Void,Never>?
+    @State private var focus: AIChat.Insight.Focus?
+    @State private var failed = false
+
+    private var bands: AIChat.Insight {
+        AIChat.Insight(extended:window.intervals >= 5, wide:window.spread > 3,
+                       difference:window.difference,locale:AppCopy.current)
+    }
+    private func detail(_ kind: AIChat.Insight.Focus) -> String {
+        switch kind {
+        case .history: LF("依据最近 {0} 个完整周期间隔。",String(window.intervals))
+        case .variation: LF("最长与最短间隔相差 {0} 天。",String(window.spread))
+        case .trend:
+            switch bands.trend {
+            case .shorter: L("最近一次间隔比中位数短。")
+            case .longer: L("最近一次间隔比中位数长。")
+            case .similar: L("最近一次间隔接近中位数。")
+            }
+        }
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            Label(L("预计易孕窗口"),systemImage:"calendar").font(.headline).foregroundStyle(.blue)
+            Button { selected=window.reference } label: {
+                HStack {
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(dayText(window.first)+" – "+dayText(window.reference)).font(.headline)
+                        Text(L("估算排卵日")+" · "+dayText(window.reference)).font(.subheadline)
+                    }
+                    Spacer()
+                    Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Text(L("日历估算无法确认排卵，不能用于避孕或诊断。")).font(.footnote).foregroundStyle(.secondary)
+            Divider()
+            Label(L(focus == nil ? "本机周期分析" : "DeepSeek 选取的重点"),systemImage:"sparkles").font(.subheadline.bold())
+            ForEach([AIChat.Insight.Focus.history,.variation,.trend].sorted { $0 == focus && $1 != focus },id:\.rawValue) { kind in
+                Text(detail(kind)).font(.subheadline).foregroundStyle(kind == focus ? Color.blue : Color.primary)
+            }
+            if failed { Text(L("在线分析不可用，已保留本机结果。")).font(.footnote).foregroundStyle(.secondary) }
+            if job != nil {
+                HStack { ProgressView(); Button(L("取消"),action:cancel) }
+            } else if AIChat.Pilot.bundled != nil && focus == nil {
+                Button(L(failed ? "重试" : "用 DeepSeek 分析")) { consent = true }
+                    .frame(minHeight:44).accessibilityIdentifier("partner.cycle.analyze")
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).padding()
+        .background(.background,in:RoundedRectangle(cornerRadius:22))
+        .alert(L("用 DeepSeek 分析"),isPresented:$consent) {
+            Button(L("取消"),role:.cancel) {}
+            Button(L("同意并分析一次"),action:analyze)
+        } message: { Text(L("仅本次经 Cloudflare 向 DeepSeek 发送周期数量分组、波动分组和长短趋势。语言只发给 Cloudflare。不发日期、流量、症状或伴侣记录。模型只选择解读重点，日期始终在本机估算。")) }
+        .onDisappear { cancel() }
+        .onChange(of:phase) { _,next in if next != .active { cancel() } }
+        .onChange(of:window) { cancel() }
+    }
+    private func cancel() {
+        job?.cancel();job=nil;focus=nil;failed=false;consent=false
+    }
+    private func analyze() {
+        guard phase == .active, job == nil, let pilot=AIChat.Pilot.bundled else {return}
+        let summary = bands
+        failed=false
+        job=Task { @MainActor in
+            let result=try? await summary.prioritize(using:pilot)
+            guard !Task.isCancelled else {return}
+            job=nil;focus=result;failed=result == nil
+        }
     }
 }
 
@@ -197,16 +285,22 @@ struct CycleTrackingView: View {
     private var content: some View {
         let periods = log.history(through: today)
         let forecast = log.estimate(periods, today: today)
+        let window = log.window(periods,today:today)
         let item = log.entry(selected)
         return ScrollView {
             VStack(spacing: 0) {
-                CycleTimeline(selected: $selected, today: today, log: log, estimate: forecast) { day in
+                CycleTimeline(selected: $selected, today: today, log: log, estimate: forecast, window:window) { day in
                     var next = log
                     next.toggle(day, today: today)
                     commit(next)
                 }
                 .id("cycleTimeline")
-                CycleSharingPanel(log:log,today:today)
+                if let window, window.contains(selected) {
+                    Text(L(selected == window.reference ? "估算排卵日" : "预计易孕窗口"))
+                        .font(.subheadline.bold()).foregroundStyle(.blue).padding(.bottom,12)
+                } else if forecast.contains(selected) {
+                    Text(L("预计开始范围")).font(.subheadline.bold()).foregroundStyle(coral).padding(.bottom,12)
+                }
                 Divider().opacity(0.4)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
@@ -238,7 +332,8 @@ struct CycleTrackingView: View {
                     Text(L("轻扫切换日期，轻点选中的圆圈标记或取消经期。")).font(.footnote)
                         .foregroundStyle(.secondary).padding(.horizontal, 12).padding(.top, 12)
                 }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 22)
-                overview(periods, forecast)
+                overview(periods, forecast, window)
+                CycleSharingPanel(log:log,today:today)
             }
         }
     }
@@ -264,7 +359,7 @@ struct CycleTrackingView: View {
         }.buttonStyle(.plain)
     }
 
-    private func overview(_ history: [CycleLog.Period], _ estimate: CycleLog.Estimate) -> some View {
+    private func overview(_ history: [CycleLog.Period], _ estimate: CycleLog.Estimate, _ window: CycleLog.Window?) -> some View {
         VStack(alignment: .leading, spacing: 13) {
             Text(L("摘要")).font(.title2.bold())
             VStack(alignment: .leading, spacing: 10) {
@@ -282,6 +377,12 @@ struct CycleTrackingView: View {
                 Text(L("按最近最多六个周期间隔估算，仅供参考，不能用于避孕或诊断。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding().background(.background, in: RoundedRectangle(cornerRadius: 22))
+            if let window {
+                CycleWindowCard(window:window,selected:$selected)
+                    .id(window.reference)
+            } else if case .range = estimate {
+                Text(L("至少记录四次经期且间隔较稳定时，才显示易孕窗口。")).font(.footnote).foregroundStyle(.secondary)
+            }
             HStack {
                 Text(L("经期历史")).font(.headline)
                 Spacer()
@@ -430,7 +531,9 @@ extension CycleTrackingView {
         private var calendar: some View {
             let start = CycleDay.weekday(month)
             let count = CycleDay.shift(month, 1) - month
-            let estimate = draft.estimate(draft.history(through: today), today: today)
+            let periods = draft.history(through:today)
+            let estimate = draft.estimate(periods, today:today)
+            let window = draft.window(periods,today:today)
             var c = CycleDay.calendar
             c.locale = AppCopy.current.locale
             let names = c.veryShortStandaloneWeekdaySymbols
@@ -451,7 +554,7 @@ extension CycleTrackingView {
                         let item = draft.entry(day)
                         Button { draft.toggle(day,today: today) } label: {
                             ZStack {
-                                CycleMark(entry: item, forecast: estimate.contains(day), size: 32)
+                                CycleMark(entry: item, forecast: estimate.contains(day), size: 32, fertile:window?.contains(day) == true, reference:day == window?.reference)
                                 if day == today {
                                     Circle().strokeBorder(Color.primary, lineWidth: 1.4).frame(width: 34, height: 34)
                                 }
@@ -460,12 +563,12 @@ extension CycleTrackingView {
                                 if item.extra { Circle().fill(violet).frame(width: 5,height: 5).offset(y: 18) }
                             }.frame(maxWidth: .infinity, minHeight: 42).contentShape(Rectangle())
                         }.buttonStyle(.plain).disabled(day > today)
-                            .accessibilityLabel(dayLabel(day, item, estimate.contains(day)))
+                            .accessibilityLabel(dayLabel(day, item, estimate.contains(day), window))
                             .accessibilityAddTraits(item.period ? .isSelected : [])
                     }
                 }
                 Button(L("回到今天")) { month = CycleDay.first(today) }.tint(.blue)
-            } footer: { Text(L("轻点可多选。实心为已记录，条纹为预计开始范围，紫点为其他记录。")) }
+            } footer: { Text(L("轻点可多选。实心为已记录，条纹为预计开始范围，紫点为其他记录。浅蓝为预计易孕窗口，蓝圈为估算排卵日。")) }
         }
     }
 }
@@ -590,6 +693,11 @@ private struct CycleSharingPanel: View {
             case .expired:Text(L("预计范围已过，请核对或补记经期。"))
             case .uneven:Text(L("近期记录间隔差异较大，暂不预测。"))
             case .few:Text(L("记录至少三次经期的开始日后显示估算。"))
+            }
+            if let w = peer.window(peer.history(through:today),today:today) {
+                Text(L("预计易孕窗口")+" · "+dayText(w.first)+" – "+dayText(w.reference))
+                Text(L("估算排卵日")+" · "+dayText(w.reference))
+                Text(L("日历估算无法确认排卵，不能用于避孕或诊断。")).font(.footnote)
             }
             if peer.factors != 0 {Text(L("月经周期因素")+" · "+all(influences,peer.factors))}
             if peer.stage != 0 {Text(L("绝经阶段")+" · "+L(stages[peer.stage]))}

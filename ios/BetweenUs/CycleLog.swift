@@ -80,11 +80,33 @@ struct CycleLog: Codable, Equatable {
         return periods
     }
 
+    struct Window: Equatable {
+        let reference, intervals, spread, difference: Int
+        var first: Int { reference - 5 }
+        func contains(_ day: Int) -> Bool { (first...reference).contains(day) }
+    }
+
+    // This is a calendar reference only. It cannot establish whether ovulation occurred.
+    func window(_ periods: [Period], today: Int) -> Window? {
+        guard case let .range(start,_,median) = estimate(periods,today:today),
+              periods.count >= 4, let latest = periods.last else { return nil }
+        let starts = periods.suffix(7).map(\.start)
+        let gaps = zip(starts.dropFirst(),starts).map { $0 - $1 }
+        guard let low = gaps.min(), let high = gaps.max(), let recent = gaps.last,
+              low >= 21, high <= 35, high - low <= 7 else { return nil }
+        let result = Window(reference:latest.start + median - 13, intervals:gaps.count,
+                            spread:high-low, difference:recent-median)
+        guard latest.last < result.first, result.reference < start else { return nil }
+        return result
+    }
+
     /// A conservative display rule, not a clinical definition of regularity.
     func estimate(_ periods: [Period], today: Int) -> Estimate {
         guard predict, factors == 0, stage == 0 else { return .paused }
         let starts = periods.suffix(7).map(\.start)
         guard starts.count >= 3, let latest = periods.last else { return .few }
+        guard !entries.contains(where: { $0.key >= latest.start && $0.key <= today && $0.value.test == 2 })
+        else { return .paused }
         let gaps = zip(starts.dropFirst(), starts).map { $0 - $1 }.sorted()
         let low = gaps[0], high = gaps[gaps.count - 1]
         guard low >= 15, high <= 60, high - low <= 10 else { return .uneven }

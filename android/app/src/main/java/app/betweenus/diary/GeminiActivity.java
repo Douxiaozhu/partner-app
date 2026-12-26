@@ -37,7 +37,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
     private FrameLayout root;
     private LinearLayout chat,list,preview;
     private ScrollView conversation;
-    private TextView note,retry,diagnose;
+    private TextView note,retry,diagnose,toneButton;
     private EditText input;
     private View add,submit,newChat;
     private LinearLayout historyPage,historyBar,historyRows;
@@ -148,12 +148,13 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         LinearLayout bar=box(false);pad(bar,6,4);
         bar.addView(icon("返回",this::finish),dp(42),dp(46));
         bar.addView(icon("聊天历史",()->openHistory(false)),dp(44),dp(46));
-        TextView title=label("Gemini ﹀",19,ink);title.setGravity(Gravity.CENTER);title.setMinHeight(dp(46));
+        TextView title=label("DeepSeek ﹀",19,ink);title.setGravity(Gravity.CENTER);title.setMinHeight(dp(46));
         title.setOnClickListener(v->{
-            if(!busy)privateDialog().setTitle("Gemini 3.1 Flash-Lite · "+t("回复语气"))
+            if(!busy)privateDialog().setTitle("DeepSeek Flash · "+t("回复语气"))
                 .setNeutralButton(t("检查 AI 连接"),(d,i)->checkConnection())
+                .setNegativeButton(t("本机回复"),(d,i)->localReply())
                 .setSingleChoiceItems(new String[]{t(tones[0]),t(tones[1]),t(tones[2])},tone,
-                    (d,i)->{tone=i;d.dismiss();}).show();
+                    (d,i)->{tone=i;toneButton.setText(t(tones[i]));d.dismiss();}).show();
         });
         title.setSingleLine(true);title.setAutoSizeTextTypeUniformWithConfiguration(13,19,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         bar.addView(title,flex());
@@ -186,12 +187,12 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         diagnose.setOnClickListener(v->checkConnection());pad(diagnose,10,10);
         controls.addView(diagnose,-2,-2);pad(retry,10,10);controls.addView(retry,-2,-2);
         error.addView(controls,-1,-2);chat.addView(error,-1,-2);
-        TextView hint=label(t("仅发送公开问题和非私人图片。免费服务可能由人工审核。"),11,soft);
+        TextView hint=label(t("经 Cloudflare 发给 DeepSeek。请勿发送私人内容。"),11,soft);
         hint.setGravity(Gravity.CENTER);pad(hint,14,5);chat.addView(hint,-1,-2);
         LinearLayout composer=box(true);pad(composer,11,9);composer.setBackground(round(fill,30));
         preview=box(false);composer.addView(preview,-1,-2);
         input=new EditText(this);input.setTextSize(17);input.setTextColor(ink);input.setHintTextColor(soft);
-        input.setHint(t("问问 Gemini"));input.setBackground(null);input.setSaveEnabled(false);
+        input.setHint(t("问问 DeepSeek"));input.setBackground(null);input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.addTextChangedListener(new android.text.TextWatcher(){
@@ -199,11 +200,16 @@ public final class GeminiActivity extends PrivatePartnerActivity {
             public void onTextChanged(CharSequence s,int start,int before,int count){}
             public void afterTextChanged(android.text.Editable s){
                 if(diagnose.getVisibility()==View.VISIBLE)message(null,false);
+                refreshSend();
             }
         });
         input.setMaxLines(4);pad(input,12,6);composer.addView(input,-1,-2);
         LinearLayout actions=box(false);add=icon("添加图片",this::pick);actions.addView(add,dp(44),dp(44));
-        actions.addView(new View(this),flex());submit=icon("发送",this::send);actions.addView(submit,dp(42),dp(42));
+        toneButton=label(t(tones[tone]),14,accent);
+        toneButton.setMinHeight(dp(44));toneButton.setGravity(Gravity.CENTER_VERTICAL);
+        toneButton.setSingleLine(true);toneButton.setEllipsize(TextUtils.TruncateAt.END);
+        toneButton.setOnClickListener(v->title.performClick());pad(toneButton,10,4);
+        actions.addView(toneButton,flex());submit=icon("发送",this::send);actions.addView(submit,dp(42),dp(42));
         composer.addView(actions,-1,-2);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);
         cp.setMargins(dp(13),dp(1),dp(13),dp(10));chat.addView(composer,cp);
@@ -246,7 +252,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         size.gravity=Gravity.CENTER_HORIZONTAL;
         body.addView(spinner,size);
         TextView result=label("",17,ink);result.setGravity(Gravity.CENTER);pad(result,0,12);body.addView(result,-1,-2);
-        TextView description=label(t("仅检查手机到 Cloudflare 的连接。不发送问题或图片，也不调用 Gemini。"),14,soft);
+        TextView description=label(t("仅检查手机到 Cloudflare 的连接。不发送问题或图片，也不调用 DeepSeek。"),14,soft);
         description.setGravity(Gravity.CENTER);body.addView(description,-1,-2);
         TextView again=label(t("重新检查"),16,accent);again.setGravity(Gravity.CENTER);pad(again,0,14);
         body.addView(again,-1,-2);
@@ -314,7 +320,38 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         if(!mine)line.addView(label("✦",24,accent),dp(34),-2);
         TextView bubble=label((image?"▧ "+t("图片")+"\n":"")+text,17,ink);
         if(mine){pad(bubble,16,12);bubble.setBackground(round(fill,23));}
-        bubble.setTextIsSelectable(true);line.addView(bubble,-2,-2);list.addView(line,-1,-2);
+        bubble.setTextIsSelectable(true);
+        if(mine)line.addView(bubble,-2,-2);
+        else{
+            LinearLayout answer=box(true);answer.addView(bubble,-1,-2);
+            TextView copy=label(t("复制回复"),13,soft);copy.setMinHeight(dp(44));copy.setGravity(Gravity.CENTER_VERTICAL);
+            copy.setOnClickListener(v->{
+                if(isPrivateReady())getSystemService(android.content.ClipboardManager.class)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("AI",text));
+            });
+            answer.addView(copy,-2,-2);line.addView(answer,flex());
+        }
+        list.addView(line,-1,-2);
+    }
+    private void refreshSend(){
+        if(submit==null)return;
+        boolean enabled=busy||(!reading&&!question().isEmpty());
+        submit.setEnabled(enabled);submit.setAlpha(enabled?1f:0.38f);
+    }
+    private void localReply(){
+        if(!isPrivateReady()||busy)return;
+        EditText local=new EditText(this);
+        local.setSaveEnabled(false);local.setMaxLines(4);
+        local.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        local.setText(input.getText().toString());local.setHint(t("今天想聊点什么？"));
+        privateDialog().setTitle(t("本机回复")).setView(local)
+            .setNegativeButton(t("取消"),null).setPositiveButton(t("发送"),(d,i)->{
+                if(!isPrivateReady())return;
+                String question=local.getText().toString().trim();
+                AIChat.Selection choice=AIChat.select(language,question,null);
+                String answer=choice==null?AIChat.fallback(language,question):choice.reply(language);
+                privateDialog().setTitle(t("本机回复")).setMessage(answer).setPositiveButton(t("关闭"),null).show();
+            }).show();
     }
     private void render(){
         list.removeAllViews();input.setVisibility(busy?View.GONE:View.VISIBLE);
@@ -322,7 +359,8 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         add.setEnabled(!busy&&!reading);add.setAlpha(add.isEnabled()?1f:0.35f);
         LinearLayout actions=(LinearLayout)submit.getParent();actions.removeView(submit);
         submit=busy?icon("停止",this::cancel):icon("发送",this::send);
-        submit.setBackground(round(accent,25));submit.setEnabled(!reading);actions.addView(submit,dp(42),dp(42));
+        submit.setBackground(round(accent,25));actions.addView(submit,dp(44),dp(44));
+        refreshSend();toneButton.setEnabled(!busy);
         preview.removeAllViews();
         if(reading)preview.addView(new ProgressBar(this),dp(40),dp(40));
         else if(jpeg!=null&&!busy){
@@ -331,16 +369,16 @@ public final class GeminiActivity extends PrivatePartnerActivity {
             preview.addView(img,dp(86),dp(70));preview.addView(icon("移除图片",()->{jpeg=null;message(null,false);render();}),dp(44),dp(44));
         }
         if(turns.length()==0&&!busy){
-            LinearLayout hello=box(true);hello.setPadding(dp(26),dp(54),dp(24),dp(16));
+            LinearLayout hello=box(true);hello.setGravity(Gravity.CENTER_HORIZONTAL);hello.setPadding(dp(22),dp(62),dp(22),dp(16));
             TextView star=label("✦",36,accent);
             star.getPaint().setShader(new LinearGradient(0,dp(35),dp(35),0,new int[]{0xff4285f4,0xff8b6ee9,0xffed5484},null,Shader.TileMode.CLAMP));
             star.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);hello.addView(star);
             TextView hi=label(profile.name==null?t("你好"):t("你好，{0}").replace("{0}",profile.name),34,accent);
             hi.getPaint().setShader(new LinearGradient(0,0,dp(200),0,new int[]{0xff4388fa,0xff8872ce,0xffdb7599},null,Shader.TileMode.CLAMP));
-            hello.addView(hi);TextView line=label(t("今天想聊点什么？"),27,ink);
-            line.setPadding(0,dp(8),0,dp(24));hello.addView(line);
+            hi.setMaxLines(2);hi.setEllipsize(TextUtils.TruncateAt.END);hi.setGravity(Gravity.CENTER);hello.addView(hi);TextView line=label(t("今天想聊点什么？"),27,ink);
+            line.setPadding(0,dp(8),0,dp(24));line.setGravity(Gravity.CENTER);hello.addView(line);
             for(String key:AIChat.Question.STARTERS){
-                TextView chip=label(t(key),15,ink);pad(chip,17,11);
+                TextView chip=label(t(key),15,ink);pad(chip,17,12);chip.setGravity(Gravity.CENTER);chip.setMinHeight(dp(44));
                 GradientDrawable shape=round(paper,30);shape.setStroke(dp(1),border);chip.setBackground(shape);
                 chip.setOnClickListener(v->{input.setText(t(key));input.setSelection(input.length());input.requestFocus();
                     getSystemService(InputMethodManager.class).showSoftInput(input,0);});
@@ -428,6 +466,44 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         }
         filterHistory();
     }
+    private static boolean pinned(JSONArray thread){return thread.optJSONObject(0).optBoolean("pinned");}
+    private static String threadTitle(JSONArray thread){
+        JSONObject first=thread.optJSONObject(0);
+        return first.optString("customTitle",first.optString("question"));
+    }
+    private void changeThread(JSONArray thread,String key,Object value){
+        if(!isPrivateReady()||!threads.contains(thread))return;
+        try {thread.getJSONObject(0).put(key,value);}
+        catch(org.json.JSONException invalid){return;}
+        persist();filterHistory();
+    }
+    private void historyOptions(JSONArray thread){
+        if(!isPrivateReady())return;
+        String[] actions={t(pinned(thread)?"取消置顶":"置顶"),t("重命名"),t("删除")};
+        privateDialog().setItems(actions,(d,i)->{
+            if(!isPrivateReady())return;
+            if(i==0){changeThread(thread,"pinned",!pinned(thread));return;}
+            if(i==1){
+                EditText name=new EditText(this);
+                name.setSaveEnabled(false);name.setSingleLine(true);
+                name.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+                name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(48)});
+                name.setText(threadTitle(thread));name.setSelectAllOnFocus(true);
+                privateDialog().setView(name).setTitle(t("重命名")).setNegativeButton(t("取消"),null)
+                    .setPositiveButton(t("完成"),(dialog,button)->{
+                        String next=name.getText().toString().trim();
+                        if(!next.isEmpty())changeThread(thread,"customTitle",next);
+                    }).show();return;
+            }
+            privateDialog().setTitle(t("删除这段对话？")).setNegativeButton(t("取消"),null)
+                .setPositiveButton(t("删除"),(dialog,button)->{
+                    if(!isPrivateReady())return;
+                    threads.remove(thread);
+                    if(turns==thread)resetThread(new JSONArray());
+                    persist();filterHistory();
+                }).show();
+        }).show();
+    }
     private void filterHistory(){
         historyRows.removeAllViews();historyScroll.scrollTo(0,0);
         AIChat.History query=new AIChat.History(searchBox==null?"":searchBox.getText().toString());
@@ -437,7 +513,9 @@ public final class GeminiActivity extends PrivatePartnerActivity {
             create.setOnClickListener(v->select(new JSONArray()));historyRows.addView(create,-1,-2);
         }
         int count=0;
-        for(JSONArray thread:threads){
+        ArrayList<JSONArray> ordered=new ArrayList<>(threads);
+        ordered.sort((a,b)->Boolean.compare(pinned(b),pinned(a)));
+        for(JSONArray thread:ordered){
             AIChat.History.Hit hit=query.find(thread);
             if(hit==null)continue;
             if(count++==0){
@@ -447,7 +525,8 @@ public final class GeminiActivity extends PrivatePartnerActivity {
             LinearLayout entry=box(false);
             if(thread==turns)entry.setBackground(round(fill,18));
             LinearLayout details=box(true);pad(details,14,13);details.setMinimumHeight(dp(52));
-            TextView title=label(thread.optJSONObject(0).optString("question"),16,ink);
+            TextView title=label((pinned(thread)?"↑  ":"")+threadTitle(thread),16,pinned(thread)?accent:ink);
+            details.setOnLongClickListener(v->{historyOptions(thread);return true;});
             title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);
             title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
             details.addView(title,-1,-2);
@@ -471,13 +550,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
                 }
             });
             entry.addView(details,flex());
-            entry.addView(icon("选项",()->privateDialog().setTitle(t("删除这段对话？"))
-                .setNegativeButton(t("取消"),null).setPositiveButton(t("删除"),(d,which)->{
-                    if(!isPrivateReady())return;
-                    threads.remove(thread);
-                    if(turns==thread)resetThread(new JSONArray());
-                    persist();filterHistory();
-                }).show()),dp(46),dp(50));
+            entry.addView(icon("选项",()->historyOptions(thread)),dp(46),dp(50));
             historyRows.addView(entry,-1,-2);
         }
         if(count==0){
@@ -585,7 +658,10 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         if(!isPrivateReady()||busy||reading||question().isEmpty())return;
         String text=question();boolean included=jpeg!=null;
         ArrayList<String> context=new ArrayList<>();
-        for(int i=Math.max(0,turns.length()-2);i<turns.length();i++)context.add(turns.optJSONObject(i).optString("question"));
+        for(int i=Math.max(0,turns.length()-2);i<turns.length();i++){
+            JSONObject turn=turns.optJSONObject(i);
+            if("deepseek".equals(turn.optString("provider")))context.add(turn.optString("question"));
+        }
         AIChat.Request payload;
         try{
             payload=included?AIChat.Request.withImage(language,text,context,build,AIChat.TONES[tone],jpeg):
@@ -605,11 +681,19 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         request=network.submit(()->{
             try{
                 AIChat.Answer result=call.send(payload);
-                JSONObject item=new JSONObject().put("question",text).put("reply",result.text).put("includedImage",included).put("updatedAt",System.currentTimeMillis());
+                JSONObject item=new JSONObject().put("question",text).put("reply",result.text).put("provider",result.live?"deepseek":"mock").put("includedImage",included).put("updatedAt",System.currentTimeMillis());
                 runOnUiThread(()->{
                     if(!isPrivateReady()||ticket!=generation)return;
                     endRequest();input.setText("");jpeg=null;
-                    turns.put(item);if(turns.length()>24)turns.remove(0);
+                    turns.put(item);
+                    if(turns.length()>24){
+                        JSONObject previous=turns.optJSONObject(0),first=turns.optJSONObject(1);
+                        try {
+                            if(previous.has("pinned"))first.put("pinned",previous.optBoolean("pinned"));
+                            if(previous.has("customTitle"))first.put("customTitle",previous.optString("customTitle"));
+                        }catch(org.json.JSONException invalid){message(t("无法保存本机聊天历史。"),false);}
+                        turns.remove(0);
+                    }
                     threads.remove(turns);threads.add(0,turns);if(threads.size()>20)threads.remove(20);
                     persist();render();if(historyOpen)filterHistory();
                 });

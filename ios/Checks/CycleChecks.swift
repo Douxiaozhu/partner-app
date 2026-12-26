@@ -68,6 +68,20 @@ import Foundation
             let expected = CycleLog.Estimate.range(now+middle-max(2,b), now+middle+max(2,a), middle)
             precondition(projected(gaps) == expected)
         }
+        var sample = CycleLog()
+        for gap in [0,30,58,85] { sample.toggle(now-gap,today:now) }
+        let dates = sample.history(through:now)
+        let w = sample.window(dates,today:now)!
+        precondition(w.first == now+10 && w.reference == now+15 && w.spread == 3 && w.difference == 2)
+        precondition(w.contains(w.first) && w.contains(w.reference) && !w.contains(w.reference+1))
+        precondition(sample.window(Array(dates.suffix(3)),today:now) == nil)
+        precondition(sample.window(dates,today:now+31) == nil)
+        sample.factors=1
+        precondition(sample.window(dates,today:now) == nil)
+        sample.factors=0
+        sample.set(.init(test:2),on:now+2,today:now+2)
+        precondition(sample.estimate(dates,today:now+2) == .paused && sample.window(dates,today:now+2) == nil)
+        print("PASS calendar range, short history, expiry, factors and current positive test")
         let fm=FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try fm.createDirectory(at: root, withIntermediateDirectories: true)

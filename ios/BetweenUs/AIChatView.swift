@@ -36,7 +36,7 @@ struct AIChatView: View {
     private let tint = Color(red: 0.37, green: 0.31, blue: 0.84)
     private var modeName: String {
         guard let pilot else { return channel.title }
-        if pilot.direct { return L("Gemini 在线聊天") }
+        if pilot.direct { return L("DeepSeek 在线聊天") }
         return pilot.automatic ? L("Gemini 私人内测") : L("Gemini 免费内测")
     }
     private var notice: String {
@@ -144,7 +144,7 @@ struct AIChatView: View {
                         Button {
                             usePrivateChat()
                         } label: {
-                            Label(L("Gemini 在线聊天"),systemImage:pilot?.direct == true ? "checkmark" : "globe")
+                            Label(L("DeepSeek 在线聊天"),systemImage:pilot?.direct == true ? "checkmark" : "globe")
                         }.disabled(job != nil || pilot?.origin == build.origin)
                     } else if !localOnly && hasPrivateBuild {
                         Button {
@@ -289,11 +289,11 @@ struct AIChatView: View {
                 VStack(spacing:4) {
                     if pilot.automatic {
                         if pilot.direct {
-                            Text(L("仅限在美国或日本的成年开发人员内测。"))
+                            Text(L("经 Cloudflare 发给 DeepSeek。请勿发送私人内容。"))
                         } else {
                             Text(L("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"))
                         }
-                        Text(L("Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。"))
+                        if !pilot.direct { Text(L("Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。")) }
                     } else {
                         Text(L("Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"))
                     }
@@ -467,7 +467,7 @@ struct AIChatView: View {
                 }
                 choice = selection
                 topicsVisible = false
-                append(answer.text,source:answer.live ? "Gemini" : L("本机模拟回复"))
+                append(answer.text,source:answer.live ? (access?.direct == true ? "DeepSeek" : "Gemini") : L("本机模拟回复"))
             } catch {
                 guard !Task.isCancelled, access?.direct == true || session == account.session else { return }
                 stop(restore:true)

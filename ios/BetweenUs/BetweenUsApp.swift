@@ -417,19 +417,21 @@ struct EntryLink: View {
     let title: String
     let subtitle: String
     let icon: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment:typeSize.isAccessibilitySize ? .top : .center, spacing:12) {
+            Image(systemName:icon)
+                .font(.system(size:16,weight:.semibold)).foregroundStyle(.tint)
+                .frame(width:34,height:34)
+                .background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:10))
+                .accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:4) {
                 Text(title).font(.body.weight(.medium))
                 if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
-            }
-        } icon: {
-            Image(systemName: icon)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
-                .frame(width: 30, height: 30)
-                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
+            }.multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
         }
+        .frame(maxWidth:.infinity,minHeight:subtitle.isEmpty ? 44 : 52,alignment:.leading)
+        .contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
 }
 

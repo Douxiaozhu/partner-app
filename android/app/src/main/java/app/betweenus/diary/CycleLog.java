@@ -30,13 +30,24 @@ final class CycleLog {
         int count = 1;
         Period(LocalDate day) { start = last = day; }
     }
+    static final class Window {
+        final LocalDate first, reference;
+        final int intervals, spread, difference;
+        Window(LocalDate reference,int intervals,int spread,int difference) {
+            this.reference=reference;first=reference.minusDays(5);
+            this.intervals=intervals;this.spread=spread;this.difference=difference;
+        }
+        boolean contains(LocalDate day) { return !day.isBefore(first) && !day.isAfter(reference); }
+    }
     enum State { PAUSED, FEW, UNEVEN, EXPIRED, RANGE }
     static final class Estimate {
         final State state;
         final LocalDate from, to;
         final int median;
-        Estimate(State state) { this(state, null, null, 0); }
-        Estimate(State state, LocalDate from, LocalDate to, int median) {
+        final Window window;
+        Estimate(State state) { this(state, null, null, 0, null); }
+        Estimate(State state, LocalDate from, LocalDate to, int median, Window window) {
+            this.window = window;
             this.state = state; this.from = from; this.to = to; this.median = median;
         }
         boolean contains(LocalDate date) { return state == State.RANGE && !date.isBefore(from) && !date.isAfter(to); }
@@ -90,17 +101,26 @@ final class CycleLog {
             int last = periods.size() - 1 - i;
             gaps[i] = (int)ChronoUnit.DAYS.between(periods.get(last-1).start, periods.get(last).start);
         }
+        int recent = gaps[0];
         Arrays.sort(gaps);
         int low = gaps[0], high = gaps[n-1];
         // Display guardrails, not diagnostic thresholds.
         if (low < 15 || high > 60 || high-low > 10) return new Estimate(State.UNEVEN);
         int median = (gaps[n/2] + gaps[(n-1)/2] + 1) / 2;
         Period latest = periods.get(periods.size()-1);
+        for (Entry e : entries.subMap(latest.start,true,today,true).values())
+            if (e.test == 2) return new Estimate(State.PAUSED);
         LocalDate from = latest.start.plusDays(Math.min(low, median - 2));
         LocalDate to = latest.start.plusDays(Math.max(high, median + 2));
         if (!latest.last.isBefore(from)) return new Estimate(State.UNEVEN);
         if (to.isBefore(today)) return new Estimate(State.EXPIRED);
-        return new Estimate(State.RANGE, from, to, median);
+        Window window=null;
+        if (n>=3 && low>=21 && high<=35 && high-low<=7) {
+            // Calendar reference only, never confirmation of ovulation.
+            Window candidate=new Window(latest.start.plusDays(median-13),n,high-low,recent-median);
+            if (latest.last.isBefore(candidate.first) && candidate.reference.isBefore(from)) window=candidate;
+        }
+        return new Estimate(State.RANGE, from, to, median, window);
     }
 
     private boolean valid() { return factors >= 0 && factors < 8 && stage >= 0 && stage <= 2; }

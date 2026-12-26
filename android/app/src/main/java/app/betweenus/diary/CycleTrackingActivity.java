@@ -61,7 +61,9 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         language = getIntent().getStringExtra("language");
+        if(!LocalCopy.supported(language)) language="zh-Hans";
         locale = LocalCopy.locale(language);
+        chatPilot = AccountActivity.chatBuild(this);
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         bg = dark ? 0xff000000 : Color.WHITE;
         ink = dark ? Color.WHITE : 0xff101012;
@@ -104,6 +106,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
 
     @Override protected void onPrivateReady() { load(); }
     @Override protected void onStop() {
+        cancelInsight();
         clearSharing();
         epoch++;
         closeDialog();
@@ -113,7 +116,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         log = null;
         super.onStop();
     }
-    @Override protected void onDestroy() { io.shutdown(); sharing.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { io.shutdown(); sharing.shutdownNow();analysis.shutdownNow();closer.shutdown(); super.onDestroy(); }
     private void closeDialog() {
         if (current != null) current.dismiss();
         current = null;
@@ -126,6 +129,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
     }
     private void load() {
         clearSharing();
+        cancelInsight();
         int ticket = ++epoch;
         busy = true;
         body.removeAllViews();
@@ -165,6 +169,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
     private void commit(CycleLog next) {
         if (!ready()) return;
         if (!today.equals(LocalDate.now())) { selected = null; load(); return; }
+        cancelInsight();
         int ticket = ++epoch;
         SharedSecureStore.CycleVersion base = version;
         busy = true;
@@ -287,8 +292,13 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         pointer.setGravity(Gravity.CENTER); body.addView(pointer,-1,-2);
         body.addView(new Timeline(estimate),-1,-2);
         gap(body,18);
-        panel=card(body,soft);inset(panel,16,12);showPanel();
-        gap(body,18);
+        if (estimate.window!=null && estimate.window.contains(selected)) {
+            TextView caption=text(t(selected.equals(estimate.window.reference)?"估算排卵日":"预计易孕窗口"),15,blue,true);
+            caption.setGravity(Gravity.CENTER);body.addView(caption,-1,-2);gap(body,12);
+        } else if (estimate.contains(selected)) {
+            TextView caption=text(t("预计开始范围"),15,RED,true);
+            caption.setGravity(Gravity.CENTER);body.addView(caption,-1,-2);gap(body,12);
+        }
         View dividerLine = new View(this);
         dividerLine.setBackgroundColor(divider);body.addView(dividerLine,-1,1);
         LinearLayout section = column();
@@ -312,6 +322,73 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         field(card(section,soft),"绝经阶段",log.stage==0?"":t(STAGES[log.stage]),ink,"添加围绝经期或绝经期信息",() -> edit(4));
         note(section,"轻扫切换日期，轻点选中的圆圈标记或取消经期。");
         overview(periods,estimate);
+        panel=card(body,soft);inset(panel,16,12);showPanel();
+        gap(body,18);
+    }
+
+    private final ExecutorService analysis=Executors.newSingleThreadExecutor();
+    private final ExecutorService closer=Executors.newSingleThreadExecutor();
+    private PartnerAI.DirectCall pendingInsight;
+    private AIChat.Insight.Focus focus;
+    private boolean failedInsight;
+
+    private void cancelInsight(){
+        if(pendingInsight!=null) pendingInsight.cancel(closer);
+        pendingInsight=null;focus=null;failedInsight=false;
+    }
+
+    private void windowCard(LinearLayout tile,CycleLog.Window window,boolean peer){
+        tile.addView(text(t("预计易孕窗口"),17,blue,true));gap(tile,7);
+        tile.addView(text(date(window.first,"MMMd")+" – "+date(window.reference,"MMMd"),17,ink,true));
+        String reference=t("估算排卵日")+" · "+date(window.reference,"MMMd");
+        if(peer) tile.addView(text(reference,15,ink,false));
+        else action(tile,reference,()->{move(window.reference);screen.smoothScrollTo(0,0);});
+        tile.addView(text(t("日历估算无法确认排卵，不能用于避孕或诊断。"),13,muted,false));
+        if(peer) return;
+        gap(tile,12);
+        tile.addView(text(t(focus==null?"本机周期分析":"DeepSeek 选取的重点"),16,ink,true));
+        AIChat.Insight bands=new AIChat.Insight(window.intervals>=5,window.spread>3,window.difference,language);
+        String[] notes={
+            t("依据最近 {0} 个完整周期间隔。").replace("{0}",Integer.toString(window.intervals)),
+            t("最长与最短间隔相差 {0} 天。").replace("{0}",Integer.toString(window.spread)),
+            t(bands.trend.equals("shorter")?"最近一次间隔比中位数短。":
+                bands.trend.equals("longer")?"最近一次间隔比中位数长。":"最近一次间隔接近中位数。")
+        };
+        if(focus!=null){gap(tile,6);tile.addView(text(notes[focus.ordinal()],15,blue,true));}
+        for(AIChat.Insight.Focus kind:AIChat.Insight.Focus.values()){
+            if(kind==focus)continue;
+            gap(tile,6);tile.addView(text(notes[kind.ordinal()],15,ink,false));
+        }
+        if(failedInsight)note(tile,"在线分析不可用，已保留本机结果。");
+        if(pendingInsight!=null){
+            LinearLayout working=row();
+            working.addView(new android.widget.ProgressBar(this),dp(32),dp(32));
+            action(working,t("取消"),()->{cancelInsight();render();});
+            tile.addView(working);
+        } else if(focus==null && chatPilot!=null) {
+            action(tile,t(failedInsight?"重试":"用 DeepSeek 分析"),()->{
+                int ticket=epoch;
+                current=privateDialog().setTitle(t("用 DeepSeek 分析"))
+                    .setMessage(t("仅本次经 Cloudflare 向 DeepSeek 发送周期数量分组、波动分组和长短趋势。语言只发给 Cloudflare。不发日期、流量、症状或伴侣记录。模型只选择解读重点，日期始终在本机估算。"))
+                    .setNegativeButton(t("取消"),null)
+                    .setPositiveButton(t("同意并分析一次"),(d,n)->analyze(bands,ticket)).show();
+            });
+        }
+    }
+    private AIChat.Pilot chatPilot;
+    private void analyze(AIChat.Insight bands,int ticket){
+        if(!ready()||ticket!=epoch||pendingInsight!=null||!today.equals(LocalDate.now()))return;
+        PartnerAI.DirectCall call=new PartnerAI.DirectCall();
+        failedInsight=false;pendingInsight=call;render();
+        analysis.execute(()->{
+            AIChat.Insight.Focus result;
+            try{result=call.prioritize(chatPilot,bands);}catch(Exception unavailable){result=null;}
+            final AIChat.Insight.Focus value=result;
+            runOnUiThread(()->{
+                if(!ready()||epoch!=ticket||call!=pendingInsight)return;
+                pendingInsight=null;focus=value;failedInsight=value==null;render();
+            });
+        });
     }
 
     private void overview(ArrayList<CycleLog.Period> periods,CycleLog.Estimate estimate) {
@@ -334,6 +411,13 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
             action(summary,t("查看预测日期"),() -> { move(estimate.from.isBefore(today)?today:estimate.from);screen.smoothScrollTo(0,0); });
         gap(summary,10);
         summary.addView(text(t("按最近最多六个周期间隔估算，仅供参考，不能用于避孕或诊断。"),13,muted,false));
+        if(estimate.window!=null){
+            gap(area,12);
+            LinearLayout tile=card(area,bg);inset(tile,16,14);
+            windowCard(tile,estimate.window,false);
+        } else if(estimate.state==CycleLog.State.RANGE) {
+            note(area,"至少记录四次经期且间隔较稳定时，才显示易孕窗口。");
+        }
         gap(area,20);
         LinearLayout header = row();
         header.addView(text(t("经期历史"),18,ink,true),weight());
@@ -360,11 +444,13 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
     }
 
     private final class Marker extends View {
-        final boolean period,forecast;
+        final boolean period,forecast,fertile,reference;
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Marker(boolean period,boolean forecast) {
+        Marker(boolean period,CycleLog.Estimate estimate,LocalDate day) {
             super(CycleTrackingActivity.this);
-            this.period=period;this.forecast=forecast;paint.setColor(RED);
+            this.period=period;forecast=estimate.contains(day);paint.setColor(RED);
+            fertile=estimate.window!=null && estimate.window.contains(day);
+            reference=fertile && estimate.window.reference.equals(day);
         }
         @Override protected void onDraw(Canvas canvas) {
             float r = Math.min(getWidth(),getHeight())/2f;
@@ -375,12 +461,20 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
                 canvas.drawColor(0x18ff6759);paint.setStrokeWidth(dp(2));
                 for (int x=(int)(-2*r); x<=2*r; x+=dp(5)) canvas.drawLine(x,2*r,x+2*r,0,paint);
                 canvas.restore();
+            } else if(fertile){
+                paint.setStyle(Paint.Style.FILL);paint.setColor(0x382bc9f5);
+                canvas.drawCircle(r,r,r,paint);
+                if(reference){
+                    paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));paint.setColor(blue);
+                    canvas.drawCircle(r,r,r-dp(1),paint);
+                }
             }
         }
     }
     private String accessibility(LocalDate day,CycleLog.Entry item,CycleLog.Estimate estimate) {
         return date(day,"yMMMEd")+(item.flow>0?", "+t(FLOWS[item.flow]):"")
-            +(item.extra()?", "+t("其他数据"):"")+(estimate.contains(day)&&!item.period()?", "+t("预计开始范围"):"");
+            +(item.extra()?", "+t("其他数据"):"")+(estimate.contains(day)&&!item.period()?", "+t("预计开始范围"):"")
+            +(estimate.window!=null && estimate.window.contains(day)?", "+t(day.equals(estimate.window.reference)?"估算排卵日":"预计易孕窗口"):"");
     }
 
     private final class Timeline extends LinearLayout {
@@ -400,10 +494,10 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
                 if (active) name.setBackground(shape(ink,12));
                 col.addView(name,dp(23),dp(23));gap(col,7);
                 LinearLayout pill = column();pill.setGravity(Gravity.CENTER);
-                pill.setBackground(shape(soft,32));
+                pill.setBackground(shape(estimate.window!=null&&estimate.window.contains(day)?0x222bc9f5:soft,32));
                 float unit = Math.min(48,getResources().getConfiguration().screenWidthDp/9f);
                 int size = dp(unit*(active?0.85f:0.67f));
-                pill.addView(new Marker(item.period(),estimate.contains(day)),size,size);
+                pill.addView(new Marker(item.period(),estimate,day),size,size);
                 gap(pill,7);
                 View dot = new View(CycleTrackingActivity.this);
                 if (item.extra()) dot.setBackground(shape(purple,8));
@@ -534,7 +628,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
                     if(n<1 || n>month.lengthOfMonth()) continue;
                     LocalDate day=month.withDayOfMonth(n);
                     CycleLog.Entry item=draft.entry(day);
-                    cell.addView(new Marker(item.period(),forecast.contains(day)),new FrameLayout.LayoutParams(dp(32),dp(32),Gravity.CENTER));
+                    cell.addView(new Marker(item.period(),forecast,day),new FrameLayout.LayoutParams(dp(32),dp(32),Gravity.CENTER));
                     if (day.equals(today)) {
                         View ring = new View(CycleTrackingActivity.this);
                         GradientDrawable outline = shape(Color.TRANSPARENT, 18);
@@ -554,7 +648,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
                     if(!day.isAfter(today))cell.setOnClickListener(v->{draft.toggle(day,today);draw();});
                 }
                 action(panel,t("回到今天"),()->{month=today.withDayOfMonth(1);draw();});
-                note(panel,"轻点可多选。实心为已记录，条纹为预计开始范围，紫点为其他记录。");
+                note(panel,"轻点可多选。实心为已记录，条纹为预计开始范围，紫点为其他记录。浅蓝为预计易孕窗口，蓝圈为估算排卵日。");
             }
         }
         new Grid().draw();
@@ -669,6 +763,7 @@ private final ExecutorService sharing=Executors.newSingleThreadExecutor();
                 panel.addView(text(date(estimate.from,"yMMMd")+" – "+date(estimate.to,"yMMMd"),16,ink,true));
                 panel.addView(text(t("预计开始范围 · 周期间隔中位数 {0} 天").replace("{0}",String.valueOf(estimate.median)),14,muted,false));
         }
+        if(estimate.window!=null)windowCard(panel,estimate.window,true);
         if(peer.factors!=0)line("月经周期因素",all(FACTORS,peer.factors));
         if(peer.stage!=0)line("绝经阶段",t(STAGES[peer.stage]));
         int n=0;

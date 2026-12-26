@@ -62,6 +62,17 @@ public final class CycleLogTest {
         check(projected(now,1,14,14).state==CycleLog.State.UNEVEN);
         check(projected(now,1,61,61).state==CycleLog.State.UNEVEN);
         check(projected(now,1,24,35).state==CycleLog.State.UNEVEN);
+        CycleLog sample=new CycleLog();
+        for(int gap:new int[]{0,30,58,85})sample.toggle(now.minusDays(gap),now);
+        ArrayList<CycleLog.Period> dates=sample.history(now);
+        CycleLog.Window w=sample.estimate(dates,now).window;
+        check(w.first.equals(now.plusDays(10)) && w.reference.equals(now.plusDays(15)) && w.spread==3 && w.difference==2);
+        check(w.contains(w.first) && w.contains(w.reference) && !w.contains(w.reference.plusDays(1)));
+        check(projected(now,1,28,29).window==null && projected(now,1,22,30,30).window==null);
+        check(sample.estimate(dates,now.plusDays(31)).window==null);
+        sample.factors=1;check(sample.estimate(dates,now).window==null);sample.factors=0;
+        sample.set(now.plusDays(2),new CycleLog.Entry(0,0,2),now.plusDays(2));
+        check(sample.estimate(dates,now.plusDays(2)).state==CycleLog.State.PAUSED);
         check(projected(now,1,15,15).from.equals(now.plusDays(13)));
         check(projected(now,1,60,60).to.equals(now.plusDays(62)));
         check(projected(now,27,27,28).state==CycleLog.State.UNEVEN);

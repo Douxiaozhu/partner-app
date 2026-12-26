@@ -74,10 +74,20 @@ enum AIChat {
         init?(internalBuild value:String) {
             guard value.range(of:#"\Achat-v1:[0-9a-f]{64}\z"#,options:.regularExpression) != nil else { return nil }
             build = String(value.dropFirst(8))
-            origin = "https://partner-ai-free-qa." + Self.qaSubdomain + ".workers.dev"
+            origin = "https://partner-ai-deepseek-qa." + Self.qaSubdomain + ".workers.dev"
             device = nil
             ticket = nil
             reviewID = ""
+        }
+        func cycleRequest(_ summary: Insight) throws -> URLRequest {
+            guard let build, let url = URL(string:origin + "/v1/ai/cycle") else { throw Failure(status:403) }
+            var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:28)
+            request.httpMethod = "POST"
+            request.httpShouldHandleCookies = false
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.setValue("PartnerBuild " + build,forHTTPHeaderField:"Authorization")
+            request.httpBody = try JSONEncoder().encode(summary)
+            return request
         }
         func healthRequest() throws -> URLRequest {
             guard direct,let url=URL(string:origin+"/v1/ai/health") else { throw LinkIssue.forbidden }
@@ -444,7 +454,7 @@ enum AIChat {
             switch status {
             case 400: L("请检查消息长度并移除密码、密钥或登录凭证。")
             case 401: L("请登录后重试，或使用本机模拟。")
-            case 403: L("当前无法使用 Gemini，可切换到本机回复。")
+            case 403: L("当前无法使用 DeepSeek，可切换到本机回复。")
             case 429: L("已达到使用上限，请稍后再试。")
             default: L("在线回复暂不可用，请稍后重试。")
             }
@@ -466,10 +476,10 @@ enum AIChat {
             guard let pilotTone, pilotTone.rawValue == item.tone, json.count == 6,
                   json["kind"] as? String == "answer", json["tone"] as? String == item.tone else { throw bad }
             if direct {
-                guard json["source"] as? String == "gemini", let value = json["text"] as? String,
+                guard let source = json["source"] as? String, ["deepseek","mock"].contains(source), let value = json["text"] as? String,
                       safe(value,max:4096), value.range(of:#"(?i)@|(?:https?|tel|mailto|data|javascript):|www\."#,
                                                       options:.regularExpression) == nil else { throw bad }
-                return Answer(text:value,live:true)
+                return Answer(text:value,live:source == "deepseek")
             }
         case let .guided(choice, lang):
             if let pilotTone {
@@ -487,6 +497,40 @@ enum AIChat {
               safe(value,max:600), value.range(of:#"(?i)[<>@]|(?:https?|tel|mailto|data|javascript):|www\.|(?:\d[\s.-]*){7}"#, options:.regularExpression) == nil
         else { throw bad }
         return Answer(text:value,live:true)
+    }
+    struct Insight: Encodable, Equatable {
+        enum History: String, Encodable { case short, extended }
+        enum Variation: String, Encodable { case narrow, wide }
+        enum Trend: String, Encodable { case shorter, similar, longer }
+        let history: History
+        let variation: Variation
+        let trend: Trend
+        let language: String
+        init(extended:Bool,wide:Bool,difference:Int,locale:SupportedLocale) {
+            history = extended ? .extended : .short
+            variation = wide ? .wide : .narrow
+            trend = difference < -1 ? .shorter : difference > 1 ? .longer : .similar
+            language = locale.rawValue
+        }
+        enum Focus: String { case history, variation, trend }
+        func decode(_ bytes:Data) throws -> Focus {
+            guard bytes.count <= 512, let obj = try? JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+                  obj.count == 5, (try? JSONDecoder().decode(Version.self,from:bytes).version) == 1,
+                  obj["source"] as? String == "deepseek", obj["kind"] as? String == "cycle",
+                  obj["language"] as? String == language,let name = obj["focus"] as? String,
+                  let focus = Focus(rawValue:name) else {throw Failure(status:502)}
+            return focus
+        }
+        func prioritize(using pilot:Pilot) async throws -> Focus {
+            let request = try pilot.cycleRequest(self)
+            try Task.checkCancellation()
+            let (bytes,response) = try await SyncPilotWire.aiData(for:request,limit:512)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse, http.url == request.url,
+                  http.mimeType?.lowercased()=="application/json",http.statusCode == 200
+            else {throw LinkIssue.unexpected}
+            return try decode(bytes)
+        }
     }
     static func remote(_ input: Request, token: String?, pilot: Pilot? = nil, tone: Tone = .warm) async throws -> Answer {
         if let pilot {

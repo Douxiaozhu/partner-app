@@ -2,13 +2,25 @@
 
 [项目介绍](README.md) · [按版本找下载、源码和构建号](docs/versions/README.md) · [公开附件与 SHA-256](docs/versions/assets.csv)
 
-**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.25 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
+**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.26 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
 
 早期 iPhone 和 Android 分别编号。例如，iPhone 1.12 与 Android 2.1 属于同一轮同步试验。同名 APK 可能对应不同构建，需核对包名、versionCode 和签名。
 
 [早期合辑](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [合辑内部文件清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
 版本说明优先采用当时随工程提供的 README 和 RELEASE。标注「源码对照」的内容来自文件或配置比较。若只留下安装包，可核对清单和相邻版本资料，无法据此还原每项改动。
+
+## 2.7.26 · 周期分析与 DeepSeek 测试接口
+
+[iPhone 65](ios/RELEASE-2.7.26.md) 和 [Android 体验版 69](android/RELEASE-2.7.26.md) 延续原应用标识和签名要求。更新了首页卡片、列表按钮、大字号布局、日期时间轴、月历与聊天输入区。聊天支持置顶、改名、按标题搜索和复制回复。旧账号、绑定、备份、重连协议和旧 Gemini 测试服务保持不变。
+
+[独立测试 Worker](server/ai/DEEPSEEK.md) 默认模拟，预算为零。未部署、未开通计费或发布新版本。
+
+- **简体中文**　至少四次开始日且间隔较稳定时，浅蓝标出六天的预计易孕窗口，蓝圈标出估算排卵日。日期在本机计算，无法确认排卵，不能用于避孕或诊断。单次同意后才可让 DeepSeek 根据周期数量、波动和趋势的分组选择解读重点。不会上传具体日期、流量、症状或伴侣记录。
+- **繁體中文**　至少四次開始日且間隔較穩定時，淺藍色標示六天的預計易孕期，藍圈標示推算排卵日。日期由本機計算，無法確認排卵，不可用於避孕或診斷。僅在單次同意後，DeepSeek 才可依週期數量、波動與趨勢分組選擇重點，不傳日期、流量、症狀或伴侶記錄。
+- **English**　With four starts and fairly consistent intervals, light blue marks a six-day estimated fertile window and a blue ring marks estimated ovulation. On-device dates cannot confirm ovulation or guide contraception or diagnosis. Only with one-time consent may DeepSeek prioritize an insight from count, variation and trend bands. Dates, flow, symptoms and partner records are excluded.
+- **日本語**　開始日が4回以上あり間隔が安定している場合、水色は推定される6日間の妊娠可能期間、青い輪は排卵日の目安です。端末での推定では排卵は確認できず、避妊や診断には使えません。毎回の同意後にのみ、周期数、ばらつき、傾向の区分から DeepSeek が注目点を選べます。日付、経血量、症状、パートナーの記録は送りません。
+- **한국어**　시작일이 네 번 이상이고 간격이 비교적 일정하면 하늘색으로 예상 가임기 6일, 파란 테두리로 예상 배란일을 표시해요. 기기 추정치로 배란을 확인하거나 피임 및 진단을 할 수 없어요. 매번 동의한 경우에만 DeepSeek가 주기 수, 변동, 추세 구간을 바탕으로 주요 항목을 선택해요. 날짜, 생리량, 증상, 파트너 기록은 보내지 않아요.
 
 ## 2.7.25 · 共享标签、全屏对话历史和搜索
 

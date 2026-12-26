@@ -47,12 +47,20 @@ enum AIChatChecks {
         let directItem = AIChat.Question(prompt,context:["What is Swift?"],language:.english,tone:.warm,direct:true)!
         let directTask = AIChat.Request.question(directItem)
         let outgoing = try direct.directRequest(directTask,tone:.warm)
-        precondition(outgoing.url?.absoluteString == "https://partner-ai-free-qa.douxiaozhudehao.workers.dev/v1/ai/ask")
+        precondition(outgoing.url?.absoluteString == "https://partner-ai-deepseek-qa.douxiaozhudehao.workers.dev/v1/ai/ask")
         precondition(outgoing.value(forHTTPHeaderField:"Authorization") == "PartnerBuild " + String(buildID.dropFirst(8)))
         precondition(outgoing.httpMethod == "POST" && !outgoing.httpShouldHandleCookies)
         let fields = try JSONSerialization.jsonObject(with:outgoing.httpBody!) as! [String:Any]
         precondition(fields.count == 4 && fields["question"] as? String == prompt && fields["context"] as? [String] == ["What is Swift?"])
         // This endpoint tests the phone -> Worker hop, not model eligibility or an answer.
+        let bands=AIChat.Insight(extended:false,wide:true,difference:3,locale:.english)
+        let summary=try direct.cycleRequest(bands)
+        let cycleFields=try JSONDecoder().decode([String:String].self,from:summary.httpBody!)
+        precondition(summary.url?.path=="/v1/ai/cycle")
+        precondition(cycleFields == ["language":"en","trend":"longer","variation":"wide","history":"short"])
+        let focus=Data(#"{"version":1,"kind":"cycle","source":"deepseek","language":"en","focus":"trend"}"#.utf8)
+        precondition((try? bands.decode(focus)) == .trend)
+        precondition((try? bands.decode(Data(#"{"version":1,"kind":"cycle","source":"mock","language":"en","focus":"trend"}"#.utf8))) == nil)
         let health=try direct.healthRequest()
         precondition(health.url?.absoluteString==direct.origin+"/v1/ai/health")
         precondition(health.httpMethod=="GET" && health.httpBody==nil && !health.httpShouldHandleCookies)
@@ -107,7 +115,7 @@ enum AIChatChecks {
             precondition(AIChat.Question("Hi",context:[value],language:.english,tone:.warm,direct:true) == nil)
         }
         let longReply = "a < b\n" + String(repeating:"星",count:1900)
-        let goodReply = try JSONSerialization.data(withJSONObject:["version":1,"kind":"answer","source":"gemini","language":"en","tone":"warm","text":longReply])
+        let goodReply = try JSONSerialization.data(withJSONObject:["version":1,"kind":"answer","source":"deepseek","language":"en","tone":"warm","text":longReply])
         let parsed = try AIChat.parse(goodReply,status:200,for:directTask,pilotTone:.warm,direct:true)
         precondition(parsed.live && parsed.text == longReply)
         precondition((try? AIChat.parse(goodReply,status:428,for:directTask,pilotTone:.warm,direct:true)) == nil)

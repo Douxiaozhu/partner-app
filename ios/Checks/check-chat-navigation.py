@@ -56,7 +56,7 @@ print('PASS: internal chat before login, no access to local sources or session c
 
 direct=(app / 'GeminiChat.swift').read_text()
 assert 'AIChat.remote(.question(input),token:nil,pilot:pilot' in direct
-assert r'thread.turns.suffix(2).map(\.question)' in direct
+assert r'thread.turns.suffix(2).filter { $0.provider == "deepseek" }.map(\.question)' in direct
 assert 'list.prefix(20)' in direct and 'thread.turns.suffix(24)' in direct
 assert 'PhotosPickerItem' in direct and 'image:photo' in direct
 assert all(word not in direct for word in ['session?.token','CycleLog','DiaryStore','ContactChat','CLLocation','regionCode'])

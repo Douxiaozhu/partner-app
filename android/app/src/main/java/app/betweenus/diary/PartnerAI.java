@@ -257,7 +257,7 @@ final class PartnerAI {
         int health(AIChat.Pilot pilot)throws Exception{
             if(pilot==null||!pilot.direct)throw new Problem(403);
             long start=System.nanoTime();
-            byte[] body=exchange(pilot,null,null);
+            byte[] body=exchange(pilot,null,null,false);
             if(!java.util.Arrays.equals(body,"{\"ok\":true}".getBytes(StandardCharsets.UTF_8)))throw new Problem(0);
             return (int)Math.max(1,(System.nanoTime()-start)/1_000_000);
         }
@@ -265,12 +265,16 @@ final class PartnerAI {
             if(!request.direct())throw new Problem(403);
             String build=request.pilot.authorize(request,null);
             byte[] bytes=request.payload().toString().getBytes(StandardCharsets.UTF_8);
-            return request.parse(exchange(request.pilot,bytes,build),200);
+            return request.parse(exchange(request.pilot,bytes,build,false),200);
         }
-        private byte[] exchange(AIChat.Pilot pilot,byte[] bytes,String auth)throws Exception{
+        AIChat.Insight.Focus prioritize(AIChat.Pilot pilot,AIChat.Insight summary)throws Exception{
+            if(pilot==null||!pilot.direct)throw new Problem(403);
+            return summary.decode(exchange(pilot,summary.encode(),pilot.cycleHeader(),true));
+        }
+        private byte[] exchange(AIChat.Pilot pilot,byte[] bytes,String auth,boolean cycle)throws Exception{
             final boolean probe=bytes==null;
-            final int limit=probe?128:24576;
-            URL url=new URL(pilot.origin+(probe?"/v1/ai/health":"/v1/ai/ask"));
+            final int limit=probe?128:cycle?512:24576;
+            URL url=new URL(pilot.origin+(probe?"/v1/ai/health":cycle?"/v1/ai/cycle":"/v1/ai/ask"));
             synchronized(this){
                 check();
                 if(started)throw new IllegalStateException();

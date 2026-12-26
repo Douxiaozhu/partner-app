@@ -1,10 +1,12 @@
 # 伴侣 · Android
 
-**2.7.25-preview（68）内部真机测试版，未发布** · 原生 Java · 最低 Android 8.0（API 26）· 目标 API 36
+**2.7.26-preview（69）内部真机测试版，未发布** · 原生 Java · 最低 Android 8.0（API 26）· 目标 API 36
 
-[本版改动](RELEASE-2.7.25.md) · [历代版本和构建号](../docs/versions/README.md) · [配套 iPhone 工程](../ios/README.md) · [应用配置](app/build.gradle)
+[本版改动](RELEASE-2.7.26.md) · [历代版本和构建号](../docs/versions/README.md) · [配套 iPhone 工程](../ios/README.md) · [应用配置](app/build.gradle)
 
 华为设备需要支持 Android APK。先确认手机上已有应用的包名和签名，再选择构建方式。以下命令均从仓库根目录运行。
+
+2.7.26 新增[本机周期分析](../docs/testing/cycle-tracking.md)与[独立 DeepSeek 测试接口](../server/ai/DEEPSEEK.md)。正式调用默认关闭。
 
 ## 从源码构建
 
@@ -28,7 +30,7 @@ BETWEEN_APK_PACKAGE=app.betweenus.diary.preview \
 ```bash
 BETWEEN_APK_PACKAGE=app.betweenus.diary.polishpreview \
   BETWEEN_UNSIGNED_PREVIEW=1 \
-  bash android/build-apk.sh "$PWD/android/build/Partner-2.7.25-unsigned.apk"
+  bash android/build-apk.sh "$PWD/android/build/Partner-2.7.26-unsigned.apk"
 ```
 
 ## 保留旧版数据

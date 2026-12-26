@@ -66,9 +66,16 @@ public final class AndroidCyclePeer implements CycleSharing.Store {
             rows=new JSONArray(Files.readString(file));
             CycleSharing.Result state=service.sync(key,new CycleLog(),null);
             assert state.active&&state.otherDevice&&writes==0;
-            assert state.peer.days().size()==3;
+            assert state.peer.days().size()==4;
             assert state.peer.entry(LocalDate.ofEpochDay(18056)).test==2;
-            assert state.peer.estimate(state.peer.history(LocalDate.ofEpochDay(18060)),LocalDate.ofEpochDay(18060)).median==28;
+            LocalDate now=LocalDate.ofEpochDay(18060);
+            assert state.peer.estimate(state.peer.history(now),now).state==CycleLog.State.PAUSED;
+            CycleLog ordinary=new CycleLog(state.peer);
+            ordinary.set(LocalDate.ofEpochDay(18056),new CycleLog.Entry(3,301,1),now);
+            CycleLog.Estimate estimate=ordinary.estimate(ordinary.history(now),now);
+            assert estimate.median==28 && estimate.window.reference.toEpochDay()==18071;
+            assert estimate.window.first.toEpochDay()==18066;
+            assert state.peer.entry(LocalDate.ofEpochDay(18056)).test==2;
             put(scope,"stop");failID=CycleSharing.id(circle,space,"owner",0);
             try{service.sync(key,log,null);throw new AssertionError();}catch(IOException expected){}
             assert "stop".equals(get(scope));

@@ -670,7 +670,7 @@ struct AccountWelcomeView: View {
                         NavigationLink {
                             GeminiChat(allowRecords:false)
                         } label: {
-                            Label(L("Gemini 在线聊天"),systemImage:"bubble.left.and.bubble.right")
+                            Label(L("DeepSeek 在线聊天"),systemImage:"bubble.left.and.bubble.right")
                                 .font(.subheadline.weight(.medium)).frame(minHeight:44)
                         }
                         .accessibilityIdentifier("partner.account.directChat")

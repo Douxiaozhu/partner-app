@@ -26,7 +26,7 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
                 summary
                 if !diary.dates.isEmpty || !diary.plans.isEmpty || !diary.special.isEmpty || diary.profile.relationshipStart() != nil {
                     section("近期重点") { highlights }
@@ -37,13 +37,11 @@ struct HomeView: View {
                               icon: "sparkles", color: .indigo, linked: true)
                 }.buttonStyle(DiaryTileStyle())
                     .accessibilityIdentifier("partner.home.ai")
-                section("定位") {
-                    NavigationLink { ContactFeatureView(mode: .meetup) } label: {
-                        highlight(L("约会碰面"), detail: L("与另一半限时共享位置"),
-                                  footnote: L("默认不共享"), icon: "location.fill", color: .blue, linked: true)
-                    }.buttonStyle(DiaryTileStyle())
-                        .accessibilityIdentifier("partner.home.meet")
-                }
+                NavigationLink { ContactFeatureView(mode: .meetup) } label: {
+                    highlight(L("约会碰面"), detail: L("与另一半限时共享位置"),
+                              footnote: L("默认不共享"), icon: "location.fill", color: .blue, linked:true)
+                }.buttonStyle(DiaryTileStyle())
+                    .accessibilityIdentifier("partner.home.meet")
                 let recentPhotos = Array(diary.recentDatePhotos.prefix(12))
                 if !recentPhotos.isEmpty {
                     section("最近约会照片") { PhotoStrip(ids: recentPhotos) }
@@ -142,17 +140,22 @@ struct HomeView: View {
 
     private func highlight(_ title: String, detail: String, footnote: String,
                            icon: String, color: Color, linked: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                cardLabel(title, icon: icon, color: color)
+        HStack(alignment:typeSize.isAccessibilitySize ? .top : .center,spacing:13) {
+            Image(systemName:icon).font(.system(size:18,weight:.medium)).foregroundStyle(color)
+                .frame(width:40,height:40).background(color.opacity(0.12),in:RoundedRectangle(cornerRadius:13))
+                .accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.headline).foregroundStyle(.primary)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                if !footnote.isEmpty { Text(footnote).font(.footnote).foregroundStyle(.secondary) }
+            }.fixedSize(horizontal:false,vertical:true).multilineTextAlignment(.leading)
+            Group {
                 if linked {
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
             }
-            Text(detail).font(.headline).foregroundStyle(.primary)
-            if !footnote.isEmpty { Text(footnote).font(.subheadline).foregroundStyle(.secondary) }
         }
         .modifier(HealthSummarySurface())
         .accessibilityElement(children: .combine)
@@ -186,7 +189,7 @@ struct HomeView: View {
             Spacer(minLength: 8)
             Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary).accessibilityHidden(true)
-        }.frame(minHeight: 44).contentShape(Rectangle())
+        }.frame(minHeight: 50).contentShape(Rectangle())
     }
 
     private func cardLabel(_ text: String, icon: String, color: Color) -> some View {
@@ -300,7 +303,7 @@ struct HomeView: View {
             }
             let counts = visible.filter { $0 != .together && $0.spendingKind == nil }
             let columns = typeSize.isAccessibilitySize ? [GridItem(.flexible())] :
-                [GridItem(.adaptive(minimum: 140), spacing: 10, alignment: .top)]
+                [GridItem(.adaptive(minimum: typeSize >= .xxLarge ? 190 : 145), spacing: 10, alignment: .top)]
             if !counts.isEmpty {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(counts) { card in

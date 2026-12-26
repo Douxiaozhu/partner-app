@@ -671,7 +671,9 @@ public final class MainActivity extends Activity {
     }
     private void action(LinearLayout target,String title,Runnable next,boolean major){
         Button b=new Button(this);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(major?Color.WHITE:accent);
-        b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));b.setGravity(Gravity.CENTER);
+        b.setMinWidth(0);b.setMinimumWidth(0);
+        b.setSingleLine(false);b.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
         b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setStateListAnimator(null);
         b.setFontFeatureSettings("'tnum'");
         // Older callers used a full-width plus as text. Retain the action but use the actual vector.
@@ -704,29 +706,31 @@ public final class MainActivity extends Activity {
         LinearLayout group;
         View last=target.getChildCount()==0?null:target.getChildAt(target.getChildCount()-1);
         if(last instanceof LinearLayout && last.getTag()==ENTRY_GROUP){
-            group=(LinearLayout)last;group.addView(hairline(56));
+            group=(LinearLayout)last;group.addView(hairline(60));
         }else{
             group=column();group.setTag(ENTRY_GROUP);group.setBackground(round(paper,18));group.setClipToOutline(true);
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
             params.bottomMargin=dp(6);target.addView(group,params);
         }
-        LinearLayout item=row();item.setMinimumHeight(dp(48));item.setPadding(dp(14),dp(10),dp(14),dp(10));
+        LinearLayout item=row();item.setMinimumHeight(dp(sub==null||sub.isEmpty()?52:68));item.setPaddingRelative(dp(14),dp(11),dp(14),dp(11));
         group.addView(item,new LinearLayout.LayoutParams(-1,-2));
-        FrameLayout badge=new FrameLayout(this);badge.setBackground(round(soft,8));
-        LinearLayout.LayoutParams badgeParams=new LinearLayout.LayoutParams(dp(30),dp(30));badgeParams.setMarginEnd(dp(12));
+        FrameLayout badge=new FrameLayout(this);badge.setBackground(round(soft,10));
+        LinearLayout.LayoutParams badgeParams=new LinearLayout.LayoutParams(dp(34),dp(34));badgeParams.setMarginEnd(dp(12));
         item.addView(badge,badgeParams);
         badge.addView(icon(iconId==0?R.drawable.ic_journal:iconId,accent,18),
                 new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));
         LinearLayout words=column();words.setMinimumWidth(0);
         words.addView(label(title,16,ink,true));
         TextView subtitle=sub!=null&&!sub.isEmpty()?label(sub,13,muted,false):null;
-        if(subtitle!=null)words.addView(subtitle);
+        if(subtitle!=null){gap(words,3);words.addView(subtitle);}
         item.addView(words,new LinearLayout.LayoutParams(0,-2,1));
         if(next!=null){
             ImageView arrow=icon(R.drawable.ic_chevron,night?0xFF727278:0xFFA2A2AA,14);
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(14),dp(14));params.setMarginStart(dp(8));
             item.addView(arrow,params);touch(item,Color.TRANSPARENT,0);
-            item.setFocusable(true);item.setClickable(true);item.setOnClickListener(v->next.run());
+            item.setFocusable(true);item.setClickable(true);
+            if(Build.VERSION.SDK_INT>=28)item.setScreenReaderFocusable(true);
+            item.setOnClickListener(v->next.run());
         }
         return subtitle;
     }
@@ -1243,8 +1247,9 @@ public final class MainActivity extends Activity {
         backupPrompt(content,now);
         java.util.EnumSet<HomeSummary.Card> visible=visibleSummary();
         gap(content,8);
-        boolean stack=getResources().getConfiguration().fontScale>=1.3f||
-            getResources().getConfiguration().screenWidthDp<350;
+        android.content.res.Configuration layout=getResources().getConfiguration();
+        boolean stack=layout.fontScale>=1.3f||layout.screenWidthDp<350 ||
+            Math.max(t("记录约会").length(),t("安排约会").length())*9*layout.fontScale+55>(layout.screenWidthDp-48)/2;
         if(visible.isEmpty())emptyState(content,R.drawable.ic_chart,t("还没有显示的摘要"),t("选择想在首页看到的卡片。"),t("编辑摘要"),this::editHomeSummary);
         if(visible.contains(HomeSummary.Card.TOGETHER)) {
             JSONObject p=model.profile();HomeSummary.Together together=new HomeSummary.Together(model,now,zone);
@@ -1483,7 +1488,7 @@ public final class MainActivity extends Activity {
                 modes.add(mode); rows.add((mode==channel && pilot==null?"✓  ":"")+t(mode.title));
             }
             boolean privateBuild=build!=null || invite()!=null;
-            if(privateBuild)rows.add((asking()?"✓  ":"")+t(build!=null?"Gemini 在线聊天":"Gemini 私人内测"));
+            if(privateBuild)rows.add((asking()?"✓  ":"")+t(build!=null?"DeepSeek 在线聊天":"Gemini 私人内测"));
             if(build==null)rows.add((pilot!=null && !pilot.automatic?"✓  ":"")+t("按设备授权（美国或日本）"));
             boolean offlinePreview=build==null && channel!=AIChat.Channel.ORIGINAL;
             if(offlinePreview)rows.add(t("离线预览原文"));
@@ -1670,9 +1675,9 @@ public final class MainActivity extends Activity {
                 bottom.addView(cell,-1,-2);gap(bottom,10);
             }
             if(pilot!=null) {
-                if(pilot.direct)hint(bottom,t("仅限在美国或日本的成年开发人员内测。"));
+                if(pilot.direct)hint(bottom,t("经 Cloudflare 发给 DeepSeek。请勿发送私人内容。"));
                 else if(pilot.automatic)hint(bottom,t("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"));
-                hint(bottom,t(asking()?"Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。":
+                if(!pilot.direct)hint(bottom,t(asking()?"Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。":
                     "Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"));
             } else if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("原文发送尚未启用。本机回复不会把文字传给 Gemini。"));
         }
@@ -1681,7 +1686,7 @@ public final class MainActivity extends Activity {
         }
         void refresh() {
             updateTone();
-            notice.setText((pilot==null?t(channel.title):pilot.direct?t("Gemini 在线聊天"):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+"\n"+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
+            notice.setText((pilot==null?t(channel.title):pilot.direct?t("DeepSeek 在线聊天"):pilot.automatic?t("Gemini 私人内测"):t("Gemini 免费内测"))+"\n"+t(channel==AIChat.Channel.LOCAL?"本机模式只识别常见话题，退出页面后对话清空。":
                 asking()?"发送本次提问和最近两条问题。请勿输入私人信息。":
                 channel==AIChat.Channel.GUIDED?"只发送通用选项，原文留在本机。":
                 "只有确认过的原文会发给 Gemini。退出本页会清空对话。"));
@@ -1809,7 +1814,7 @@ public final class MainActivity extends Activity {
                             history.add(new AIChat.Pair(question,reply.text));
                             if(history.size()>3)history.remove(0);
                         }
-                        bubble(reply.text,reply.live?"Gemini":t("本机模拟回复"));
+                        bubble(reply.text,reply.live?(request.direct()?"DeepSeek":"Gemini"):t("本机模拟回复"));
                     }
                     refresh();
                 });
@@ -2032,7 +2037,7 @@ public final class MainActivity extends Activity {
         d.setTint(primary?Color.WHITE:accent);d.setBounds(0,0,dp(17),dp(17));
         android.text.SpannableString caption=new android.text.SpannableString("  "+title);
         caption.setSpan(new android.text.style.ImageSpan(d,android.text.style.ImageSpan.ALIGN_BASELINE),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        button.setText(caption);button.setContentDescription(title);
+        button.setText(caption);button.setContentDescription(title);button.setGravity(Gravity.CENTER);button.setSingleLine(false);
         button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         touch(button,primary?diaryColor.primary:paper,28);
         LinearLayout.LayoutParams lp=stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
