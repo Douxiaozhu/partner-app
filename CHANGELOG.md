@@ -1,4 +1,13 @@
 # 《伴侣》版本史
+## 版本入口 · 2026-12-26
+
+- **[2.7.26 内测源码](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source)**　iPhone 65 与 Android 69。加入本机周期估算、可选的 DeepSeek 测试接口与聊天管理。[五语言改动说明](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md)
+- **[2.7.12 公开预览](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)**　iPhone 51 与 Android 55，已于 2026-12-23 发布 Xcode 工程和 Android 未签名包。
+- **[1.0 至 2.7.26 版本总表](docs/catalog/README.md)**　按版本和构建号查找[源码](docs/catalog/sources.csv)、[历史附件](docs/catalog/downloads.md)与[校验值](docs/catalog/assets.csv)。
+
+以下保留各阶段的原始说明。“尚未发布”指记录当时的开发状态。下载请使用上方对应链接。
+
+---
 
 从早期「我们的时光」到「伴侣」2.7.12 开发版，按演进阶段和各平台版本号由旧到新整理。早期两端各自编号，**iOS 1.12 与 Android 2.1 是同期测试线，并不是漏掉一串版本**。同名 APK 也可能是不同构建，安卓以包名、versionCode 和签名识别。
 

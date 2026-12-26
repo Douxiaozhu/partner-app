@@ -6,6 +6,12 @@
 
 [下载预览版](https://github.com/Douxiaozhu/partner-app/releases) · [版本记录](CHANGELOG.md) · [构建与测试](CONTRIBUTING.md) · [反馈问题](https://github.com/Douxiaozhu/partner-app/issues/new/choose)
 
+**[项目首页 / Partner](.github/README.md)** · [所有版本 / All versions](docs/catalog/README.md) · [历史下载 / Downloads](docs/catalog/downloads.md) · [校验清单 / SHA-256](docs/catalog/assets.csv)
+
+| 公开预览 / Public preview | 内测源码 / Test source |
+| --- | --- |
+| [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) · iPhone 51 / Android 55 | [2.7.26](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) · iPhone 65 / Android 69 |
+
 | 聊天首页 | 双人对话 | 共同相册 |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/ios-2.6.8/hub.jpg" width="224" alt="聊天首页的双人对话与相册入口"> | <img src="docs/screenshots/ios-2.6.8/chat.jpg" width="224" alt="使用虚构内容展示的双人对话"> | <img src="docs/screenshots/ios-2.6.8/album.jpg" width="224" alt="六张示例图片组成的相册"> |
@@ -13,6 +19,7 @@
 [演示截图](docs/screenshots/ios-2.6.8/README.md)来自 iPhone 2.6.8 模拟器，使用虚构数据。
 
 ## 简体中文
+> **[2.7.12 公开预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)已发布。** 请从发布页获取 iPhone 工程和 Android 未签名包。下方保留当时的开发说明，其中的发布状态与下载表是历史记录。
 
 ### 下载或自己构建
 
@@ -53,6 +60,7 @@
 ---
 
 ## 繁體中文
+> **[2.7.12 公開預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)已發布。** 下方保留開發時的說明。請從發布頁下載 Xcode 專案與未簽署的 Android 體驗包。
 
 此分支是 2.7.12 開發版，尚未發行。下方 2.7.8 連結指向歷史預覽版，兩部實機的更新與同步仍待驗證。
 
@@ -88,6 +96,7 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 ---
 
 ## English
+> **[Preview 2.7.12 is available](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview).** Get the Xcode project and unsigned Android package from the release page. The release status and links below reflect the earlier development period.
 
 This branch contains the unreleased 2.7.12 clients. The 2.7.8 links below are for an earlier preview. In-place upgrades and sync on two physical phones still need testing.
 
@@ -123,6 +132,7 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 ---
 
 ## 日本語
+> **[2.7.12 のプレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)を公開しました。** Xcode プロジェクトと未署名の Android パッケージは公開ページから入手できます。以下は開発当時の記録です。
 
 このブランチは未リリースの開発版 2.7.12 です。下の 2.7.8 は以前のプレビュー版です。実機 2 台での上書き更新と同期は引き続き検証が必要です。
 
@@ -158,6 +168,7 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 ---
 
 ## 한국어
+> **[2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)가 공개됐어요.** Xcode 프로젝트와 서명되지 않은 Android 패키지는 공개 페이지에서 받으세요. 아래 배포 정보는 개발 당시의 기록이에요.
 
 이 브랜치는 아직 출시되지 않은 2.7.12 개발 버전입니다. 아래 2.7.8 링크는 이전 미리보기 버전입니다. 실제 기기 두 대에서 업데이트와 동기화를 추가로 확인해야 합니다.
 

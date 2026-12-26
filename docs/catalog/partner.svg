@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="332" viewBox="0 0 1200 332" role="img" aria-labelledby="title details">
+  <title id="title">伴侣 · Partner</title>
+  <desc id="details">照片、日历和两枚相连的爱心，记录两个人约会的日子。</desc>
+  <defs>
+    <linearGradient id="paper" x2="1" y2="0.4">
+      <stop stop-color="#fff8f1"/>
+      <stop offset=".6" stop-color="#ffeae6"/>
+      <stop offset="1" stop-color="#ffd9d7"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".2" y2="1">
+      <stop stop-color="#abc8de"/>
+      <stop offset=".6" stop-color="#f8dfcd"/>
+      <stop offset="1" stop-color="#ffb4a0"/>
+    </linearGradient>
+    <linearGradient id="red" x2=".74" y2="1">
+      <stop stop-color="#ff715c"/>
+      <stop offset="1" stop-color="#dc3456"/>
+    </linearGradient>
+    <clipPath id="edge"><rect width="1200" height="332" rx="34"/></clipPath>
+    <clipPath id="picture"><rect x="14" y="14" width="196" height="180" rx="9"/></clipPath>
+    <path id="heart" d="M0 20C-7 13-23 4-23-8c0-13 15-18 23-7C8-26 23-21 23-8 23 4 7 13 0 20Z"/>
+    <path id="spark" d="M0-14Q1-1 12 0 1 1 0 14-1 1-12 0-1-1 0-14"/>
+    <g id="dotrow" fill="#c9b2b1">
+      <circle cx="0" r="5"/><circle cx="24" r="5"/><circle cx="48" r="5"/>
+      <circle cx="72" r="5"/><circle cx="96" r="5"/>
+    </g>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="1200" height="332" fill="url(#paper)"/>
+    <circle cx="1138" cy="330" r="258" fill="#fff2eb" opacity=".52"/>
+    <circle cx="779" cy="52" r="278" fill="#fff3ec" opacity=".48"/>
+    <path d="M-8 307C128 284 216 320 338 307S533 241 607 247c80 9 60 59 27 44-59-31 54-154 173-106S1079 350 1214 154" fill="none" stroke="#e79993" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="6 12"/>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+      <text x="68" y="165" fill="#492638" font-size="90" font-weight="700" letter-spacing="1">伴侣</text>
+      <text x="279" y="164" fill="#c73453" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="81" font-weight="700" letter-spacing="-3">Partner</text>
+      <text x="73" y="227" fill="#754753" font-size="30" font-weight="500" letter-spacing="1">两个人的日常，记在同一本手帐里。</text>
+    </g>
+    <use href="#heart" transform="translate(625 85) rotate(12) scale(.68)" fill="url(#red)"/>
+    <use href="#spark" transform="translate(686 130)" fill="#eb9a47"/>
+    <use href="#spark" transform="translate(1107 82) scale(.9)" fill="#fff"/>
+    <use href="#spark" transform="translate(1137 117) scale(.55)" fill="#d95762"/>
+    <use href="#spark" transform="translate(773 303) scale(.7)" fill="#fff"/>
+    <g transform="translate(718 55) rotate(-10 110 114)">
+      <rect x="3" y="13" width="225" height="231" rx="19" fill="#7f3550" opacity=".09"/>
+      <rect x="1" y="6" width="224" height="231" rx="18" fill="#8b4755" opacity=".08"/>
+      <rect width="224" height="231" rx="18" fill="#fffdf8"/>
+      <g clip-path="url(#picture)">
+        <rect x="14" y="14" width="196" height="180" fill="url(#sky)"/>
+        <circle cx="145" cy="81" r="26" fill="#fff3bc"/>
+        <path d="M0 132 61 86Q70 80 80 90l31 29 17-10q8-5 17 1l38 22 49-4v72H0" fill="#898db2"/>
+        <path d="M10 154Q75 147 128 118T230 98v109H0" fill="#527989"/>
+        <path d="M0 141q58-13 109 3t120-6v60H0" fill="#90b0b6"/>
+        <path d="M109 154h44m-80 11h22m27 0h39m-49 9h26" stroke="#fff5c9" stroke-width="4" stroke-linecap="round"/>
+        <path d="M0 163Q72 155 141 204H0" fill="#365568"/>
+        <path d="M43 58q8-4 15 3 5-8 14-7m6-14q5-3 10 2 5-6 11-5" fill="none" stroke="#fff" stroke-width="3.3" stroke-linecap="round"/>
+      </g>
+      <use href="#heart" transform="translate(110 213) scale(.39)" fill="#ed5c63"/>
+      <rect x="67" y="-10" width="90" height="29" rx="3" transform="rotate(-4 110 0)" fill="#f8cd7f" opacity=".78"/>
+    </g>
+    <g transform="translate(921 113) rotate(10 83 79)">
+      <rect x="4" y="10" width="167" height="157" rx="25" fill="#8b4755" opacity=".13"/>
+      <rect y="4" width="166" height="157" rx="24" fill="#ecc8c4"/>
+      <rect width="166" height="157" rx="24" fill="#fffdfa"/>
+      <path d="M0 45V24Q0 0 24 0H142Q166 0 166 24V45Z" fill="url(#red)"/>
+      <path d="M42-8V14M124-8V14" stroke="#7d4451" stroke-width="11" stroke-linecap="round"/>
+      <use href="#dotrow" x="35" y="73"/>
+      <use href="#dotrow" x="35" y="99"/>
+      <use href="#dotrow" x="35" y="125"/>
+      <circle cx="107" cy="99" r="18" fill="#fff0ed"/>
+      <use href="#heart" transform="translate(107 100) scale(.6)" fill="#ec4658"/>
+    </g>
+    <use href="#heart" transform="translate(1000 62) rotate(17) scale(.94)" fill="url(#red)"/>
+    <use href="#heart" transform="translate(1038 52) rotate(-9) scale(.52)" fill="#ff967d"/>
+  </g>
+</svg>
