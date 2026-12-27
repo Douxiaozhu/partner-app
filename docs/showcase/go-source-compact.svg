@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="244" height="140" viewBox="0 0 244 140" role="img" aria-labelledby="title">
+  <title id="title">内测源码</title>
+  <defs>
+    <linearGradient id="fill" x2="0" y2="1">
+      <stop stop-color="#f6f5ff"/>
+      <stop offset="1" stop-color="#e7e6ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="3" rx="61" width="240" height="135" fill="#8586b7" opacity=".14"/>
+  <rect x="1" y="1" rx="61" width="242" height="135" fill="url(#fill)" stroke="#8586b7" stroke-width="1.5" stroke-opacity=".42"/>
+  <rect x="3" y="2" rx="59" width="238" height="131" fill="none" stroke="white" stroke-width="2" stroke-opacity=".31"/>
+  <path transform="translate(25 53)" d="m10 8-8 8 8 8M22 8l8 8-8 8M19 3l-6 26" stroke="#3f429c" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="149" y="81" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="37" font-weight="650" fill="#3f429c">内测源码</text>
+</svg>

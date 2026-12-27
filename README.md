@@ -4,31 +4,33 @@
 
 [简体中文](#简体中文)　[繁體中文](#繁體中文)　[English](#english)　[日本語](#日本語)　[한국어](#한국어)
 
-[下载预览版](https://github.com/Douxiaozhu/partner-app/releases) · [版本记录](CHANGELOG.md) · [构建与测试](CONTRIBUTING.md) · [反馈问题](https://github.com/Douxiaozhu/partner-app/issues/new/choose)
+[下载公开预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) · [版本记录](CHANGELOG.md) · [构建与测试](CONTRIBUTING.md) · [反馈问题](https://github.com/Douxiaozhu/partner-app/issues/new/choose)
 
 **[项目首页 / Partner](.github/README.md)** · [界面图册 / Screenshots](docs/showcase/README.md) · [所有版本 / All versions](docs/catalog/README.md) · [历史下载 / Downloads](docs/catalog/downloads.md) · [校验清单 / SHA-256](docs/catalog/assets.csv)
 
 | 公开预览 / Public preview | 内测源码 / Test source |
 | --- | --- |
-| [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) · iPhone 51 / Android 55 | [2.7.26](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) · iPhone 65 / Android 69 |
+| [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) · iPhone 51 / Android 55 | [2.7.27](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) · iPhone 66 / Android 70 |
 
-| 聊天首页 | 双人对话 | 共同相册 |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/ios-2.6.8/hub.jpg" width="224" alt="聊天首页的双人对话与相册入口"> | <img src="docs/screenshots/ios-2.6.8/chat.jpg" width="224" alt="使用虚构内容展示的双人对话"> | <img src="docs/screenshots/ios-2.6.8/album.jpg" width="224" alt="六张示例图片组成的相册"> |
+<a href="docs/showcase/README.md"><picture>
+    <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/showcase/small-dark.png">
+    <source media="(max-width: 540px)" srcset="docs/showcase/small-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/cover-dark.png">
+    <img src="docs/showcase/cover-light.png" width="100%" alt="伴侣 Partner · 两个人，一本手帐。iPhone 与 Android 双端，支持五种语言。画面为 2.7.27 内测版首页和共享页。">
+  </picture></a>
 
-[演示截图](docs/screenshots/ios-2.6.8/README.md)来自 iPhone 2.6.8 模拟器，使用虚构数据。
+上图为 [2.7.27 内测版](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) 的模拟器画面，使用虚构资料。[新版图册](docs/showcase/README.md) · [2.6.8 历史截图](docs/screenshots/ios-2.6.8/README.md)
 
 ## 简体中文
-> **[2.7.12 公开预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)已发布。** 请从发布页获取 iPhone 工程和 Android 未签名包。下方保留当时的开发说明，其中的发布状态与下载表是历史记录。
 
-### 下载或自己构建
+### 下载与构建
 
-**当前分支为 2.7.12 开发版，尚未发布。** 表中可下载的两个文件均来自 [2.7.8 预览版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.8-preview)，不包含本轮重连修复。已装更高版本请勿降级。
+[公开预览版 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 提供下面两个 ZIP 文件。查看新版首页、共享和日期编辑，请打开 [2.7.27 内测源码](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) 或[界面图册](docs/showcase/README.md)。已安装较高版本的设备请保留现有应用。
 
-| 平台 | 已发布的 2.7.8 | 2.7.12 客户端源码 |
+| 平台 | 2.7.12 公开预览 | 构建与版本说明 |
 | --- | --- | --- |
-| iPhone · iOS 26+ | [Xcode 工程 ZIP](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-iPhone-2.7.8-Xcode.zip) | [原版 51 · 构建指南](ios/README.md) · [更新说明](ios/RELEASE-2.7.12.md) |
-| Android 8+ · 含可安装 APK 的华为设备 | [伴侣·体验 APK](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.8-preview/Partner-Android-2.7.8-Preview.apk) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
+| iPhone · iOS 26+ | [Xcode 工程 ZIP](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-iPhone-2.7.12-51-Xcode-QA.zip) | [原版 51 · 构建指南](ios/README.md) · [更新说明](ios/RELEASE-2.7.12.md) |
+| Android 8+ · 含可安装 APK 的华为设备 | [未签名 APK 压缩包](https://github.com/Douxiaozhu/partner-app/releases/download/v2.7.12-preview/Partner-Huawei-2.7.12-preview-55-unsigned-QA.zip) | [体验版 55 · 构建指南](android/README.md) · [更新说明](android/RELEASE-2.7.12.md) |
 
 > 升级前导出本地备份，单独保存恢复密钥。Android 覆盖升级需要原包名和原签名。iPhone 需要在 Mac 上用原 Team 与 Bundle ID 签名。若出现签名冲突或要求卸载，请停止安装并保留旧应用。
 
@@ -60,9 +62,8 @@
 ---
 
 ## 繁體中文
-> **[2.7.12 公開預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)已發布。** 下方保留開發時的說明。請從發布頁下載 Xcode 專案與未簽署的 Android 體驗包。
 
-此分支是 2.7.12 開發版，尚未發行。下方 2.7.8 連結指向歷史預覽版，兩部實機的更新與同步仍待驗證。
+[2.7.12 公開預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 提供 Xcode 專案與未簽署的 Android 體驗包。[2.7.27 內測原始碼](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) 包含新首頁、共享頁和日期選擇器。[介面圖集](docs/showcase/README.md)使用虛構資料。
 
 ### 伴侶：兩個人的生活手帳
 
@@ -91,14 +92,13 @@ iPhone 和 Android 都支援簡體中文、繁體中文、英文、日文和韓�
 - **iPhone：**[原生 SwiftUI / SwiftData 工程](ios/BetweenUs.xcodeproj)，需要含 iOS 26 或以上 SDK 的 Xcode。模擬器可先跑；實機需自行簽署，覆蓋舊版須沿用 Team 和 Bundle ID。
 - **Android：**[原生 Java 工程](android/) 最低 API 26，可用 Android Studio 或 [建置腳本](android/build-apk.sh)。舊 APK 的套件名稱與簽章不同時，請勿覆蓋；先匯出備份。
 - **後端：**[server/](server/) 含帳號、配對、同步服務的歷史原始碼，以及聊天與碰面定位 Worker 快照；不包括線上資料庫。
-- **版本：**[2.7.8 iOS](ios/RELEASE-2.7.8.md) · [2.7.8 Android](android/RELEASE-2.7.8.md) · [各版下載](https://github.com/Douxiaozhu/partner-app/releases) · [詳細更新史（簡體中文）](CHANGELOG.md)。這是原始碼與歷史版本頁，不是 App Store 或 Google Play 上架；個人簽署的 IPA 不公開。2.7.4 的回歸檢查通過，Android 簽章已核對，iPhone 完成模擬器建置，尚未驗證兩支實機之間的完整同步流程。
+- [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [各版下載](docs/catalog/downloads.md)　請沿用原來的簽署身分，更新前先備份。
 
 ---
 
 ## English
-> **[Preview 2.7.12 is available](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview).** Get the Xcode project and unsigned Android package from the release page. The release status and links below reflect the earlier development period.
 
-This branch contains the unreleased 2.7.12 clients. The 2.7.8 links below are for an earlier preview. In-place upgrades and sync on two physical phones still need testing.
+The [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) includes an Xcode project and an unsigned Android package. See the new Home, Shared and date controls in the [2.7.27 source](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) or [gallery](docs/showcase/README.md). The screenshots use fictional records.
 
 ### Partner: a journal for two
 
@@ -127,14 +127,13 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 - **iPhone:** Open the [SwiftUI / SwiftData project](ios/BetweenUs.xcodeproj) in Xcode with the iOS 26 SDK or later. Run on a simulator first, or sign the app for your own device. To update an existing installation, keep the same signing team and bundle ID.
 - **Android:** Open the [native Java project](android/) in Android Studio or use the [build script](android/build-apk.sh). The minimum is API 26. Back up first and check the package name and signing certificate before installing over an older APK.
 - **Backend:** [Server archives](server/) contain historical account, pairing, and journal-sync code and a snapshot of the chat/meetup Worker. They do not contain the production database.
-- **Releases:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [Version downloads](https://github.com/Douxiaozhu/partner-app/releases) · [Detailed changelog in Simplified Chinese](CHANGELOG.md). This is a source repository with historical downloads, not an App Store or Google Play listing. Device-signed IPAs are not published. Both 2.7.4 regression suites passed; Android signing and the iPhone simulator build were verified; end-to-end sync between two physical phones has not been verified.
+- [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [All downloads](docs/catalog/downloads.md)　Back up first and keep the original signing identity when updating.
 
 ---
 
 ## 日本語
-> **[2.7.12 のプレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)を公開しました。** Xcode プロジェクトと未署名の Android パッケージは公開ページから入手できます。以下は開発当時の記録です。
 
-このブランチは未リリースの開発版 2.7.12 です。下の 2.7.8 は以前のプレビュー版です。実機 2 台での上書き更新と同期は引き続き検証が必要です。
+[公開プレビュー 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には Xcode プロジェクトと未署名の Android パッケージが含まれます。新しいホーム、共有画面、日付の選択画面は [2.7.27 のソース](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) と[画面集](docs/showcase/README.md)で確認できます。画面内の記録は架空のものです。
 
 ### パートナー：ふたりの日々を残す記録アプリ
 
@@ -163,14 +162,13 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 - **iPhone：**[SwiftUI / SwiftData の Xcode プロジェクト](ios/BetweenUs.xcodeproj) を iOS 26 以降の SDK がある Xcode で開きます。シミュレータで試すことができます。実機には自身の署名が必要で、上書き時は同じ Team と Bundle ID を使います。
 - **Android：**[Java プロジェクト](android/) を Android Studio で開くか、[ビルドスクリプト](android/build-apk.sh) を使います。最小 API は26です。上書き前にバックアップをとり、パッケージ名と署名証明書を確認してください。
 - **サーバー：**[server/](server/) にアカウント、連携、記録同期の過去のソースと、チャット・待ち合わせ用 Worker のスナップショットがあります。本番データベースの内容は含みません。
-- **バージョン：**[iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [バージョン別ダウンロード](https://github.com/Douxiaozhu/partner-app/releases) · [変更履歴（簡体字中国語）](CHANGELOG.md)。ストア配信ページではなく、端末用に署名された個人向け IPA は公開していません。2.7.4 の回帰チェック、Android の署名検証、iPhone のシミュレータビルドが完了しましたが、2台の実機間での全同期は未検証です。
+- [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [ダウンロード一覧](docs/catalog/downloads.md)　更新前にバックアップを取り、元の署名を使用してください。
 
 ---
 
 ## 한국어
-> **[2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)가 공개됐어요.** Xcode 프로젝트와 서명되지 않은 Android 패키지는 공개 페이지에서 받으세요. 아래 배포 정보는 개발 당시의 기록이에요.
 
-이 브랜치는 아직 출시되지 않은 2.7.12 개발 버전입니다. 아래 2.7.8 링크는 이전 미리보기 버전입니다. 실제 기기 두 대에서 업데이트와 동기화를 추가로 확인해야 합니다.
+[공개 미리보기 2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 Xcode 프로젝트와 서명되지 않은 Android 패키지가 포함돼요. 새로운 홈 화면과 공유 화면, 날짜 선택기는 [2.7.27 소스](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022)와 [화면 모음](docs/showcase/README.md)에서 확인하세요. 예시 기록은 모두 가상 데이터예요.
 
 ### 연인: 두 사람의 일상을 기록하는 앱
 
@@ -199,7 +197,7 @@ iPhone과 Android 모두 중국어 간체·번체, 영어, 일본어, 한국어�
 - **iPhone:** iOS 26 이상 SDK가 설치된 Xcode에서 [SwiftUI / SwiftData 프로젝트](ios/BetweenUs.xcodeproj)를 엽니다. 시뮬레이터에서 먼저 실행할 수 있고, 실제 기기에 설치하려면 직접 서명해야 합니다. 기존 앱을 업데이트할 때는 같은 팀과 번들 ID를 사용하세요.
 - **Android:** Android Studio에서 [Java 프로젝트](android/)를 열거나 [빌드 스크립트](android/build-apk.sh)를 사용합니다. 최소 버전은 API 26입니다. 이전 앱에 덮어쓰기 전에 백업하고 패키지 이름과 서명 인증서를 확인하세요.
 - **서버:** [server/](server/)에는 계정, 연결, 기록 동기화의 이전 소스와 채팅·만남 위치 기능의 Worker 스냅샷이 있습니다. 운영 데이터베이스는 포함하지 않습니다.
-- **버전:** [iOS 2.7.8](ios/RELEASE-2.7.8.md) · [Android 2.7.8](android/RELEASE-2.7.8.md) · [버전별 다운로드](https://github.com/Douxiaozhu/partner-app/releases) · [변경 이력(중국어 간체)](CHANGELOG.md). 앱 스토어 등록 페이지가 아니며 개인 기기용으로 서명된 IPA는 공개하지 않습니다. 2.7.4는 회귀 검사, Android 서명과 iPhone 시뮬레이터 빌드를 확인했지만 두 대의 실제 휴대전화 사이의 전체 동기화는 검증하지 않았습니다.
+- [iOS 2.7.12](ios/RELEASE-2.7.12.md) · [Android 2.7.12](android/RELEASE-2.7.12.md) · [전체 다운로드](docs/catalog/downloads.md)　업데이트 전에 백업하고 기존 서명을 유지하세요.
 
 
 [iPhone 2.6.8 · Screenshots / 界面截图](docs/screenshots/ios-2.6.8/README.md) · [Release notes / 版本说明](ios/RELEASE-2.6.8.md)

@@ -2,16 +2,16 @@
 
 # 伴侣 · Partner 版本总表
 
-[返回首页](../../.github/README.md)　·　[界面图册](../showcase/README.md)　·　[公开预览](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)　·　[下载文件](downloads.md)　·　[源码清单](sources.csv)　·　[变更记录](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/CHANGELOG.md)
+[返回首页](../../.github/README.md)　·　[界面图册](../showcase/README.md)　·　[公开预览](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)　·　[下载文件](downloads.md)　·　[源码清单](sources.csv)　·　[变更记录](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/CHANGELOG.md)
 
 <a name="overview"></a>
 
-从 **1.0 到 2.7.26**，这里收录了 52 条 GitHub 发布记录与 17 个只有源码的版本。发布记录包含一次历史合辑和一个独立的 Media Lab 测试版。
+从 **1.0 到 2.7.27**，这里收录了 52 条 GitHub 发布记录与 18 个只有源码的版本。发布记录包含一次历史合辑和一个独立的 Media Lab 测试版。
 
 | 想找什么 | 从这里开始 |
 | --- | --- |
 | 获取公开预览版 | [2.7.12 发布页](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) · [iPhone 51 与 Android 55](downloads.md#preview) |
-| 查看内测源码 | [2.7.13 至 2.7.26](#qa) · [2.7.26 源码 ZIP](https://github.com/Douxiaozhu/partner-app/archive/189f5750a73600605d9ab41391ec10fffa6fcca1.zip) · [DeepSeek 配置](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/server/ai/DEEPSEEK.md) |
+| 查看内测源码 | [2.7.13 至 2.7.27](#qa) · [2.7.27 源码 ZIP](https://github.com/Douxiaozhu/partner-app/archive/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022.zip) · [DeepSeek 配置](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/server/ai/DEEPSEEK.md) |
 | 找较早的版本 | [2.7.9 至 2.7.12](#paired) · [2.7.0 至 2.7.8](#chat) · [2.6](#sync) · [2.0 至 2.5](#account) · [1.x](#journal) |
 | 核对文件 | [按平台浏览 128 个公开附件](downloads.md) · [文件大小与 SHA-256](assets.csv) · [早期合辑内部清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md) |
 
@@ -20,21 +20,22 @@
 <details>
 <summary>繁體中文 · English · 日本語 · 한국어</summary>
 
-- **繁體中文**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 是公開預覽版，2.7.13 至 2.7.26 提供原始碼。按版本號查看介紹，按建置編號查看各平台說明。舊版本請優先下載具名附件。
-- **English**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) is the public preview. Versions 2.7.13–2.7.26 are source snapshots. Select a version for its overview, a build number for notes or ZIP for the original source. Prefer named attachments for older releases.
+- **繁體中文**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 是公開預覽版，2.7.13 至 2.7.27 提供原始碼。按版本號查看介紹，按建置編號查看各平台說明。舊版本請優先下載具名附件。
+- **English**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) is the public preview. Versions 2.7.13–2.7.27 are source snapshots. Select a version for its overview, a build number for notes or ZIP for the original source. Prefer named attachments for older releases.
 - **日本語**　公開プレビューは [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) です。2.7.13 以降はテスト用ソースを掲載しています。バージョン番号から概要、ビルド番号から各端末向けの説明を確認できます。
-- **한국어**　공개 미리보기는 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)예요. 2.7.13부터 2.7.26까지는 테스트 소스를 제공해요. 버전 번호를 누르면 개요가, 빌드 번호를 누르면 플랫폼별 설명이 열려요.
+- **한국어**　공개 미리보기는 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)예요. 2.7.13부터 2.7.27까지는 테스트 소스를 제공해요. 버전 번호를 누르면 개요가, 빌드 번호를 누르면 플랫폼별 설명이 열려요.
 
 </details>
 
 <a name="qa"></a>
 
-## 2.7.13 – 2.7.26 · 内测源码 / Test source
+## 2.7.13 – 2.7.27 · 内测源码 / Test source
 
-点版本号进入归档，点构建号看当版说明。**ZIP** 固定到原始提交，保留该版源码。归档分支另附一页导航。各版使用当时的服务配置，旧模型与网络入口可能已不可用。源码不含私有内测授权和模型密钥。
+点版本号看源码介绍，点构建号看当版说明。**ZIP** 固定到原始提交，保留该版源码。归档分支另附一页导航。各版使用当时的服务配置，旧模型与网络入口可能已不可用。源码不含私有内测授权和模型密钥。
 
 | 版本 / Version | iPhone | Android | 主要变化 / Highlights | 原始源码 / Source |
 | --- | ---: | ---: | --- | --- |
+| [2.7.27](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) | [66](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/ios/RELEASE-2.7.27.md) | [70](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/android/RELEASE-2.7.27.md) | 首页、共享与大字号 · Home, Shared and larger text | [7025b7a](https://github.com/Douxiaozhu/partner-app/tree/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022.zip) |
 | [2.7.26](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.26-source) | [65](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/ios/RELEASE-2.7.26.md) | [69](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/android/RELEASE-2.7.26.md) | 本机周期估算、DeepSeek 测试接口和聊天管理 · Cycle estimates, DeepSeek QA and chat controls | [189f575](https://github.com/Douxiaozhu/partner-app/commit/189f5750a73600605d9ab41391ec10fffa6fcca1) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/189f5750a73600605d9ab41391ec10fffa6fcca1.zip) |
 | [2.7.25](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.25-source) | [64](https://github.com/Douxiaozhu/partner-app/blob/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36/ios/RELEASE-2.7.25.md) | [68](https://github.com/Douxiaozhu/partner-app/blob/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36/android/RELEASE-2.7.25.md) | 共享标签、全屏历史和搜索 · Shared tab and searchable history | [ef2ccb7](https://github.com/Douxiaozhu/partner-app/commit/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/ef2ccb70f4ad15b7d4e985cdb3bc092bfa021e36.zip) |
 | [2.7.24](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.24-source) | [63](https://github.com/Douxiaozhu/partner-app/blob/a88eb32f42934cac8ece405b0d9ead71a3145788/ios/RELEASE-2.7.24.md) | [67](https://github.com/Douxiaozhu/partner-app/blob/a88eb32f42934cac8ece405b0d9ead71a3145788/android/RELEASE-2.7.24.md) | 连接检查和弱网优化 · Connection checks and slow networks | [a88eb32](https://github.com/Douxiaozhu/partner-app/commit/a88eb32f42934cac8ece405b0d9ead71a3145788) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/a88eb32f42934cac8ece405b0d9ead71a3145788.zip) |
@@ -50,15 +51,15 @@
 | [2.7.14](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.14-source) | [53](https://github.com/Douxiaozhu/partner-app/blob/c072d8048e73f1b33ef318ce0d6a598d3b525fba/ios/RELEASE-2.7.14.md) | [57](https://github.com/Douxiaozhu/partner-app/blob/c072d8048e73f1b33ef318ce0d6a598d3b525fba/android/RELEASE-2.7.14.md) | 登录前离线体验、约会时长 · Offline ideas before sign-in | [c072d80](https://github.com/Douxiaozhu/partner-app/commit/c072d8048e73f1b33ef318ce0d6a598d3b525fba) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/c072d8048e73f1b33ef318ce0d6a598d3b525fba.zip) |
 | [2.7.13](https://github.com/Douxiaozhu/partner-app/tree/archive/v2.7.13-source) | [52](https://github.com/Douxiaozhu/partner-app/blob/3971ce44fe074f691e962d12c24641ae9c8db316/ios/RELEASE-2.7.13.md) | [56](https://github.com/Douxiaozhu/partner-app/blob/3971ce44fe074f691e962d12c24641ae9c8db316/android/RELEASE-2.7.13.md) | 整合重连修复与约会、餐饮、文案和回忆助手 · Reconnection and local ideas | [3971ce4](https://github.com/Douxiaozhu/partner-app/commit/3971ce44fe074f691e962d12c24641ae9c8db316) · [ZIP](https://github.com/Douxiaozhu/partner-app/archive/3971ce44fe074f691e962d12c24641ae9c8db316.zip) |
 
-**需要 Git 历史？** 使用依赖 Git 的构建脚本时请克隆仓库，并检出[清单](sources.csv)中对应的完整提交号。以下示例打开 2.7.26 原始源码。
+**需要 Git 历史？** 使用依赖 Git 的构建脚本时请克隆仓库，并检出[清单](sources.csv)中对应的完整提交号。以下示例打开 2.7.27 原始源码。
 
 ~~~sh
 git clone https://github.com/Douxiaozhu/partner-app.git
 cd partner-app
-git switch --detach 189f5750a73600605d9ab41391ec10fffa6fcca1
+git switch --detach 7025b7aed0f2f50ea2223cdeb69ba6130ce3f022
 ~~~
 
-[2.7.26 iOS 构建](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/ios/README.md) · [Android 构建](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/android/README.md) · [AI 模拟测试](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/server/ai/README.md) · [经期记录与共享](https://github.com/Douxiaozhu/partner-app/blob/189f5750a73600605d9ab41391ec10fffa6fcca1/docs/testing/cycle-tracking.md) · [返回目录](#overview)
+[2.7.27 iOS 构建](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/ios/README.md) · [Android 构建](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/android/README.md) · [AI 模拟测试](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/server/ai/README.md) · [经期记录与共享](https://github.com/Douxiaozhu/partner-app/blob/7025b7aed0f2f50ea2223cdeb69ba6130ce3f022/docs/testing/cycle-tracking.md) · [返回目录](#overview)
 
 <a name="paired"></a>
 

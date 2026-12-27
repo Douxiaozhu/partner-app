@@ -2,11 +2,11 @@
 
 <a name="top"></a>
 
-[项目首页](../../.github/README.md) · [按版本找功能](README.md) · [2.7.9 至 2.7.26 源码](sources.csv) · [附件清单](assets.csv) · [标签对照](tags.csv) · [校验方法](#verify)
+[项目首页](../../.github/README.md) · [按版本找功能](README.md) · [2.7.9 至 2.7.27 源码](sources.csv) · [附件清单](assets.csv) · [标签对照](tags.csv) · [校验方法](#verify)
 
 **点版本号看原发布页，点文件名下载。** 以下是截至 2026-12-26 已在 GitHub 发布的 128 个具名附件，按平台和用途排列。这里不包含私有内测包。2.6.7 只有[标签源码](https://github.com/Douxiaozhu/partner-app/tree/v2.6.7)。
 
-Select a version for release notes or a file name to download. Use the [source catalog](README.md#qa) for 2.7.13–2.7.26. Keep your original app and backup before trying older builds.
+Select a version for release notes or a file name to download. Use the [source catalog](README.md#qa) for 2.7.13–2.7.27. Keep your original app and backup before trying older builds.
 
 [2.7.12](#preview)　·　[iPhone](#ios)　·　[APK](#apk)　·　[Android 工程](#android)　·　[AAB](#bundle)　·　[工程和服务端](#projects)　·　[合辑](#archive)
 

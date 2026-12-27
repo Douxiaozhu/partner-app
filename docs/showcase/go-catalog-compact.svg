@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="244" height="140" viewBox="0 0 244 140" role="img" aria-labelledby="title">
+  <title id="title">全部版本</title>
+  <defs>
+    <linearGradient id="fill" x2="0" y2="1">
+      <stop stop-color="#fff8fa"/>
+      <stop offset="1" stop-color="#fce8ef"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="3" rx="61" width="240" height="135" fill="#c18a9d" opacity=".14"/>
+  <rect x="1" y="1" rx="61" width="242" height="135" fill="url(#fill)" stroke="#c18a9d" stroke-width="1.5" stroke-opacity=".42"/>
+  <rect x="3" y="2" rx="59" width="238" height="131" fill="none" stroke="white" stroke-width="2" stroke-opacity=".31"/>
+  <path transform="translate(25 53)" d="m16 3 14 7-14 7-14-7ZM2 16l14 7 14-7M2 22l14 7 14-7" stroke="#a22650" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="149" y="81" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="37" font-weight="650" fill="#a22650">全部版本</text>
+</svg>

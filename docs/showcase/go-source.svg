@@ -1,6 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 238 70" width="238" height="70" role="img" aria-label="内测源码">
-  <title>内测源码</title>
-  <rect x="1" y="1" width="236" height="68" rx="23" fill="#fce5eb"/>
-  <g transform="translate(34 19)" stroke="#96284b" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="m10 8-8 8 8 8M22 8l8 8-8 8M19 3l-6 26"/></g>
-  <text x="84" y="45" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="28" font-weight="600" letter-spacing="1" fill="#96284b">内测源码</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="86" viewBox="0 0 260 86" role="img" aria-labelledby="title">
+  <title id="title">内测源码</title>
+  <defs>
+    <linearGradient id="fill" x2="0" y2="1">
+      <stop stop-color="#f6f5ff"/>
+      <stop offset="1" stop-color="#e7e6ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="3" rx="42" width="256" height="81" fill="#8586b7" opacity=".14"/>
+  <rect x="1" y="1" rx="42" width="258" height="81" fill="url(#fill)" stroke="#8586b7" stroke-width="1.5" stroke-opacity=".42"/>
+  <rect x="3" y="2" rx="40" width="254" height="77" fill="none" stroke="white" stroke-width="2" stroke-opacity=".31"/>
+  <path transform="translate(39 26)" d="m10 8-8 8 8 8M22 8l8 8-8 8M19 3l-6 26" stroke="#3f429c" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="155" y="53" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="32" font-weight="650" fill="#3f429c">内测源码</text>
 </svg>

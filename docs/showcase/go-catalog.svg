@@ -1,6 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 238 70" width="238" height="70" role="img" aria-label="全部版本">
-  <title>全部版本</title>
-  <rect x="1" y="1" width="236" height="68" rx="23" fill="#e7edfa"/>
-  <g transform="translate(34 19)" stroke="#224781" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="m16 3 14 7-14 7-14-7ZM2 16l14 7 14-7M2 22l14 7 14-7"/></g>
-  <text x="84" y="45" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="28" font-weight="600" letter-spacing="1" fill="#224781">全部版本</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="86" viewBox="0 0 260 86" role="img" aria-labelledby="title">
+  <title id="title">全部版本</title>
+  <defs>
+    <linearGradient id="fill" x2="0" y2="1">
+      <stop stop-color="#fff8fa"/>
+      <stop offset="1" stop-color="#fce8ef"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="3" rx="42" width="256" height="81" fill="#c18a9d" opacity=".14"/>
+  <rect x="1" y="1" rx="42" width="258" height="81" fill="url(#fill)" stroke="#c18a9d" stroke-width="1.5" stroke-opacity=".42"/>
+  <rect x="3" y="2" rx="40" width="254" height="77" fill="none" stroke="white" stroke-width="2" stroke-opacity=".31"/>
+  <path transform="translate(39 26)" d="m16 3 14 7-14 7-14-7ZM2 16l14 7 14-7M2 22l14 7 14-7" stroke="#a22650" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="155" y="53" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="32" font-weight="650" fill="#a22650">全部版本</text>
 </svg>
