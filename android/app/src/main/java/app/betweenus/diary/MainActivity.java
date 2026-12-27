@@ -9,8 +9,6 @@ import android.app.KeyguardManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.hardware.biometrics.BiometricPrompt;
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.SharedPreferences;
@@ -686,16 +684,8 @@ public final class MainActivity extends Activity {
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             b.setText(caption);b.setContentDescription(plain);
         }else b.setText(title);b.setPadding(dp(18),dp(10),dp(18),dp(10));
-        touch(b,major?diaryColor.primary:soft,major?28:15);
+        PartnerChrome.fill(b, major ? diaryColor.primary : soft, major ? Color.WHITE : accent, 30, major);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(5),0,dp(6));target.addView(b,p);
-        if(major)b.setOnTouchListener((view,event)->{
-            if(!android.animation.ValueAnimator.areAnimatorsEnabled())return false;
-            int state=event.getActionMasked();
-            if(state==android.view.MotionEvent.ACTION_DOWN)view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start();
-            else if(state==android.view.MotionEvent.ACTION_UP||state==android.view.MotionEvent.ACTION_CANCEL)
-                view.animate().scaleX(1f).scaleY(1f).setDuration(150).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            return false;
-        });
         b.setOnClickListener(v->{if(major)haptic(v,false);next.run();});
     }
     private static final Object ENTRY_GROUP=new Object();
@@ -706,22 +696,29 @@ public final class MainActivity extends Activity {
         LinearLayout group;
         View last=target.getChildCount()==0?null:target.getChildAt(target.getChildCount()-1);
         if(last instanceof LinearLayout && last.getTag()==ENTRY_GROUP){
-            group=(LinearLayout)last;group.addView(hairline(60));
+            group=(LinearLayout)last;group.addView(hairline(66));
         }else{
-            group=column();group.setTag(ENTRY_GROUP);group.setBackground(round(paper,18));group.setClipToOutline(true);
+            group=column();group.setTag(ENTRY_GROUP);group.setBackground(round(paper,22));group.setClipToOutline(true);
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
             params.bottomMargin=dp(6);target.addView(group,params);
         }
-        LinearLayout item=row();item.setMinimumHeight(dp(sub==null||sub.isEmpty()?52:68));item.setPaddingRelative(dp(14),dp(11),dp(14),dp(11));
+        LinearLayout item=row();item.setMinimumHeight(dp(sub==null||sub.isEmpty()?56:74));
+        item.setPaddingRelative(dp(15),dp(12),dp(15),dp(12));
         group.addView(item,new LinearLayout.LayoutParams(-1,-2));
-        FrameLayout badge=new FrameLayout(this);badge.setBackground(round(soft,10));
-        LinearLayout.LayoutParams badgeParams=new LinearLayout.LayoutParams(dp(34),dp(34));badgeParams.setMarginEnd(dp(12));
-        item.addView(badge,badgeParams);
-        badge.addView(icon(iconId==0?R.drawable.ic_journal:iconId,accent,18),
-                new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));
+        boolean settings=tab==4 && target==content;
+        int symbol=iconId==0?R.drawable.ic_journal:iconId;
+        int tone=PartnerChrome.role(symbol,accent,night);
+        int side=settings?34:38;
+        FrameLayout badge=new FrameLayout(this);
+        int fill=settings?PartnerChrome.role(symbol,diaryColor.primary,false):DiaryColor.mix(paper,tone,night?.19:.11);
+        badge.setBackground(PartnerChrome.surface(badge,settings?DiaryColor.mix(fill,Color.WHITE,.12):fill,fill,settings?10:12,0));
+        LinearLayout.LayoutParams badgeParams=new LinearLayout.LayoutParams(dp(side),dp(side));
+        badgeParams.setMarginEnd(dp(13));item.addView(badge,badgeParams);
+        badge.addView(icon(symbol,settings?Color.WHITE:tone,20),
+                new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));
         LinearLayout words=column();words.setMinimumWidth(0);
-        words.addView(label(title,16,ink,true));
-        TextView subtitle=sub!=null&&!sub.isEmpty()?label(sub,13,muted,false):null;
+        words.addView(label(title,16,ink,!settings));
+        TextView subtitle=sub!=null&&!sub.isEmpty()?label(sub,14,muted,false):null;
         if(subtitle!=null){gap(words,3);words.addView(subtitle);}
         item.addView(words,new LinearLayout.LayoutParams(0,-2,1));
         if(next!=null){
@@ -761,8 +758,15 @@ public final class MainActivity extends Activity {
                 super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName("android.widget.Button");
             }
         });
-        touch(button,Color.TRANSPARENT,15);
-        button.addView(icon(resource,accent,22),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+        FrameLayout disc=new FrameLayout(this);
+        boolean add=resource==R.drawable.ic_plus;
+        disc.setBackground(PartnerChrome.surface(disc,add?diaryColor.primary:paper,add?diaryColor.primary:paper,22,add?0:stroke));
+        disc.setElevation(dp(1));
+        button.addView(disc,new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.CENTER));
+        PartnerChrome.press(button);
+        disc.setForeground(new RippleDrawable(ColorStateList.valueOf(add?0x35FFFFFF:0x1D777777),null,round(Color.WHITE,22)));
+        disc.setDuplicateParentStateEnabled(true);
+        disc.addView(icon(resource,add?Color.WHITE:accent,21),new FrameLayout.LayoutParams(dp(21),dp(21),Gravity.CENTER));
         button.setOnClickListener(view->{haptic(view,false);action.run();});
         return button;
     }
@@ -975,7 +979,7 @@ public final class MainActivity extends Activity {
         return dock;
     }
     private int[] dockPalette(){
-        return new int[]{DiaryColor.mix(bg,paper,night?0.70:0.86),stroke,accent,muted,soft};
+        return new int[]{DiaryColor.mix(bg,paper,night?0.70:0.86),stroke,accent,muted,soft,bg,paper};
     }
     // Music lookup and occasional delivery share one foreground worker. It can
     // retire while idle and never blocks journal, storage, or main-thread work.
@@ -1014,18 +1018,49 @@ public final class MainActivity extends Activity {
     }
 
     private void chatMusicHub(){
-        entry(content,t("两人聊天"),t("查看历史消息，继续和对方聊天。"),R.drawable.tab_chat,()->openContact(true));
-        entry(content,t("AI 聊天"),t("AI 对话不会共享给伴侣。"),R.drawable.ic_sparkle,()->{
+        android.content.res.Configuration config=getResources().getConfiguration();
+        boolean stack=config.fontScale>=1.25f||config.screenWidthDp<350;
+        LinearLayout chats=stack?column():row();
+        chats.setBaselineAligned(false);
+        content.addView(chats,-1,-2);
+        chatCard(chats,stack,t("两人聊天"),t("查看历史消息，继续和对方聊天。"),R.drawable.tab_chat,()->openContact(true));
+        chatCard(chats,stack,t("AI 聊天"),t("AI 对话不会共享给伴侣。"),R.drawable.ic_sparkle,()->{
             if(!privateReady() || onboardingRequired || model.archived())return;
             if(AccountActivity.chatBuild(this)!=null)openGemini();
             else detail(t("AI 聊天"),(body,page)->aiChat=new AIChatPage(body,page));
         });
-        gap(content,12);
+        section(content,t("快捷入口"));
         entry(content,t("经期共享"),t("记录和预测经期，按需与伴侣共享。"),R.drawable.ic_cycle,()->{
             if(privateReady() && !onboardingRequired && !model.archived())
                 launchPrivateChild(new Intent(this,CycleTrackingActivity.class).putExtra("language",appLanguage), CYCLE_RESULT);
         });
-        entry(content,t("共享歌单"),t("用自己的音乐 App 搜歌"),R.drawable.ic_journal,this::sharedMusic);
+        entry(content,t("共享歌单"),t("用自己的音乐 App 搜歌"),R.drawable.ic_playlist,this::sharedMusic);
+        entry(content,PartnerDock.contactText(appLanguage,1),PartnerDock.contactText(appLanguage,2),
+              R.drawable.tab_live_location,()->openContact(false));
+        entry(content,t("AI 灵感"),t("安排约会、寻找美食，或写一句纪念日祝福"),R.drawable.ic_sparkle,this::ideaHub);
+    }
+    private void chatCard(LinearLayout group,boolean stack,String title,String detail,int symbol,Runnable open){
+        int tone=PartnerChrome.role(symbol,diaryColor.primary,false);
+        int wash=PartnerChrome.role(symbol,accent,night);
+        LinearLayout panel=column();
+        panel.setPadding(dp(17),dp(17),dp(17),dp(17));
+        GradientDrawable fill=PartnerChrome.surface(panel,DiaryColor.mix(paper,wash,.14),DiaryColor.mix(paper,wash,.035),24,night?0x1FFFFFFF:0x0C000000);
+        panel.setBackground(new RippleDrawable(ColorStateList.valueOf((wash&0x00ffffff)|0x22000000),fill,round(Color.WHITE,24)));
+        LinearLayout.LayoutParams lp=stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-1,1);
+        if(group.getChildCount()>0){if(stack)lp.topMargin=dp(12);else lp.setMarginStart(dp(12));}
+        group.addView(panel,lp);
+        LinearLayout head=row();
+        FrameLayout badge=new FrameLayout(this);
+        badge.setBackground(PartnerChrome.surface(badge,DiaryColor.mix(tone,Color.WHITE,.12),tone,15,0));
+        badge.addView(icon(symbol,Color.WHITE,24),new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));
+        head.addView(badge,dp(46),dp(46));head.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        head.addView(icon(R.drawable.ic_chevron,muted,14),dp(14),dp(14));panel.addView(head);
+        gap(panel,14);TextView name=label(title,20,ink,true);name.setTypeface(Typeface.DEFAULT_BOLD);
+        panel.addView(name);gap(panel,5);panel.addView(label(detail,14,muted,false));
+        panel.setFocusable(true);panel.setContentDescription(title+"\n"+detail);
+        if(Build.VERSION.SDK_INT>=28)panel.setScreenReaderFocusable(true);
+        PartnerChrome.press(panel);
+        panel.setOnClickListener(v->{haptic(v,false);open.run();});
     }
     private boolean canShareMusic(){return model!=null&&mirrorStamp!=null&&!model.archived()&&!isLocked();}
     private void sharedMusic(){
@@ -1143,19 +1178,34 @@ public final class MainActivity extends Activity {
         segments(target,titles,selected,change,false);
     }
     private void segments(LinearLayout target,String[] titles,int selected,java.util.function.IntConsumer change,boolean slide){
-        FrameLayout track=new FrameLayout(this);track.setBackground(round(night?0xFF2C2C2E:0xFFE8E8EF,14));
+        FrameLayout track=new FrameLayout(this);track.setBackground(round(night?0xFF2C2C2E:0xFFE6E6ED,26));
         track.setPadding(dp(3),dp(3),dp(3),dp(3));target.addView(track,new LinearLayout.LayoutParams(-1,-2));
-        View thumb=new View(this);thumb.setBackground(round(night?DiaryColor.mix(paper,soft,.65):Color.WHITE,11));thumb.setElevation(dp(1));
+        int selectedText=night?ink:accent;
+        int highlight=night?DiaryColor.mix(0xFF515157,accent,.12):Color.WHITE;
+        View thumb=new View(this);thumb.setBackground(round(highlight,24));thumb.setElevation(dp(1));
         thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         track.addView(thumb,new FrameLayout.LayoutParams(0,dp(42),Gravity.TOP|Gravity.LEFT));
-        LinearLayout options=row();options.setElevation(dp(2));track.addView(options,new FrameLayout.LayoutParams(-1,-2));
         TextView[] labels=new TextView[titles.length];int[] active={selected};
+        LinearLayout options=new LinearLayout(this){
+            int lastWidth=-1;
+            @Override protected void onMeasure(int width,int height){
+                int space=MeasureSpec.getSize(width);
+                if(space>0 && lastWidth!=space){
+                    lastWidth=space;
+                    PartnerChrome.fitTabs(this,labels,space,13f);
+                }
+                super.onMeasure(width,height);
+            }
+        };
+        options.setGravity(Gravity.CENTER_VERTICAL);options.setBaselineAligned(false);
+        options.setElevation(dp(2));track.addView(options,new FrameLayout.LayoutParams(-1,-2));
         for(int i=0;i<titles.length;i++){
             final int n=i;
-            TextView label=label(t(titles[i]),13,i==selected?accent:muted,true);
+            TextView label=label(t(titles[i]),13,i==selected?selectedText:muted,true);
             label.setGravity(Gravity.CENTER);label.setMinimumHeight(dp(48));label.setSelected(i==selected);
             label.setPadding(dp(2),dp(5),dp(2),dp(5));
-            label.setFocusable(true);label.setClickable(true);label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setFocusable(true);label.setClickable(true);label.setTooltipText(label.getText());
+            label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);
             label.setAccessibilityDelegate(new View.AccessibilityDelegate(){
                 @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
                     super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName("android.widget.Button");
@@ -1169,9 +1219,16 @@ public final class MainActivity extends Activity {
                 if(!slide)return;
                 active[0]=n;
                 for(int j=0;j<labels.length;j++){
-                    labels[j].setSelected(j==n);labels[j].setTextColor(j==n?accent:muted);
+                    labels[j].setSelected(j==n);labels[j].setTextColor(j==n?selectedText:muted);
                 }
                 thumb.animate().cancel();
+                // Segments can have unequal widths at larger type sizes. Refit the selection on
+                // a tap too, since switching modes does not have to relayout the control.
+                FrameLayout.LayoutParams frame=(FrameLayout.LayoutParams)thumb.getLayoutParams();
+                if(labels[n].getWidth()>0&&frame.width!=labels[n].getWidth()){
+                    frame.width=labels[n].getWidth();
+                    thumb.setLayoutParams(frame);
+                }
                 if(android.animation.ValueAnimator.areAnimatorsEnabled())
                     thumb.animate().translationX(labels[n].getLeft()).setDuration(155)
                         .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
@@ -1264,17 +1321,12 @@ public final class MainActivity extends Activity {
             line.addView(info,new LinearLayout.LayoutParams(0,-2,1));
             info.addView(iconText(R.drawable.ic_heart,t("在一起"),14,accent));
             gap(info,6);
-            TextView total=label(together.days<0?t("从哪天开始？"):tf("%1$d 天",together.days),together.days<0?22:36,ink,true);
+            TextView total=label(together.days<0?t("从哪天开始？"):tf("%1$d 天",together.days),together.days<0?22:39,ink,true);
             total.setTypeface(Typeface.DEFAULT_BOLD);total.setFontFeatureSettings("'tnum'");info.addView(total);
             if(!stack){
-                FrameLayout badge=new FrameLayout(this);
-                badge.setBackground(round(soft,28));
-                badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-                badge.addView(icon(R.drawable.ic_heart,accent,28),
-                    new FrameLayout.LayoutParams(dp(28),dp(28),Gravity.CENTER));
-                LinearLayout.LayoutParams badgeSize=new LinearLayout.LayoutParams(dp(58),dp(58));
+                LinearLayout.LayoutParams badgeSize=new LinearLayout.LayoutParams(dp(86),dp(86));
                 badgeSize.gravity=Gravity.CENTER_VERTICAL;badgeSize.setMarginStart(dp(10));
-                line.addView(badge,badgeSize);
+                line.addView(new PartnerChrome.Together(this,night?accent:diaryColor.primary),badgeSize);
             }
             if(together.start!=null&&together.days>=0){
                 java.time.Period elapsed=together.elapsed;
@@ -1298,7 +1350,7 @@ public final class MainActivity extends Activity {
                 profileChip(couple,str(p,"first"),"firstPhoto",t("我"));
                 profileChip(couple,str(p,"second"),"secondPhoto",t("另一半"));
             }
-            hero.setFocusable(true);hero.setOnClickListener(v->profile());
+            hero.setFocusable(true);PartnerChrome.press(hero);hero.setOnClickListener(v->profile());
         }
         LinearLayout actions=stack?column():row();content.addView(actions,-1,-2);
         homeAction(actions,t("记录约会"),R.drawable.ic_plus,()->dateEditor(null),true,stack);
@@ -1679,7 +1731,7 @@ public final class MainActivity extends Activity {
                 else if(pilot.automatic)hint(bottom,t("首次联网发送时自动绑定本机。仅限获准的美国成年开发人员。"));
                 if(!pilot.direct)hint(bottom,t(asking()?"Google 可能保存或人工审核问答。手帐和私聊请留在本机，不要粘贴到这里。":
                     "Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"));
-            } else if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("原文发送尚未启用。本机回复不会把文字传给 Gemini。"));
+            } else if(!AIChat.Channel.ORIGINAL.available())hint(bottom,t("本机回复不会上传你输入的文字。"));
         }
         void chip(String text,Runnable task) {
             chips.addView(control(text,task));chips.addView(new View(MainActivity.this),dp(7),1);
@@ -2039,7 +2091,7 @@ public final class MainActivity extends Activity {
         caption.setSpan(new android.text.style.ImageSpan(d,android.text.style.ImageSpan.ALIGN_BASELINE),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         button.setText(caption);button.setContentDescription(title);button.setGravity(Gravity.CENTER);button.setSingleLine(false);
         button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        touch(button,primary?diaryColor.primary:paper,28);
+        PartnerChrome.fill(button, primary?diaryColor.primary:paper, primary?Color.WHITE:accent, 30, primary);
         LinearLayout.LayoutParams lp=stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
         if(!primary){if(stack)lp.topMargin=dp(9);else lp.setMarginStart(dp(10));}
         target.addView(button,lp);button.setOnClickListener(v->{haptic(v,false);onTap.run();});
@@ -2209,7 +2261,7 @@ public final class MainActivity extends Activity {
             case FUTURE_PLANS:symbol=R.drawable.ic_clock;break;
             default:symbol=R.drawable.ic_journal;
         }
-        tile.addView(iconText(symbol,t(metric.title),14,accent));
+        tile.addView(iconText(symbol,t(metric.title),14,PartnerChrome.role(symbol,accent,night)));
         touch(tile,paper,20);tile.setFocusable(true);tile.setOnClickListener(v->{
             haptic(v,false);
             switch(metric){
@@ -2333,7 +2385,7 @@ public final class MainActivity extends Activity {
         build.build(route.body,route);
         pages.push(route);
         refreshSystemBack();
-        showScreen(route.screen);
+        showScreen(route.screen,1);
     }
     private void clearRoutes(){
         for(RouteHandle route:pages.takeAll())route.wasDismissed();
@@ -2344,7 +2396,7 @@ public final class MainActivity extends Activity {
         if(!pages.remove(route))return;
         route.wasDismissed();
         refreshSystemBack();
-        if(wasTop)showScreen(pages.top()==null?baseScreen:pages.top().screen);
+        if(wasTop)showScreen(pages.top()==null?baseScreen:pages.top().screen,-1);
     }
     private void refreshSystemBack(){
         if(Build.VERSION.SDK_INT<33)return;
@@ -2366,20 +2418,27 @@ public final class MainActivity extends Activity {
             return ()->dispatcher.unregisterOnBackInvokedCallback(callback);
         }
     }
-    private void showScreen(View target){
+    private void showScreen(View target){showScreen(target,0);}
+    private void showScreen(View target,int direction){
         if(target==null)return;
         // Keep exactly one interactive page. An outgoing screen must never sit above the new screen.
         if(target==activeScreen&&target.getParent()==navigationHost)return;
         activeScreen=target;
         keepOnlyScreen(target);
+        if(direction!=0 && !isLocked() && android.animation.ValueAnimator.areAnimatorsEnabled()){
+            // Only animate the incoming page. Lock and cold-start screens are always immediate.
+            target.setTranslationX(dp(direction>0?19:-12));target.setAlpha(.88f);
+            target.animate().translationX(0).alpha(1f).setDuration(170)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
     }
     private void keepOnlyScreen(View target){
         for(int i=navigationHost.getChildCount()-1;i>=0;i--){
             View view=navigationHost.getChildAt(i);
-            if(view!=target){navigationHost.removeViewAt(i);view.setTranslationX(0);}
+            if(view!=target){view.animate().cancel();navigationHost.removeViewAt(i);view.setTranslationX(0);view.setAlpha(1);}
         }
         if(target.getParent()==null)navigationHost.addView(target,new FrameLayout.LayoutParams(-1,-1));
-        target.setTranslationX(0);
+        target.animate().cancel();target.setTranslationX(0);target.setAlpha(1);
         target.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         target.requestApplyInsets();
     }
@@ -2389,28 +2448,23 @@ public final class MainActivity extends Activity {
         RouteHandle(String title){
             screen.setBackgroundColor(bg);
             installChromeInsets(screen);
-            FrameLayout bar=new FrameLayout(MainActivity.this);bar.setBackgroundColor(paper);
+            FrameLayout bar=new FrameLayout(MainActivity.this);bar.setBackgroundColor(bg);
             TextView heading=label(title,17,ink,true);
-            heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);heading.setGravity(Gravity.CENTER);
+            heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);heading.setGravity(Gravity.CENTER);
+            heading.setMinHeight(dp(60));heading.setPadding(0,dp(6),0,dp(6));
             if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
-            FrameLayout.LayoutParams titleLayout=new FrameLayout.LayoutParams(-1,-1);
-            titleLayout.leftMargin=dp(82);titleLayout.rightMargin=dp(82);
+            FrameLayout.LayoutParams titleLayout=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER);
+            titleLayout.leftMargin=dp(68);titleLayout.rightMargin=dp(68);
             bar.addView(heading,titleLayout);
-            LinearLayout back=row();back.setGravity(Gravity.CENTER_VERTICAL);
+            FrameLayout back=new FrameLayout(MainActivity.this);
             back.setContentDescription(t("返回"));back.setFocusable(true);
-            ImageView arrow=icon(R.drawable.ic_back,accent,22);
+            ImageView arrow=icon(R.drawable.ic_back,ink,22);
             arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            back.addView(arrow,new LinearLayout.LayoutParams(dp(22),dp(22)));
-            TextView backLabel=label(t("返回"),15,accent,true);
-            backLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            back.addView(backLabel,new LinearLayout.LayoutParams(-2,-2));
-            back.setPadding(dp(8),0,dp(10),0);
-            touch(back,paper,14);
-            back.setOnClickListener(v->dismiss());
-            bar.addView(back,new FrameLayout.LayoutParams(-2,dp(52),Gravity.START|Gravity.CENTER_VERTICAL));
-            screen.addView(bar,-1,dp(52));
-            View divider=new View(MainActivity.this);divider.setBackgroundColor(stroke);
-            screen.addView(divider,-1,Math.max(1,dp(.5f)));
+            back.addView(arrow,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+            PartnerChrome.fill(back,paper,accent,25,false);
+            back.setElevation(dp(1));back.setOnClickListener(v->dismiss());
+            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.START|Gravity.CENTER_VERTICAL);
+            pos.setMarginStart(dp(14));bar.addView(back,pos);screen.addView(bar,-1,-2);
             ScrollView scroll=scroller(body);scroll.setFillViewport(true);
             screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         }
@@ -2500,18 +2554,34 @@ public final class MainActivity extends Activity {
             });
             panel.addView(grabRegion,-1,dp(22));
             LinearLayout header=row();header.setGravity(Gravity.CENTER_VERTICAL);
-            header.setPadding(dp(8),0,dp(8),0);
-            Button cancel=sheetButton(primary==null?t("关闭"):t("取消"),false);
+            header.setPadding(dp(14),0,dp(14),dp(9));
+            // Keep the title centered and reserve equal touch targets even on read-only sheets.
+            ImageButton cancel=sheetIcon(primary==null?t("关闭"):t("取消"),R.drawable.ic_memory_close,false);
             cancel.setOnClickListener(v->cancel());
-            header.addView(cancel,new LinearLayout.LayoutParams(-2,dp(48)));
+            header.addView(cancel,new LinearLayout.LayoutParams(dp(48),dp(48)));
             TextView heading=label(title,17,ink,true);
-            heading.setGravity(Gravity.CENTER);heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setGravity(Gravity.CENTER);heading.setMaxLines(3);heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setPadding(dp(8),0,dp(8),0);
             if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
             header.addView(heading,new LinearLayout.LayoutParams(0,-2,1f));
-            Button commit=sheetButton(primary==null?t("关闭"):primary,true);
-            if(save!=null)commit.setOnClickListener(v->save.run(this,v));
-            else commit.setVisibility(View.INVISIBLE);
-            header.addView(commit,new LinearLayout.LayoutParams(-2,dp(48)));
+            if(primary==null||t("保存").equals(primary)||t("完成").equals(primary)){
+                ImageButton commit=sheetIcon(primary,R.drawable.ic_check,true);
+                if(save!=null)commit.setOnClickListener(v->save.run(this,v));
+                else commit.setVisibility(View.INVISIBLE);
+                header.addView(commit,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            }else{
+                // A checkmark is ambiguous for actions such as enabling or reading a backup.
+                Button commit=new Button(MainActivity.this);
+                commit.setText(primary);commit.setAllCaps(false);
+                commit.setTextSize(15);commit.setTextColor(Color.WHITE);
+                commit.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+                commit.setMinHeight(dp(48));commit.setMinWidth(dp(60));
+                commit.setMaxWidth(dp(Math.max(88,getResources().getConfiguration().screenWidthDp/3)));
+                commit.setPadding(dp(14),dp(8),dp(14),dp(8));commit.setStateListAnimator(null);
+                PartnerChrome.fill(commit,diaryColor.primary,Color.WHITE,26,true);
+                commit.setOnClickListener(v->save.run(this,v));
+                header.addView(commit,new LinearLayout.LayoutParams(-2,-2));
+            }
             panel.addView(header,-1,-2);
             View line=new View(MainActivity.this);line.setBackgroundColor(stroke);
             panel.addView(line,-1,Math.max(1,dp(.5f)));
@@ -2571,40 +2641,76 @@ public final class MainActivity extends Activity {
             sheets.remove(this);
             super.dismiss();
         }
-        private Button sheetButton(String title,boolean primary){
-            Button v=new Button(MainActivity.this);v.setText(title);v.setAllCaps(false);
-            v.setPadding(dp(12),0,dp(12),0);v.setMinWidth(dp(70));v.setMinimumWidth(dp(70));
-            v.setTextSize(15);v.setTextColor(primary?accent:ink);
-            v.setTypeface(Typeface.create("sans-serif",primary?Typeface.BOLD:Typeface.NORMAL));
-            touch(v,paper,14);
+        private ImageButton sheetIcon(String title,int image,boolean primary){
+            ImageButton v=new ImageButton(MainActivity.this);
+            v.setContentDescription(title);v.setTooltipText(title);v.setStateListAnimator(null);
+            v.setImageResource(image);v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            v.setPadding(dp(10),dp(10),dp(10),dp(10));
+            int tint=primary?Color.WHITE:accent;
+            v.setImageTintList(ColorStateList.valueOf(tint));
+            int base=primary?diaryColor.primary:DiaryColor.mix(paper,ink,night?.09:.055);
+            PartnerChrome.fill(v,base,tint,25,primary);
             return v;
         }
     }
     private EditText field(LinearLayout area,String title,String value,boolean multiline) {
-        area.addView(label(title,13,muted,true));
-        EditText v=new EditText(this); v.setText(value); v.setTextSize(16); v.setTextColor(ink);
+        EditText v=new EditText(this);v.setText(value);v.setTextSize(16);v.setTextColor(ink);
+        formLabel(area,title,v);
+        v.setMinHeight(dp(50));v.setHintTextColor(muted);
+        int base=DiaryColor.mix(paper,ink,night?.08:.045);
+        android.graphics.drawable.StateListDrawable surfaces=new android.graphics.drawable.StateListDrawable();
+        GradientDrawable focus=round(DiaryColor.mix(paper,accent,.07),14);focus.setStroke(dp(1.5f),accent);
+        surfaces.addState(new int[]{android.R.attr.state_focused},focus);
+        surfaces.addState(new int[]{},round(base,14));
+        v.setBackground(surfaces);v.setPadding(dp(14),dp(11),dp(14),dp(11));
         if(multiline){v.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);v.setMinLines(2);v.setGravity(Gravity.TOP);}
         else{v.setSingleLine(true); v.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);}
-        area.addView(v,-1,-2); gap(area,5); return v;
+        area.addView(v,-1,-2); gap(area,10); return v;
     }
     private String text(EditText e) { return e.getText().toString().trim(); }
     private String required(EditText e,String title) {
         String v=text(e); if(v.isEmpty())throw new LocalCopy.Message("请填写%1$s。",t(title)); return v;
     }
+    private void formLabel(LinearLayout area,String title,View control){
+        TextView heading=label(title,14,muted,true);
+        // This ID is for TalkBack. Form drafts must not enter saved-instance state.
+        control.setId(View.generateViewId());control.setSaveEnabled(false);heading.setLabelFor(control.getId());
+        heading.setPadding(dp(3),dp(3),dp(3),dp(6));area.addView(heading);
+    }
     private Spinner select(LinearLayout area,String title,String[] choices,String initial) {
-        area.addView(label(title,13,muted,true)); Spinner s=new Spinner(this);
+        Spinner s=new Spinner(this);formLabel(area,title,s);
         String[] rendered=new String[choices.length];for(int i=0;i<choices.length;i++)rendered[i]=t(choices[i]);
         s.setTag(choices);
-        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,rendered);
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,rendered){
+            @Override public View getView(int position,View recycled,android.view.ViewGroup parent){
+                TextView value=(TextView)super.getView(position,recycled,parent);
+                value.setSingleLine(false);value.setMaxLines(3);value.setEllipsize(TextUtils.TruncateAt.END);
+                value.setTextSize(16);value.setTextColor(ink);value.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                value.setMinHeight(dp(50));value.setPadding(dp(14),dp(10),dp(14),dp(10));
+                android.graphics.drawable.Drawable arrows=getDrawable(R.drawable.ic_pick).mutate();
+                arrows.setBounds(0,0,dp(19),dp(19));arrows.setTint(accent);
+                value.setCompoundDrawablePadding(dp(8));
+                value.setCompoundDrawablesRelative(null,null,arrows,null);
+                return value;
+            }
+        };
+        touch(s,DiaryColor.mix(paper,ink,night?.08:.045),14);s.setPadding(0,0,0,0);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); s.setAdapter(adapter);
         for(int i=0;i<choices.length;i++) if(choices[i].equals(initial)) s.setSelection(i);
-        s.setMinimumHeight(dp(47)); area.addView(s,-1,-2); return s;
+        s.setMinimumHeight(dp(48)); area.addView(s,-1,-2);gap(area,8); return s;
     }
     private String choice(Spinner spinner){
         String[] raw=(String[])spinner.getTag();int position=spinner.getSelectedItemPosition();
         return position>=0&&position<raw.length?raw[position]:"";
     }
     private String civilDay(LocalDate date){return DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(uiLocale()).format(date);}
+    // Localize the native controls without changing the system locale, time zone or stored dates.
+    private android.content.Context pickerContext(){
+        android.view.ContextThemeWrapper context=new android.view.ContextThemeWrapper(this,R.style.DiaryTheme);
+        Configuration config=new Configuration();config.setLocale(uiLocale());
+        context.applyOverrideConfiguration(config);
+        return context;
+    }
     private final class When {
         long value; final Button button; final boolean clock,civil;
         LocalDate localDate;
@@ -2617,8 +2723,15 @@ public final class MainActivity extends Activity {
         }
         private When(LinearLayout area,String name,long value,boolean clock,boolean civil,LocalDate date){
             this.value=value;this.clock=clock;this.civil=civil;this.localDate=date;
-            area.addView(label(name,13,muted,true)); button=new Button(MainActivity.this);
-            button.setAllCaps(false); area.addView(button,-1,-2);
+            button=new Button(MainActivity.this);formLabel(area,name,button);
+            button.setAllCaps(false);button.setSingleLine(false);button.setTextSize(16);
+            button.setTextColor(accent);button.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            button.setMinHeight(dp(50));button.setPadding(dp(14),dp(10),dp(14),dp(10));
+            android.graphics.drawable.Drawable icon=getDrawable(clock?R.drawable.ic_clock:R.drawable.ic_calendar).mutate();
+            icon.setTint(accent);icon.setBounds(0,0,dp(21),dp(21));
+            button.setCompoundDrawablePadding(dp(10));button.setCompoundDrawablesRelative(icon,null,null,null);
+            PartnerChrome.fill(button,soft,accent,15,false);
+            area.addView(button,-1,-2);gap(area,9);
             refresh(); button.setOnClickListener(v->pick());
         }
         void refresh(){
@@ -2626,22 +2739,34 @@ public final class MainActivity extends Activity {
             else button.setText(value==0?t(clock?"选择日期和时间":"选择日期"):(clock?stamp(value):date(value)));
         }
         void pick(){
-            if(civil){
-                LocalDate seed=localDate==null?LocalDate.now():localDate;
-                protect(new DatePickerDialog(MainActivity.this,(v,y,m,d)->{
-                    localDate=LocalDate.of(y,m+1,d);refresh();
-                },seed.getYear(),seed.getMonthValue()-1,seed.getDayOfMonth())).show();
-                return;
-            }
-            Calendar seed=Calendar.getInstance();if(value!=0)seed.setTimeInMillis(value);
-            protect(new DatePickerDialog(MainActivity.this,(v,y,m,d)->{
-                Calendar next=Calendar.getInstance();next.setTimeInMillis(seed.getTimeInMillis());next.set(y,m,d);
-                if(clock)protect(new TimePickerDialog(MainActivity.this,(w,h,min)->{
-                    next.set(Calendar.HOUR_OF_DAY,h);next.set(Calendar.MINUTE,min);next.set(Calendar.SECOND,0);next.set(Calendar.MILLISECOND,0);
-                    value=next.getTimeInMillis();refresh();onChange.accept(value);
-                },seed.get(Calendar.HOUR_OF_DAY),seed.get(Calendar.MINUTE),true)).show();
-                else{next.set(Calendar.HOUR_OF_DAY,12);next.set(Calendar.MINUTE,0);next.set(Calendar.SECOND,0);next.set(Calendar.MILLISECOND,0);value=next.getTimeInMillis();refresh();onChange.accept(value);}
-            },seed.get(Calendar.YEAR),seed.get(Calendar.MONTH),seed.get(Calendar.DAY_OF_MONTH))).show();
+            Calendar seed=Calendar.getInstance();
+            if(!civil&&value!=0)seed.setTimeInMillis(value);
+            ZoneId currentZone=seed.getTimeZone().toZoneId();
+            LocalDate start=civil && localDate!=null ? localDate :
+                seed.toInstant().atZone(currentZone).toLocalDate();
+            LinearLayout area=dialogBody();
+            area.setPadding(dp(12),dp(9),dp(12),dp(14));
+            TextView summary=label("",18,ink,true);summary.setGravity(Gravity.CENTER);
+            summary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            summary.setPadding(0,dp(6),0,dp(13));area.addView(summary,-1,-2);
+            PartnerDateControls controls=new PartnerDateControls(pickerContext(),currentZone,appLanguage,start,
+                seed.get(Calendar.HOUR_OF_DAY),seed.get(Calendar.MINUTE),clock,summary);
+            String[] modes=clock?new String[]{"日历","日期滚轮","时间"}:new String[]{"日历","日期滚轮"};
+            segments(area,modes,0,controls::showMode,true);
+            area.addView(controls,-1,-2);
+            SheetDialog picker=new SheetDialog(t(clock?"选择日期和时间":"选择日期"),area,t("完成"),(dialog,v)->{
+                controls.clearFocus();
+                LocalDate selected=controls.day();
+                if(civil)localDate=selected;
+                else{
+                    seed.set(selected.getYear(),selected.getMonthValue()-1,selected.getDayOfMonth(),
+                            controls.hour(),controls.minute(),0);
+                    seed.set(Calendar.MILLISECOND,0);value=seed.getTimeInMillis();
+                }
+                dialog.dismiss();refresh();
+                if(!civil)onChange.accept(value);
+            },false);
+            picker.show();
         }
     }
 
@@ -4204,7 +4329,8 @@ public final class MainActivity extends Activity {
             LinearLayout line=row();ui.addView(line);
             line.addView(avatar(str(p,member),48));
             String title="firstPhoto".equals(member)?t("我的头像"):t("另一半的头像");
-            line.addView(label(title,16,ink,true));
+            TextView avatarName=label(title,16,ink,true);
+            avatarName.setPadding(dp(12),0,0,0);line.addView(avatarName,new LinearLayout.LayoutParams(0,-2,1f));
             action(ui,t("保存后选择照片"),()->{
                 try{save.run();afterDurable(()->{shown[0].dismiss();pickImages("profile",member);});}catch(Exception e){error(message(e));}
             },false);

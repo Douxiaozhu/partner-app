@@ -271,7 +271,7 @@ struct AIChatView: View {
                 .background(LinearGradient(colors:[.indigo,.purple,.pink],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
                 .shadow(color:tint.opacity(0.18),radius:12,y:6).padding(.bottom,6)
             Text(L("今天想聊点什么？")).font(.title2.bold())
-            Text(L("试试下面的话题，也可以自己输入。")).font(.subheadline).foregroundStyle(.secondary)
+            Text(L("试试下面的话题，也可以自己输入。")).font(.subheadline).foregroundStyle(Color.partnerDetail)
             ForEach(0..<3,id:\.self) { index in
                 let question = asking ? L(AIChat.Question.starters[index]) : AIChat.starter(AIChat.starters[index])
                 let icons = asking ? ["sun.max","text.quote","camera"] : ["calendar","bubble.left.and.bubble.right","heart.text.square"]
@@ -281,9 +281,10 @@ struct AIChatView: View {
                             .font(.title3).foregroundStyle(tint).frame(width:24)
                         Text(question).font(.body.weight(.medium)).foregroundStyle(.primary)
                         Spacer()
-                        Image(systemName:"arrow.up.right").font(.footnote.bold()).foregroundStyle(.secondary)
-                    }.padding(17).background(.background,in:RoundedRectangle(cornerRadius:20))
-                }.buttonStyle(.plain).disabled(!text.isEmpty)
+                        Image(systemName:"arrow.up.right").font(.footnote.bold()).foregroundStyle(Color.partnerDetail)
+                    }.multilineTextAlignment(.leading).padding(17)
+                        .modifier(PartnerSurface(radius: 20, tint: tint))
+                }.buttonStyle(DiaryTileStyle()).disabled(!text.isEmpty)
             }
             if let pilot {
                 VStack(spacing:4) {
@@ -297,10 +298,10 @@ struct AIChatView: View {
                     } else {
                         Text(L("Google 可能保存或人工审核通用提示和回复。未识别的话题由本机回复。"))
                     }
-                }.font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top,4)
+                }.font(.footnote).foregroundStyle(Color.partnerDetail).multilineTextAlignment(.center).padding(.top,4)
             } else if !AIChat.Channel.original.available {
-                Text(L("原文发送尚未启用。本机回复不会把文字传给 Gemini。"))
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top,4)
+                Text(L("本机回复不会上传你输入的文字。"))
+                    .font(.footnote).foregroundStyle(Color.partnerDetail).multilineTextAlignment(.center).padding(.top,4)
             }
         }.padding(.top,22)
     }
@@ -310,7 +311,7 @@ struct AIChatView: View {
             if mine { Spacer(minLength:34) }
             else { Image(systemName:"sparkles").foregroundStyle(tint).padding(.top,3).accessibilityHidden(true) }
             VStack(alignment:.leading,spacing:5) {
-                if let source = item.source { Text(source).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                if let source = item.source { Text(source).font(.caption.weight(.semibold)).foregroundStyle(Color.partnerDetail) }
                 Text(verbatim:item.text).foregroundStyle(mine ? .white : Color.primary)
                     .textSelection(.enabled).padding(.horizontal,15).padding(.vertical,12)
                     .background(mine ? tint : Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:21))

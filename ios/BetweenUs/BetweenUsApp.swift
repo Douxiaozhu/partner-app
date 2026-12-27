@@ -42,6 +42,7 @@ struct BetweenUsApp: App {
                     .environmentObject(account)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.31), value: account.session != nil && !account.arrival)
                     .tint(themeColor(workspace.device.theme))
+                    .environment(\.partnerControlFill, themeColor(workspace.device.theme, filled: true))
                     .environment(\.locale,workspace.device.language.locale)
                     .onChange(of:workspace.device.language,initial:true) { _,language in
                         AppCopy.current=language
@@ -234,6 +235,7 @@ private struct MemoriesAndPlacesView: View {
                 }
             }
         }
+        .sensoryFeedback(.selection, trigger: section)
         .onChange(of: section) { _, value in if value == .places { visitedPlaces = true } }
         .sheet(isPresented: $addDate) { DateEditor() }
     }
@@ -295,11 +297,12 @@ struct RootView: View {
                     Text(unlockIssue ?? L("用面容、指纹或设备密码打开私人手帐。"))
                 } actions: {
                     Button(L(authBusy ? "验证中…" : "解锁"), systemImage: "lock.open") { authenticate() }
-                        .buttonStyle(.borderedProminent).disabled(authBusy)
+                        .modifier(PartnerProminent()).disabled(authBusy)
                 }
             }
         }
         .tint(themeColor(workspace.device.theme))
+        .scrollDismissesKeyboard(.interactively)
         .overlay {
             if scene != .active && isLocked {
                 Rectangle().fill(.background).ignoresSafeArea()
@@ -402,10 +405,19 @@ struct RootView: View {
     }
 }
 
-func themeColor(_ theme: String) -> Color {
+func themeColor(_ theme: String, filled: Bool = false) -> Color {
     let hex = ThemePalette.find(theme).hex
-    return Color(red: Double((hex >> 16) & 255) / 255,
-                 green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    return Color(uiColor: UIColor { traits in
+        // Match the Android accent in dark mode without changing the saved palette or exports.
+        let dark = traits.userInterfaceStyle == .dark
+        let high = traits.accessibilityContrast == .high
+        func channel(_ shift: UInt32) -> CGFloat {
+            let base = CGFloat((hex >> shift) & 255) / 255
+            if filled { return base * (high ? 0.77 : 0.96) }
+            return dark ? base + (1 - base) * (high ? 0.62 : 0.46) : base * (high ? 0.8 : 1)
+        }
+        return UIColor(red: channel(16), green: channel(8), blue: channel(0), alpha: 1)
+    })
 }
 
 extension Date {
@@ -417,17 +429,14 @@ struct EntryLink: View {
     let title: String
     let subtitle: String
     let icon: String
+    var tint: Color = .accentColor
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         HStack(alignment:typeSize.isAccessibilitySize ? .top : .center, spacing:12) {
-            Image(systemName:icon)
-                .font(.system(size:16,weight:.semibold)).foregroundStyle(.tint)
-                .frame(width:34,height:34)
-                .background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:10))
-                .accessibilityHidden(true)
+            PartnerBadge(symbol: icon, color: tint)
             VStack(alignment:.leading,spacing:4) {
                 Text(title).font(.body.weight(.medium))
-                if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
+                if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(Color.partnerDetail) }
             }.multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
         }
         .frame(maxWidth:.infinity,minHeight:subtitle.isEmpty ? 44 : 52,alignment:.leading)
@@ -942,8 +951,17 @@ struct EditorActions: ToolbarContent {
     let cancel: () -> Void
     var disabled = false
     var body: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) { Button(L("取消"), action: cancel) }
-        ToolbarItem(placement: .confirmationAction) { Button(L("保存"), action: save).disabled(disabled) }
+        ToolbarItem(placement: .cancellationAction) {
+            Button(L("取消"), systemImage: "xmark", action: cancel)
+                .labelStyle(.iconOnly)
+                .accessibilityIdentifier("partner.editor.cancel")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button(L("保存"), systemImage: "checkmark", action: save)
+                .labelStyle(.iconOnly).modifier(PartnerProminent())
+                .accessibilityIdentifier("partner.editor.save")
+                .disabled(disabled)
+        }
     }
 }
 

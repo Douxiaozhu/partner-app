@@ -8,8 +8,11 @@ struct PartnerAIView: View {
         List {
             Section {
                 NavigationLink { IdeaForm(kind: .date, access: access) } label: { Label(PartnerAI.Kind.date.title, systemImage: "calendar.badge.plus") }
+                    .labelStyle(PartnerSettingsLabel(color: .blue))
                 NavigationLink { IdeaForm(kind: .place, access: access) } label: { Label(PartnerAI.Kind.place.title, systemImage: "fork.knife") }
+                    .labelStyle(PartnerSettingsLabel(color: .orange))
                 NavigationLink { IdeaForm(kind: .note, access: access) } label: { Label(PartnerAI.Kind.note.title, systemImage: "heart.text.square") }
+                    .labelStyle(PartnerSettingsLabel(color: .pink))
             } header: {
                 Label(L(access.localOnly ? "本机模拟 · 离线可用" : "在线建议"), systemImage: "sparkles")
             } footer: {
@@ -22,6 +25,7 @@ struct PartnerAIView: View {
             if access.canUseDiary {
                 Section {
                     NavigationLink { MemoryRecapView() } label: { Label(L("回忆助手"), systemImage: "calendar.badge.clock") }
+                        .labelStyle(PartnerSettingsLabel(color: .indigo))
                 } footer: { Text(L("只在本机统计约会日期。不会读取日记正文。")) }
             }
         }
@@ -159,7 +163,7 @@ private struct IdeaForm: View {
                     Button { generate(local: access.localOnly || issue != nil || localSelected) } label: {
                         Label(result == nil ? L("生成灵感") : L("换一组灵感"),
                               systemImage: "sparkles").frame(maxWidth: .infinity)
-                    }.buttonStyle(.glassProminent).controlSize(.large)
+                    }.modifier(PartnerProminent()).controlSize(.large).buttonSizing(.flexible)
                     if let issue {
                         Text(issue).foregroundStyle(.secondary)
                         if !access.localOnly { Button(L("重试生成")) { generate(local: false) } }

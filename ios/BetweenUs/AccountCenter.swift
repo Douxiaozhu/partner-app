@@ -559,7 +559,7 @@ struct AccountWelcomeView: View {
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($headingFocused)
-                Text(note).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(note).font(.body).foregroundStyle(Color.partnerDetail).fixedSize(horizontal: false, vertical: true)
             }
             .id(current).transition(transition).multilineTextAlignment(.center)
         }
@@ -627,7 +627,12 @@ struct AccountWelcomeView: View {
     private func field<Content: View>(_ id: Field, _ title: String, _ symbol: String,
                                       @ViewBuilder input: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Label(L(title), systemImage: symbol).font(.subheadline.weight(.medium)).accessibilityHidden(true)
+            Label {
+                Text(L(title)).font(.subheadline.weight(.medium))
+            } icon: {
+                Image(systemName: symbol).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(invalid == id ? Color.red : Color.accentColor)
+            }.accessibilityHidden(true)
             input().focused($focus, equals: id).font(.body).accessibilityLabel(L(title))
                 .padding(.horizontal, 14).padding(.vertical, 13).frame(minHeight: 50)
                 .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 14))
@@ -660,43 +665,62 @@ struct AccountWelcomeView: View {
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .animation(reduced ? nil : .smooth(duration: 0.20), value: busy)
             }
-            .buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large)
+            .modifier(PartnerProminent()).buttonBorderShape(.capsule).controlSize(.large)
+            .buttonSizing(.flexible)
             .accessibilityIdentifier("partner.account.submit")
             if !completed {
                 if stage == .identity || stage == .login {
                     secondary(stage == .identity ? "已有账号？去登录" : "没有账号？去注册",
                               id: "partner.account.changeMode") { change(stage == .identity ? .login : .identity) }
-                    if AIChat.Pilot.bundled != nil {
-                        NavigationLink {
-                            GeminiChat(allowRecords:false)
-                        } label: {
-                            Label(L("DeepSeek 在线聊天"),systemImage:"bubble.left.and.bubble.right")
-                                .font(.subheadline.weight(.medium)).frame(minHeight:44)
+                    VStack(spacing: 0) {
+                        if AIChat.Pilot.bundled != nil {
+                            NavigationLink {
+                                GeminiChat(allowRecords:false)
+                            } label: {
+                                shortcut(L("DeepSeek 在线聊天"), icon: "bubble.left.and.bubble.right.fill", color: .blue)
+                            }
+                            .accessibilityIdentifier("partner.account.directChat")
+                            Divider().padding(.leading, 60)
                         }
-                        .accessibilityIdentifier("partner.account.directChat")
+                        NavigationLink {
+                            PartnerAIView(access: .preview)
+                        } label: {
+                            shortcut(L("离线体验 AI 灵感"), icon: "sparkles", color: .indigo)
+                        }
+                        .accessibilityIdentifier("partner.account.offlineIdeas")
                     }
-                    NavigationLink {
-                        PartnerAIView(access: .preview)
-                    } label: {
-                        Label(L("离线体验 AI 灵感"), systemImage: "sparkles")
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("partner.account.offlineIdeas")
+                    .buttonStyle(DiaryTileStyle())
+                    .modifier(PartnerSurface(radius: 20))
                 }
                 if stage == .create { secondary("上一步", id: "partner.account.back") { change(.identity) } }
                 if stage == .login { secondary("使用备用恢复密钥", id: "partner.account.recoveryMode") { change(.recovery) } }
                 if stage == .recovery { secondary("返回密码登录", id: "partner.account.changeMode") { change(.login) } }
-                if stage == .identity, let privacy = URL(string: SharedCipher.host + "/privacy") {
-                    Link(L("隐私政策"), destination: privacy).font(.footnote).foregroundStyle(.secondary).frame(minHeight: 44)
+                PartnerPair(stack: typeSize >= .xxLarge, minimumWidth: 118, fitTitles: true) {
+                    if stage == .identity, let privacy = URL(string: SharedCipher.host + "/privacy") {
+                        Link(destination: privacy) {
+                            Text(L("隐私政策")).foregroundStyle(Color.partnerDetail)
+                                .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                        }
+                    }
+                    SyncConnectionButton(expand: true) { focus = nil }
                 }
-                SyncConnectionButton { focus = nil }
-                    .font(.subheadline).frame(minHeight: 44)
+                .font(.footnote.weight(.medium))
             }
         }.disabled(busy)
     }
+    private func shortcut(_ title: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 12) {
+            PartnerBadge(symbol: icon, color: color)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+            Spacer(minLength: 2)
+            PartnerChevron()
+        }
+        .padding(.vertical, 10).padding(.horizontal, 14).contentShape(.rect)
+    }
     private func secondary(_ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(L(title)).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+            Text(L(title)).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
         }.accessibilityIdentifier(id)
     }
     private func tracking(_ binding: Binding<String>) -> Binding<String> {
@@ -778,6 +802,7 @@ struct AccountWelcomeView: View {
 }
 
 private struct SyncConnectionButton: View {
+    var expand = false
     var prepare: () -> Void = {}
     @State private var presented = false
 
@@ -787,6 +812,8 @@ private struct SyncConnectionButton: View {
             presented = true
         } label: {
             Label(L("检查同步连接"), systemImage: "network")
+                .frame(maxWidth: expand ? .infinity : nil, minHeight: 44)
+                .contentShape(.rect)
         }
         .accessibilityIdentifier("partner.account.checkConnection")
         .sheet(isPresented: $presented) {

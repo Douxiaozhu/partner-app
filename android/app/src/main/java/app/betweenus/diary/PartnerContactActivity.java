@@ -732,7 +732,19 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
     private Button tool(String title,String a11y,Runnable action) {
         Button b=new Button(this);b.setText(tr(title));b.setAllCaps(false);b.setContentDescription(tr(a11y));
         b.setMinimumWidth(0);b.setMinimumHeight(0);b.setMinWidth(0);b.setMinHeight(0);b.setPadding(dp(8),0,dp(8),0);
+        b.setTextColor(chatAccent);
+        b.setTextSize(15);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        PartnerChrome.fill(b,chatPaper,chatAccent,24,false);
         b.setOnClickListener(w->action.run()); return b;
+    }
+    private Button chatSymbol(int icon,String description,Runnable action){
+        Button control=tool("",description,action);
+        android.graphics.drawable.Drawable mark=getDrawable(icon).mutate();mark.setTint(chatInk);
+        mark.setBounds(0,0,dp(22),dp(22));
+        control.setPadding(dp(13),dp(13),dp(13),dp(13));
+        control.setCompoundDrawablesRelative(mark,null,null,null);
+        control.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        return control;
     }
     private void buildChat(LinearLayout root){
         root.removeAllViews();
@@ -742,12 +754,13 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         chatMuted=dark?0xffb5c1bd:0xff52645a;chatAccent=dark?0xff3aa982:0xff277553;
         root.setBackgroundColor(chatCanvas);root.setFocusableInTouchMode(true);
         LinearLayout top=new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL);
-        Button back=tool("‹","返回",this::leaveConversation);
+        top.setPadding(dp(12),dp(5),dp(12),dp(5));
+        Button back=chatSymbol(R.drawable.ic_back,"返回",this::leaveConversation);
         top.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        TextView name=textView(tr("两人聊天"),21,chatInk);name.setTypeface(null,Typeface.BOLD);
+        TextView name=textView(tr("两人聊天"),17,chatInk);name.setGravity(Gravity.CENTER);name.setTypeface(null,Typeface.BOLD);
         name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        searchButton=tool("⌕","搜索聊天记录",this::searchChat);searchButton.setEnabled(false);
+        searchButton=chatSymbol(R.drawable.ic_search,"搜索聊天记录",this::searchChat);searchButton.setEnabled(false);searchButton.setAlpha(.45f);
         top.addView(searchButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
         root.addView(top,new LinearLayout.LayoutParams(-1,-2));
         root.addView(state,new LinearLayout.LayoutParams(-1,-2));
@@ -798,7 +811,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         composer.setBaselineAligned(false);composer.setPadding(0,dp(6),0,dp(4));
         attachment=tool("+",tr("聊天附件"),this::chatAttachments);
         attachment.setTextSize(25);attachment.setTextColor(chatAccent);
-        attachment.setBackground(surface(chatPaper,22));
+        PartnerChrome.fill(attachment,chatPaper,chatAccent,24,false);
         LinearLayout.LayoutParams attach=new LinearLayout.LayoutParams(dp(48),dp(48));
         attach.setMarginEnd(dp(8));composer.addView(attachment,attach);
         draft=new EditText(this);draft.setHint(tr("输入消息"));draft.setTextColor(chatInk);draft.setHintTextColor(chatMuted);
@@ -852,7 +865,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         button.setImageResource(asset);button.setContentDescription(tr(description));
         button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         button.setPadding(dp(13),dp(13),dp(13),dp(13));
-        button.setColorFilter(chatAccent);button.setBackground(surface(chatPaper,22));
+        button.setColorFilter(chatAccent);PartnerChrome.fill(button,chatPaper,chatAccent,24,false);
         button.setOnClickListener(v->action.run());button.setVisibility(View.GONE);return button;
     }
     private void addTrailingTool(LinearLayout composer,View button){
@@ -1035,7 +1048,8 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
         if(attachment!=null)attachment.setEnabled(canAttach(scope)&&(nativeMedia==null||!nativeMedia.busy()));
         send.setContentDescription(tr(pending!=null?"重试":"发送"));
         if(abandon!=null)abandon.setVisibility(pending!=null&&!sending?View.VISIBLE:View.GONE);
-        send.setBackground(surface(ready?chatAccent:0xff89938e,22));
+        send.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x30ffffff),surface(ready?chatAccent:0xff89938e,24),surface(Color.WHITE,24)));
     }
     private String stamp(long sent,boolean day){
         return DateTimeFormatter.ofPattern(day?"MM-dd HH:mm":"HH:mm",LocalCopy.locale(lang))
@@ -1128,7 +1142,7 @@ public final class PartnerContactActivity extends PrivatePartnerActivity {
             rowViews.put(msg.seq,cell);
         }
         renderOptimistic();
-        searchButton.setEnabled(!messages.isEmpty());
+        searchButton.setEnabled(!messages.isEmpty());searchButton.setAlpha(messages.isEmpty()?.45f:1f);
         scroll.post(()->{
             if(!visible)return;
             if(follow)goLatest();
