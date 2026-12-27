@@ -1,8 +1,10 @@
 # 伴侣 · iPhone
 
-**2.7.26（65）内部真机测试版，未发布** · iOS 26.0 及以上 · Swift、SwiftUI、SwiftData
+**2.7.27（66）内部真机测试版，未发布** · iOS 26.0 及以上 · Swift、SwiftUI、SwiftData
 
-[本版改动](RELEASE-2.7.26.md) · [历代版本和构建号](../docs/versions/README.md) · [配套 Android 工程](../android/README.md) · [图标来源与许可](ICON-CREDITS.md)
+[本版改动](RELEASE-2.7.27.md) · [历代版本和构建号](../docs/versions/README.md) · [配套 Android 工程](../android/README.md) · [图标来源与许可](ICON-CREDITS.md)
+
+首页主按钮适应大字号，计划和回忆采用日期标记。「共享」将两人聊天和 AI 入口分开，表单沿用系统的取消和确认动作。[界面验收](../docs/testing/interface-2.7.27.md)
 
 2.7.26 新增[本机周期分析](../docs/testing/cycle-tracking.md)与[独立 DeepSeek 测试接口](../server/ai/DEEPSEEK.md)。正式调用默认关闭。
 

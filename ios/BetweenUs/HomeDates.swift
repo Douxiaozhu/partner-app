@@ -54,6 +54,7 @@ struct HomeView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(L("首页"))
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink { HomeSummarySettings() } label: {
@@ -68,32 +69,25 @@ struct HomeView: View {
     }
 
     private var primaryActions: some View {
-        ViewThatFits(in: .horizontal) {
-            if typeSize < .xxLarge {
-                HStack(spacing: 10) {
-                    dateButton.fixedSize(horizontal: true, vertical: false).frame(maxWidth: .infinity)
-                    planButton.fixedSize(horizontal: true, vertical: false).frame(maxWidth: .infinity)
-                }
-            }
-            VStack(spacing: 10) {
-                dateButton
-                planButton
-            }
+        PartnerPair(stack: typeSize >= .xxLarge, minimumWidth: 124, fitTitles: true) {
+            dateButton
+            planButton
         }
         .controlSize(.large).buttonBorderShape(.capsule)
+        .buttonSizing(.flexible)
     }
 
     private var dateButton: some View {
         Button { add = true } label: {
             Label(L("记录约会"), systemImage: "plus")
-                .font(.headline).frame(maxWidth: .infinity, minHeight: 30)
-        }.buttonStyle(.glassProminent).accessibilityIdentifier("partner.home.date")
+                .font(.headline).multilineTextAlignment(.center).frame(maxWidth: .infinity, minHeight: 30)
+        }.modifier(PartnerProminent()).accessibilityIdentifier("partner.home.date")
     }
 
     private var planButton: some View {
         Button { planning = true } label: {
             Label(L("安排约会"), systemImage: "calendar.badge.plus")
-                .font(.headline).frame(maxWidth: .infinity, minHeight: 30)
+                .font(.headline).multilineTextAlignment(.center).frame(maxWidth: .infinity, minHeight: 30)
         }.buttonStyle(.glass).accessibilityIdentifier("partner.home.plan")
     }
 
@@ -109,7 +103,7 @@ struct HomeView: View {
         if let recent = diary.dates.min(by: DateEntry.newestFirst) {
             NavigationLink { DateDetail(id: recent.id) } label: {
                 highlight(L("最近约会"), detail: recent.title,
-                          footnote: recent.when.diaryStamp, icon: "calendar.heart", color: .pink, linked: true)
+                          footnote: recent.when.diaryStamp, icon: "heart.fill", color: .pink, linked: true)
             }.buttonStyle(DiaryTileStyle())
         }
         TimelineView(.everyMinute) { timeline in
@@ -141,13 +135,11 @@ struct HomeView: View {
     private func highlight(_ title: String, detail: String, footnote: String,
                            icon: String, color: Color, linked: Bool = false) -> some View {
         HStack(alignment:typeSize.isAccessibilitySize ? .top : .center,spacing:13) {
-            Image(systemName:icon).font(.system(size:18,weight:.medium)).foregroundStyle(color)
-                .frame(width:40,height:40).background(color.opacity(0.12),in:RoundedRectangle(cornerRadius:13))
-                .accessibilityHidden(true)
+            PartnerBadge(symbol: icon, color: color, side: 42)
             VStack(alignment:.leading,spacing:4) {
                 Text(title).font(.headline).foregroundStyle(.primary)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                if !footnote.isEmpty { Text(footnote).font(.footnote).foregroundStyle(.secondary) }
+                Text(detail).font(.subheadline).foregroundStyle(Color.partnerDetail)
+                if !footnote.isEmpty { Text(footnote).font(.footnote).foregroundStyle(Color.partnerDetail) }
             }.fixedSize(horizontal:false,vertical:true).multilineTextAlignment(.leading)
             Group {
                 if linked {
@@ -202,11 +194,11 @@ struct HomeView: View {
 
     private func hero(now: Date) -> some View {
         let p = diary.profile
-        let accent = themeColor(p.theme)
+        let accent = themeColor(workspace.device.theme)
         return Button { editProfile = true } label: {
             VStack(alignment: .leading, spacing: 13) {
-                HStack(alignment: .center, spacing: 4) {
-                    VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 7) {
                         cardLabel(L("在一起"), icon: "heart.fill", color: accent)
                         if let start = p.relationshipStart() {
                             let days = DiaryCalendar.togetherDays(from: start, to: now)
@@ -223,18 +215,18 @@ struct HomeView: View {
                     }.layoutPriority(1)
                     Spacer(minLength: 0)
                     if typeSize < .xxLarge {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 32, weight: .semibold))
-                            .foregroundStyle(accent)
-                            .frame(width: 64, height: 64)
-                            .background(accent.opacity(0.12), in: .circle)
-                            .accessibilityHidden(true)
+                        TogetherHearts(color: accent)
                     }
                 }
                 if let start = p.relationshipStart() {
                     let duration = DiaryCalendar.togetherDuration(from: start, to: now)
-                    Text(relationshipSubtitle(duration, start: start))
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Text(relationshipSubtitle(duration, start: start))
+                            .font(.subheadline).foregroundStyle(Color.partnerDetail)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        PartnerChevron()
+                    }
                 }
                 if !p.first.clean.isEmpty || !p.second.clean.isEmpty || p.firstPhoto != nil || p.secondPhoto != nil {
                     Divider()
@@ -244,16 +236,9 @@ struct HomeView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(20)
-            .background {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .fill(LinearGradient(colors: [accent.opacity(0.04), accent.opacity(0.16)],
-                                                 startPoint: .bottomLeading, endPoint: .topTrailing))
-                    }
-            }
+            .padding(.horizontal, 20).padding(.vertical, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(PartnerSurface(radius: 28, tint: accent))
             .accessibilityElement(children: .combine)
         }.buttonStyle(DiaryTileStyle()).accessibilityHint(L("编辑恋爱资料"))
             .accessibilityIdentifier("partner.home.relationship")
@@ -282,7 +267,7 @@ struct HomeView: View {
         HStack(spacing: 7) {
             if let photo { DiaryPhoto(id: photo, side: 30).clipShape(.circle).accessibilityHidden(true) }
             else { Image(systemName: "person.crop.circle.fill").font(.title3).foregroundStyle(.tint).accessibilityHidden(true) }
-            Text(text).font(.subheadline.weight(.medium))
+            Text(text).font(.subheadline.weight(.medium)).lineLimit(2).truncationMode(.tail)
         }.accessibilityElement(children: .combine)
     }
 
@@ -325,9 +310,15 @@ struct HomeView: View {
     private func metric(_ card: HomeSummaryCard, now: Date) -> some View {
         let (value, unit) = card.count(in: diary, now: now)
         return NavigationLink { destination(for: card) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                cardLabel(L(card.title), icon: card.icon, color: card.symbolColor)
-                Text(LF(unit, value.formatted())).font(.title2.bold()).monospacedDigit()
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    PartnerBadge(symbol: card.icon, color: card.symbolColor, side: 26)
+                    Text(L(card.title)).font(.footnote.weight(.semibold))
+                        .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                Text(LF(unit, value.formatted()))
+                    .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
                     .contentTransition(reduced ? .identity : .numericText(value: Double(value)))
                     .animation(reduced ? nil : .smooth(duration: 0.28), value: value)
             }
@@ -363,7 +354,7 @@ struct HomeView: View {
                         .foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
                 if totals.isEmpty {
-                    Text(L("这里还没有支出。")).font(.subheadline).foregroundStyle(.secondary)
+                    Text(L("这里还没有支出。")).font(.subheadline).foregroundStyle(Color.partnerDetail)
                 }
                 ForEach(Array(totals.prefix(3))) { total in
                     Text(total.amount.formatted(.currency(code: total.currency)))
@@ -371,7 +362,7 @@ struct HomeView: View {
                 }
                 if totals.count > 3 {
                     Text(LF("另有 {0} 种币种，到账本查看", (totals.count - 3).formatted()))
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.partnerDetail)
                 }
             }.modifier(HealthSummarySurface())
                 .accessibilityElement(children: .combine)
@@ -550,7 +541,7 @@ private struct HomeJournalStatus: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(L(journal.phase == .unpaired ? "绑定另一半" : "同步状态"))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        Text(detail).font(.footnote).foregroundStyle(.secondary)
+                        Text(detail).font(.footnote).foregroundStyle(Color.partnerDetail)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                             .contentTransition(reduced ? .identity : .opacity)
                             .animation(reduced ? nil : .smooth(duration: 0.18), value: detail)
@@ -575,8 +566,7 @@ private struct HealthSummarySurface: ViewModifier {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .modifier(PartnerSurface())
     }
 }
 
@@ -604,9 +594,9 @@ struct DatesView: View {
             case .timeline:
                 if store.snapshot.dates.isEmpty {
                     ContentUnavailableView {
-                        Label(L("还没有约会记录"), systemImage: "calendar.heart")
+                        Label(L("还没有约会记录"), systemImage: "calendar")
                     } actions: {
-                        Button(L("记录约会"), systemImage: "plus") { add = true }.buttonStyle(.glassProminent)
+                        Button(L("记录约会"), systemImage: "plus") { add = true }.modifier(PartnerProminent())
                     }
                 } else {
                     List {
@@ -649,10 +639,9 @@ struct DateRow: View {
     @Environment(DiaryStore.self) private var store
     let item: DateEntry
     var body: some View {
-        HStack(spacing: 12) {
-            if let photo = item.photos.first { DiaryPhoto(id: photo, side: 48) }
-            EntryLink(title: item.title, subtitle: "\(item.homeDateRange) · \(store.snapshot.name(item.place))", icon: "heart.text.clipboard")
-        }
+        PartnerDatedRow(date: item.when, title: item.title,
+                        subtitle: "\(item.homeDateRange) · \(store.snapshot.name(item.place))",
+                        photo: item.photos.first, tint: .pink)
     }
 }
 

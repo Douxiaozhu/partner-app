@@ -36,22 +36,33 @@ final class PartnerDock {
         final float density=ctx.getResources().getDisplayMetrics().density;
         final int accent=palette[2];
         FrameLayout frame=new FrameLayout(ctx);
-        frame.setBackgroundColor(palette[0]);
-        View line=new View(ctx);
-        line.setBackgroundColor(palette[1]);
-        line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        frame.addView(line,new FrameLayout.LayoutParams(-1,Math.max(1,Math.round(density*.5f)),Gravity.TOP));
+        // The outer view owns gesture/three-button insets. Only the raised row is interactive.
+        frame.setBackgroundColor(palette[5]);
+        frame.setClipToPadding(false);
+        TextView[] captions=new TextView[PAGES.length];
         LinearLayout row=new LinearLayout(ctx){
+            int lastSpace=-1;
             @Override protected void onMeasure(int width,int height){
-                if(MeasureSpec.getMode(width)!=MeasureSpec.UNSPECIFIED)
-                    width=MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),dp(density,560)),MeasureSpec.getMode(width));
+                if(MeasureSpec.getMode(width)!=MeasureSpec.UNSPECIFIED){
+                    int usable=Math.min(MeasureSpec.getSize(width),dp(density,560));
+                    width=MeasureSpec.makeMeasureSpec(usable,MeasureSpec.getMode(width));
+                    int space=usable-getPaddingLeft()-getPaddingRight();
+                    if(space>0 && space!=lastSpace){
+                        lastSpace=space;
+                        PartnerChrome.fitTabs(this,captions,space,11.5f);
+                    }
+                }
                 super.onMeasure(width,height);
             }
         };
         row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER);row.setBaselineAligned(false);
-        row.setPadding(dp(density,6),0,dp(density,6),0);
+        int inner=dp(density,5);
+        row.setPadding(inner,inner,inner,inner);
+        row.setBackground(PartnerChrome.surface(row, palette[6], palette[0], 40, palette[1]));
+        row.setElevation(dp(density,4));
         FrameLayout.LayoutParams rowParams=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        rowParams.topMargin=Math.max(1,Math.round(density*.5f));
+        int inset=dp(density,ctx.getResources().getConfiguration().screenWidthDp<350 ? 8 : 15);
+        rowParams.setMargins(inset,dp(density,7),inset,dp(density,7));
         frame.addView(row,rowParams);
         for(int i=0;i<PAGES.length;i++){
             final int dest=PAGES[i];
@@ -60,25 +71,25 @@ final class PartnerDock {
             String title=LocalCopy.text(lang,LABELS[i]);
             LinearLayout cell=new LinearLayout(ctx);
             cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);
-            cell.setMinimumHeight(dp(density,60));cell.setPadding(0,dp(density,4),0,dp(density,3));
+            cell.setMinimumHeight(dp(density,54));cell.setPadding(0,dp(density,5),0,dp(density,5));
             cell.setContentDescription(title);cell.setTooltipText(title);cell.setSelected(selected);cell.setFocusable(true);
             cell.setBackground(new RippleDrawable(ColorStateList.valueOf((accent&0x00ffffff)|0x21000000),
-                null,rounded(Color.WHITE,dp(density,14))));
+                selected?rounded(palette[4],dp(density,34)):null,rounded(Color.WHITE,dp(density,34))));
+            PartnerChrome.press(cell);
             FrameLayout tile=new FrameLayout(ctx);
-            if(selected)tile.setBackground(rounded(palette[4],dp(density,14)));
-            cell.addView(tile,new LinearLayout.LayoutParams(dp(density,46),dp(density,28)));
+            cell.addView(tile,new LinearLayout.LayoutParams(dp(density,30),dp(density,24)));
             ImageView icon=new ImageView(ctx);
             icon.setImageResource(selected?FILLED[i]:ICONS[i]);icon.setImageTintList(ColorStateList.valueOf(color));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             tile.addView(icon,new FrameLayout.LayoutParams(dp(density,22),dp(density,22),Gravity.CENTER));
-            TextView caption=new TextView(ctx);
-            caption.setText(title);caption.setTextSize(11);caption.setTextColor(color);caption.setGravity(Gravity.CENTER);
+            TextView caption=new TextView(ctx);captions[i]=caption;
+            caption.setText(title);caption.setTextSize(11.5f);caption.setTextColor(color);caption.setGravity(Gravity.CENTER);
             if(selected)caption.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
             caption.setIncludeFontPadding(false);
-            caption.setMaxLines(ctx.getResources().getConfiguration().fontScale>1.25f?2:1);caption.setEllipsize(TextUtils.TruncateAt.END);
+            caption.setSingleLine();caption.setEllipsize(TextUtils.TruncateAt.END);
             caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             LinearLayout.LayoutParams label=new LinearLayout.LayoutParams(-1,-2);label.topMargin=dp(density,2);
-            cell.addView(caption,label);row.addView(cell,new LinearLayout.LayoutParams(0,-2,1f));
+            cell.addView(caption,label);row.addView(cell,new LinearLayout.LayoutParams(0,-1,1f));
             cell.setOnClickListener(v->{
                 if(!selected)v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
                 activate.accept(dest);

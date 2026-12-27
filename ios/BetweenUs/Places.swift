@@ -178,7 +178,7 @@ struct PlaceMap: View {
                         if let selected = pinned.first(where: { $0.id == selection }) {
                             NavigationLink { PlaceDetail(id: selected.id) } label: {
                                 Label(LF("查看「{0}」", String(describing: selected.name)), systemImage: "mappin.circle")
-                            }.buttonStyle(.glassProminent)
+                            }.modifier(PartnerProminent())
                         } else { Text(L("点地图标记，查看关联约会。")).font(.subheadline) }
                         if places.count > pinned.count {
                             Text(LF("{0} 个地点没有坐标，仍可在列表查看。", String(describing: places.count - pinned.count))).font(.caption).foregroundStyle(.secondary)

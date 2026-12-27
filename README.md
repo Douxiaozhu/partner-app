@@ -12,7 +12,7 @@
 
 配对后，双方同意共享的手帐会自动双向同步。礼物开销、礼物备注和专属照片始终留在共同账本之外。
 
-> **先选对版本**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 提供公开的 Xcode 工程和 Android 未签名体验包。本分支的 [2.7.26](docs/versions/README.md#qa) 是未发布的测试源码，包含重连修复、AI 图片问答、本机对话历史和可选的双人经期共享。公开源码默认关闭真实模型，未附私人授权。
+> **先选对版本**　[2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 提供公开的 Xcode 工程和 Android 未签名体验包。本分支的 [2.7.27](docs/versions/README.md#qa) 是未发布的测试源码，更新了首页、共享、聊天和编辑表单，保留重连修复和自愿开启的经期共享。公开源码默认关闭真实模型，未附私人授权。
 
 | 聊天首页 | 双人对话 | 共同相册 |
 | :---: | :---: | :---: |
@@ -22,11 +22,13 @@
 
 ## 简体中文
 
+**2.7.27 · 先选要做的事。** 首页可以直接记录这次约会或安排下一次。打开「共享」，点左侧卡片找伴侣，点右侧卡片进入 AI 聊天。大字号时两张卡片改为上下排列。点「我们」可以调整语言、颜色和首页摘要。[界面与升级检查](docs/testing/interface-2.7.27.md)
+
 [查看所有版本和构建号](docs/versions/README.md) · [双机验收](docs/testing/paired-acceptance.md) · [附件校验值](docs/versions/assets.csv)
 
 ### 下载或自己构建
 
-本分支的 [iPhone 65](ios/RELEASE-2.7.26.md) 和 [华为体验版 69](android/RELEASE-2.7.26.md) 可从源码构建。下表提供公开预览版。保留现有应用，请勿降级。
+本分支的 [iPhone 66](ios/RELEASE-2.7.27.md) 和 [华为体验版 70](android/RELEASE-2.7.27.md) 可从源码构建。下表提供公开预览版。保留现有应用，请勿降级。
 
 | 平台 | 2.7.12 预览版 | 构建说明 |
 | --- | --- | --- |
@@ -72,7 +74,7 @@
 
 记录至少三次经期开始日期后，可查看[本机估算的下次开始范围](docs/testing/cycle-tracking.md)。间隔变化较大或选中周期因素、绝经阶段时会暂停。可在「选项」里关闭预测或清空记录。估算不能用于避孕或诊断。
 
-### 2.7.26 重连测试
+### 重连测试
 
 Android 手动检查会重新尝试同一网络中暂时失败的线路，工作线程忙时在原超时范围内重试。iPhone 在线路过期后先匿名检查，再发送账号或会话请求。手动诊断会复用检查结果，两端继续遵守服务端限流。[Mac 与安卓模拟器自测工具](docs/testing/emulator-connection.command) 检测到隧道时会跳过联网探测。中国广电热点下的登录和双向同步仍待双机验证。
 
@@ -108,9 +110,11 @@ Android 手动检查会重新尝试同一网络中暂时失败的线路，工作
 2. 在「我們」開啟配對，產生邀請碼並由另一半確認。雙方同意後，共享手帳會自動雙向同步；重新開啟 App 或在前景恢復連線時會再檢查。系統暫停或強制關閉後不保證即時更新。從頭接收雲端記錄只用於排除同步問題。
 3. 約會支出可以同步，禮物花費、備註與專屬照片不會進入共同帳本。碰面定位由本人開啟，最長 30 分鐘。原始足跡不會自動分享給伴侶。私人加密雲端備份需另行啟用，請妥善保存復原金鑰。
 
-### 2.7.26 · 實機測試
+### 2.7.27 · 實機測試
 
-本分支的 2.7.26 為未發行的實機測試版（iPhone 65、Android 69），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。 公開原始碼預設關閉線上模型，不含私人測試邀請。
+在首頁可以記下這次約會，也能安排下一次見面。「共享」將兩人聊天與 AI 聊天分開，下方可直接進入經期共享和約會碰面。放大字級時，兩張卡片會改為上下排列。
+
+本分支的 2.7.27 為未發行的實機測試版（iPhone 66、Android 70），更新需沿用原簽章。已公開的 [2.7.12 預覽版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) 不包含以下變更。 公開原始碼預設關閉線上模型，不含私人測試邀請。
 
 Android 手動檢查可重選暫時失敗的連線，執行緒忙碌時會在原限時內重試。iPhone 在連線過期後先匿名檢查，再傳送帳號請求。兩端遵守限流。[Mac 與 Android 模擬器診斷工具](docs/testing/emulator-connection.command) 偵測到網路隧道時會略過連線探測。中國廣電熱點下的實機同步仍待驗證。
 
@@ -167,9 +171,11 @@ Partner is a shared journal for iPhone and Android. Save a café you want to try
 2. Open pairing under **Us**, generate an invite, and have your partner accept it. After both agree, eligible journal entries sync both ways automatically. The app checks again when reopened or back online in the foreground. Sync isn’t guaranteed while the system suspends the app or after a force-quit. A full cloud replay is for troubleshooting, not everyday use.
 3. Date expenses can sync. Gift expenses, notes and gift-only photos stay out of the shared ledger. You can share a meetup location for up to 30 minutes. Raw location history is never shared automatically with your partner. Private encrypted cloud backup is opt-in. Keep your recovery key and a separate local backup.
 
-### 2.7.26 · Device testing
+### 2.7.27 · Device testing
 
-This branch contains the unreleased 2.7.26 device test (iPhone 65 and Android 69). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes. The public source disables online models by default and includes no active invitation.
+Use Home to record a date or plan the next one. Shared has separate cards for partner messages and AI chat, with cycle sharing and meetups underneath. Larger text stacks the cards so both descriptions stay readable.
+
+This branch contains the unreleased 2.7.27 device test (iPhone 66 and Android 70). Use the original signing identity on each platform. The published [2.7.12 preview](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) predates the following changes. The public source disables online models by default and includes no active invitation.
 
 Android manual checks reconsider temporary failures and retry busy workers within the original deadline. iPhone renews expired routes with anonymous probes before account or session requests. Both respect rate limits. The [Mac and Android emulator diagnostic](docs/testing/emulator-connection.command) skips connectivity probes when it detects a tunnel. Sync on two phones using a China Broadnet hotspot remains unverified.
 
@@ -226,9 +232,11 @@ Both apps support Simplified Chinese, Traditional Chinese, English, Japanese, an
 2. 「ふたり」から招待コードを発行し、相手が承認します。双方の同意後、対象の記録は双方向に自動同期されます。アプリの再起動時や、前面で通信が復旧したときに再確認します。OS による一時停止中や強制終了後の即時同期は保証されません。クラウドからの再取得はトラブル時に使います。
 3. デートの支出は同期できます。プレゼントの支出、メモ、専用写真は共有の家計簿に入りません。待ち合わせの位置共有は本人が開始し、最長 30 分間です。移動の生データが相手に自動送信されることはありません。個人用の暗号化クラウドバックアップは任意で有効にできます。復元キーは別途保管してください。
 
-### 2.7.26 · 実機テスト
+### 2.7.27 · 実機テスト
 
-このブランチは実機テスト用の未リリース版 2.7.26（iPhone 65、Android 69）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。 公開ソースではオンラインモデルは初期設定で無効です。有効なテスト招待は含まれません。
+ホームで今回のデートを記録したり、次の予定を立てたりできます。共有画面の上部には、ふたりのチャットと AI チャットが並びます。文字を大きくすると縦に並び、その下から周期の共有や待ち合わせを開けます。
+
+このブランチは実機テスト用の未リリース版 2.7.27（iPhone 66、Android 70）です。更新には元の署名を使用してください。配布中の [2.7.12 プレビュー版](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview) には以下の変更は含まれません。 公開ソースではオンラインモデルは初期設定で無効です。有効なテスト招待は含まれません。
 
 Android は手動接続チェック時に経路を再選択し、処理が混み合っても既存の制限時間内で再試行します。iPhone は経路の期限が切れるとアカウント操作の前に匿名で接続を確認します。両端末ともリクエスト制限を守ります。[Mac と Android エミュレータの診断ツール](docs/testing/emulator-connection.command) はトンネルを検出すると通信テストを行いません。中国広電のテザリング環境での同期は未検証です。
 
@@ -285,9 +293,11 @@ iPhone と Android は簡体字中国語、繁体字中国語、英語、日本�
 2. **우리** 탭에서 초대 코드를 만들고 상대가 수락하면 됩니다. 두 사람 모두 동의하면 공유 대상 기록이 양쪽에 자동으로 동기화됩니다. 앱을 다시 열거나 앱을 사용하는 중에 연결이 돌아오면 다시 확인합니다. 시스템이 앱을 일시 중지했거나 강제 종료한 상태에서는 실시간 동기화를 보장하지 않습니다. 클라우드 기록을 처음부터 다시 받는 기능은 문제 해결용입니다.
 3. 데이트 지출은 동기화할 수 있습니다. 선물 지출, 메모와 선물 전용 사진은 공유 가계부에서 제외됩니다. 만남 위치는 본인이 직접 켜면 최대 30분간 공유됩니다. 원본 이동 기록은 상대에게 자동으로 공유되지 않습니다. 개인 암호화 클라우드 백업은 별도로 켜야 합니다. 복구 키는 따로 보관하세요.
 
-### 2.7.26 · 기기 테스트
+### 2.7.27 · 기기 테스트
 
-이 브랜치는 실제 기기 테스트용 2.7.26 버전(iPhone 65, Android 69)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요. 공개 소스는 기본적으로 온라인 모델을 사용하지 않으며 유효한 테스트 초대가 포함되어 있지 않아요.
+홈에서 오늘의 데이트를 기록하거나 다음 만남을 계획하세요. 공유 화면 위쪽에는 두 사람의 대화와 AI 채팅이 따로 표시돼요. 글자를 키우면 카드가 위아래로 정렬되고 그 아래에서 주기 공유와 만남 기능을 열 수 있어요.
+
+이 브랜치는 실제 기기 테스트용 2.7.27 버전(iPhone 66, Android 70)으로 아직 출시하지 않았어요. 기존 서명을 사용하세요. 공개된 [2.7.12 미리보기](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)에는 아래 변경 사항이 들어 있지 않아요. 공개 소스는 기본적으로 온라인 모델을 사용하지 않으며 유효한 테스트 초대가 포함되어 있지 않아요.
 
 Android에서는 수동 검사 시 일시적으로 실패한 경로를 다시 확인하고 작업이 몰리면 기존 제한 시간 안에서 재시도해요. iPhone은 경로 유효 기간이 지나면 계정 요청 전에 익명으로 연결을 확인해요. 두 기기 모두 요청 제한을 지켜요. [Mac 및 Android 에뮬레이터 진단 도구](docs/testing/emulator-connection.command)는 터널 감지 시 연결 검사를 건너뛰어요. 중국 광전 핫스팟에서의 기기 간 동기화는 아직 확인하지 않았어요.
 

@@ -100,12 +100,14 @@ private struct CycleTimeline: View {
                 let sameYear = CycleDay.calendar.isDate(CycleDay.date(selected), equalTo: CycleDay.date(today), toGranularity: .year)
                 Text(dayText(selected, sameYear ? "MMMd" : "yMMMd") + (today == selected ? " " + L("今天") : ""))
                     .font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                    .contentTransition(.numericText())
-            }.buttonStyle(.plain).accessibilityHint(L("回到今天"))
+                    .contentTransition(reduced ? .identity : .numericText())
+                    .frame(minHeight: 44).padding(.horizontal, 12).contentShape(.rect)
+            }.buttonStyle(DiaryTileStyle()).accessibilityHint(L("回到今天"))
+                .accessibilityIdentifier("partner.cycle.today")
             Divider().opacity(0.4).padding(.top, 6)
             Image(systemName: "arrowtriangle.down.fill").font(.system(size: 11)).accessibilityHidden(true)
             GeometryReader { proxy in
-                let step = max(39, min(59, proxy.size.width / 8.1))
+                let step = max(44, min(59, proxy.size.width / 8.1))
                 let names = weekdayLetters
                 HStack(spacing: 0) {
                     ForEach((selected-10)...(selected+10), id: \.self) { day in
@@ -201,7 +203,8 @@ private struct CycleWindowCard: View {
                 HStack { ProgressView(); Button(L("取消"),action:cancel) }
             } else if AIChat.Pilot.bundled != nil && focus == nil {
                 Button(L(failed ? "重试" : "用 DeepSeek 分析")) { consent = true }
-                    .frame(minHeight:44).accessibilityIdentifier("partner.cycle.analyze")
+                    .buttonStyle(.bordered).controlSize(.large).buttonSizing(.flexible)
+                    .buttonBorderShape(.capsule).accessibilityIdentifier("partner.cycle.analyze")
             }
         }
         .frame(maxWidth:.infinity,alignment:.leading).padding()
@@ -230,6 +233,7 @@ private struct CycleWindowCard: View {
 }
 
 struct CycleTrackingView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var account: PartnerAccount
     @Environment(\.scenePhase) private var phase
     @State private var log = CycleLog()
@@ -270,6 +274,7 @@ struct CycleTrackingView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { editor = .calendar } label: { Image(systemName: "calendar.badge.plus") }
                     .accessibilityLabel(L("添加经期")).disabled(file == nil)
+                    .accessibilityIdentifier("partner.cycle.calendar")
             }
         }
         .onAppear(perform: load)
@@ -307,6 +312,8 @@ struct CycleTrackingView: View {
                         Text(L("记录")).font(.title2.bold())
                         Spacer()
                         Button(L("选项")) { editor = .options }.tint(.blue)
+                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            .frame(minHeight: 44).accessibilityIdentifier("partner.cycle.options")
                     }.padding(.horizontal, 18)
                     if selected > today {
                         Text(L("未来日期仅供查看。")).foregroundStyle(.secondary).padding()
@@ -346,17 +353,29 @@ struct CycleTrackingView: View {
     }
     private func row(_ title: String, value: String, color: Color, mode: Editor, subtitle: String? = nil) -> some View {
         Button { editor = mode } label: {
-            HStack(spacing: 8) {
+            let stack = !value.isEmpty && typeSize >= .xxLarge
+            let layout = stack ? AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+                               : AnyLayout(HStackLayout(spacing: 10))
+            layout {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L(title)).font(.body.weight(.medium))
-                    if let subtitle { Text(L(subtitle)).font(.subheadline).foregroundStyle(.secondary) }
+                    if let subtitle { Text(L(subtitle)).font(.subheadline).foregroundStyle(Color.partnerDetail) }
                 }
-                Spacer(minLength: 4)
-                if value.isEmpty { Image(systemName: "plus").font(.body.weight(.medium)).foregroundStyle(color) }
-                else { Text(value).fontWeight(.medium).multilineTextAlignment(.trailing).foregroundStyle(color) }
-            }.padding(.horizontal, 18).padding(.vertical, 13).frame(minHeight: 50)
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if value.isEmpty {
+                    Image(systemName: "plus").font(.body.weight(.semibold)).foregroundStyle(color)
+                        .frame(width: 30, height: 30).background(color.opacity(0.09), in: Circle())
+                        .accessibilityHidden(true)
+                } else {
+                    Text(value).fontWeight(.medium).multilineTextAlignment(stack ? .leading : .trailing)
+                        .foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+                }
+            }.padding(.horizontal, 18).padding(.vertical, 13).frame(minHeight: 54)
+                .contentShape(.rect)
+        }.buttonStyle(DiaryTileStyle())
+            .accessibilityIdentifier("partner.cycle.record." + mode.rawValue)
     }
 
     private func overview(_ history: [CycleLog.Period], _ estimate: CycleLog.Estimate, _ window: CycleLog.Window?) -> some View {

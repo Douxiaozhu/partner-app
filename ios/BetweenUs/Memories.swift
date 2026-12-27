@@ -83,7 +83,7 @@ struct AchievementsView: View {
         let places = Set(store.snapshot.dates.compactMap(\.place)).count
         let days = store.snapshot.profile.relationshipStart().map { DiaryCalendar.togetherDays(from: $0, to: now) } ?? 0
         let values: [(String, String, Int, Int)] = [
-            ("第一次约会", "heart", dates, 1), ("第 10 次约会", "calendar.heart", dates, 10),
+            ("第一次约会", "heart", dates, 1), ("第 10 次约会", "calendar", dates, 10),
             ("第 50 次约会", "heart.circle", dates, 50), ("恋爱 100 天", "sun.max", days, 100),
             ("恋爱 365 天", "sparkles", days, 365), ("去过 10 个地点", "map", places, 10)
         ]

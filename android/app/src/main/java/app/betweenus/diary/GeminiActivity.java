@@ -103,7 +103,10 @@ public final class GeminiActivity extends PrivatePartnerActivity {
                 c.restore();
             }
         };
-        v.setContentDescription(t(key));v.setOnClickListener(x->action.run());return v;
+        v.setContentDescription(t(key));v.setOnClickListener(x->action.run());
+        v.setFocusable(true);
+        PartnerChrome.fill(v,Color.TRANSPARENT,accent,24,false);
+        return v;
     }
     private String owner() throws Exception {
         String session=vault.get("last_session");
@@ -145,10 +148,17 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(historyOpen && !dragging && r-l!=or-ol)chat.setTranslationX(pageWidth());
         });
-        LinearLayout bar=box(false);pad(bar,6,4);
-        bar.addView(icon("返回",this::finish),dp(42),dp(46));
-        bar.addView(icon("聊天历史",()->openHistory(false)),dp(44),dp(46));
-        TextView title=label("DeepSeek ﹀",19,ink);title.setGravity(Gravity.CENTER);title.setMinHeight(dp(46));
+        LinearLayout bar=box(false);pad(bar,4,4);
+        bar.addView(icon("返回",this::finish),dp(48),dp(48));
+        bar.addView(icon("聊天历史",()->openHistory(false)),dp(48),dp(48));
+        TextView title=label("DeepSeek",19,ink);title.setGravity(Gravity.CENTER);title.setMinHeight(dp(48));
+        title.setContentDescription("DeepSeek · "+t("回复语气"));
+        android.graphics.drawable.Drawable caret=getDrawable(R.drawable.ic_chevron).mutate();
+        caret.setTint(soft);caret.setBounds(0,0,dp(12),dp(12));
+        android.graphics.drawable.RotateDrawable down=new android.graphics.drawable.RotateDrawable();
+        down.setDrawable(caret);down.setFromDegrees(90);down.setToDegrees(90);down.setBounds(0,0,dp(12),dp(12));
+        title.setCompoundDrawablesRelative(null,null,down,null);title.setCompoundDrawablePadding(dp(4));
+        PartnerChrome.fill(title,Color.TRANSPARENT,accent,24,false);
         title.setOnClickListener(v->{
             if(!busy)privateDialog().setTitle("DeepSeek Flash · "+t("回复语气"))
                 .setNeutralButton(t("检查 AI 连接"),(d,i)->checkConnection())
@@ -158,9 +168,9 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         });
         title.setSingleLine(true);title.setAutoSizeTextTypeUniformWithConfiguration(13,19,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         bar.addView(title,flex());
-        bar.addView(icon("搜索对话",()->openHistory(true)),dp(44),dp(46));
+        bar.addView(icon("搜索对话",()->openHistory(true)),dp(48),dp(48));
         newChat=icon("新对话",()->select(new JSONArray()));
-        bar.addView(newChat,dp(44),dp(46));
+        bar.addView(newChat,dp(48),dp(48));
         View avatar;
         if(profile.avatar!=null){
             ImageView img=new ImageView(this);img.setImageBitmap(profile.avatar);
@@ -174,20 +184,27 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         avatar.setOnClickListener(v->privateDialog().setTitle(profile.name==null?t("本机访客"):profile.name)
             .setMessage(t("头像和名字只在本机显示。仅发送当前问题、所选图片和本对话最近两个问题。"))
             .setPositiveButton(t("关闭"),null).show());
-        LinearLayout.LayoutParams pos=new LinearLayout.LayoutParams(dp(36),dp(36));pos.setMargins(dp(4),0,dp(8),0);
-        bar.addView(avatar,pos);chat.addView(bar,-1,-2);
+        FrameLayout profileButton=new FrameLayout(this);
+        profileButton.addView(avatar,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));
+        profileButton.setContentDescription(t("账户"));avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        profileButton.setOnClickListener(v->avatar.performClick());PartnerChrome.press(profileButton);
+        bar.addView(profileButton,dp(48),dp(48));chat.addView(bar,-1,-2);
         conversation=new ScrollView(this);list=box(true);conversation.addView(list);
         chat.addView(conversation,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout error=box(true);pad(error,18,0);
         note=label("",13,soft);retry=label(t("重试"),14,accent);retry.setGravity(Gravity.CENTER);
+        retry.setMinHeight(dp(48));retry.setMinWidth(dp(48));
+        PartnerChrome.fill(retry,fill,accent,24,false);
         retry.setOnClickListener(v->send());retry.setVisibility(View.GONE);
         note.setVisibility(View.GONE);note.setGravity(Gravity.CENTER);error.addView(note,-1,-2);
         LinearLayout controls=box(false);controls.setGravity(Gravity.CENTER);
         diagnose=label(t("检查 AI 连接"),14,accent);diagnose.setVisibility(View.GONE);
+        diagnose.setMinHeight(dp(48));diagnose.setGravity(Gravity.CENTER);
         diagnose.setOnClickListener(v->checkConnection());pad(diagnose,10,10);
+        if(getResources().getConfiguration().fontScale>=1.3f)controls.setOrientation(LinearLayout.VERTICAL);
         controls.addView(diagnose,-2,-2);pad(retry,10,10);controls.addView(retry,-2,-2);
         error.addView(controls,-1,-2);chat.addView(error,-1,-2);
-        TextView hint=label(t("经 Cloudflare 发给 DeepSeek。请勿发送私人内容。"),11,soft);
+        TextView hint=label(t("经 Cloudflare 发给 DeepSeek。请勿发送私人内容。"),12,soft);
         hint.setGravity(Gravity.CENTER);pad(hint,14,5);chat.addView(hint,-1,-2);
         LinearLayout composer=box(true);pad(composer,11,9);composer.setBackground(round(fill,30));
         preview=box(false);composer.addView(preview,-1,-2);
@@ -203,13 +220,18 @@ public final class GeminiActivity extends PrivatePartnerActivity {
                 refreshSend();
             }
         });
-        input.setMaxLines(4);pad(input,12,6);composer.addView(input,-1,-2);
-        LinearLayout actions=box(false);add=icon("添加图片",this::pick);actions.addView(add,dp(44),dp(44));
+        input.setMaxLines(4);input.setMinHeight(dp(44));pad(input,12,6);composer.addView(input,-1,-2);
+        LinearLayout actions=box(false);add=icon("添加图片",this::pick);actions.addView(add,dp(48),dp(48));
         toneButton=label(t(tones[tone]),14,accent);
-        toneButton.setMinHeight(dp(44));toneButton.setGravity(Gravity.CENTER_VERTICAL);
+        toneButton.setMinHeight(dp(48));toneButton.setGravity(Gravity.CENTER);
+        toneButton.setMinWidth(dp(48));
+        toneButton.setMaxWidth(dp(Math.max(48, Math.min(165, getResources().getConfiguration().screenWidthDp-168))));
+        PartnerChrome.fill(toneButton,paper,accent,24,false);
         toneButton.setSingleLine(true);toneButton.setEllipsize(TextUtils.TruncateAt.END);
         toneButton.setOnClickListener(v->title.performClick());pad(toneButton,10,4);
-        actions.addView(toneButton,flex());submit=icon("发送",this::send);actions.addView(submit,dp(42),dp(42));
+        actions.addView(toneButton,new LinearLayout.LayoutParams(-2,-2));
+        actions.addView(new View(this),flex());
+        submit=icon("发送",this::send);actions.addView(submit,dp(48),dp(48));
         composer.addView(actions,-1,-2);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);
         cp.setMargins(dp(13),dp(1),dp(13),dp(10));chat.addView(composer,cp);
@@ -324,7 +346,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         if(mine)line.addView(bubble,-2,-2);
         else{
             LinearLayout answer=box(true);answer.addView(bubble,-1,-2);
-            TextView copy=label(t("复制回复"),13,soft);copy.setMinHeight(dp(44));copy.setGravity(Gravity.CENTER_VERTICAL);
+            TextView copy=label(t("复制回复"),13,soft);copy.setMinHeight(dp(48));copy.setGravity(Gravity.CENTER_VERTICAL);
             copy.setOnClickListener(v->{
                 if(isPrivateReady())getSystemService(android.content.ClipboardManager.class)
                     .setPrimaryClip(android.content.ClipData.newPlainText("AI",text));
@@ -355,18 +377,20 @@ public final class GeminiActivity extends PrivatePartnerActivity {
     }
     private void render(){
         list.removeAllViews();input.setVisibility(busy?View.GONE:View.VISIBLE);
-        newChat.setVisibility(busy||turns.length()!=0?View.VISIBLE:View.GONE);
+        Configuration config=getResources().getConfiguration();
+        boolean fits=config.screenWidthDp>=370 && config.fontScale<1.25f;
+        newChat.setVisibility(fits&&(busy||turns.length()!=0)?View.VISIBLE:View.GONE);
         add.setEnabled(!busy&&!reading);add.setAlpha(add.isEnabled()?1f:0.35f);
         LinearLayout actions=(LinearLayout)submit.getParent();actions.removeView(submit);
         submit=busy?icon("停止",this::cancel):icon("发送",this::send);
-        submit.setBackground(round(accent,25));actions.addView(submit,dp(44),dp(44));
+        PartnerChrome.fill(submit,accent,paper,25,false);actions.addView(submit,dp(48),dp(48));
         refreshSend();toneButton.setEnabled(!busy);
         preview.removeAllViews();
         if(reading)preview.addView(new ProgressBar(this),dp(40),dp(40));
         else if(jpeg!=null&&!busy){
             ImageView img=new ImageView(this);img.setImageBitmap(BitmapFactory.decodeByteArray(jpeg,0,jpeg.length));
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);img.setBackground(round(soft,15));img.setClipToOutline(true);
-            preview.addView(img,dp(86),dp(70));preview.addView(icon("移除图片",()->{jpeg=null;message(null,false);render();}),dp(44),dp(44));
+            preview.addView(img,dp(86),dp(70));preview.addView(icon("移除图片",()->{jpeg=null;message(null,false);render();}),dp(48),dp(48));
         }
         if(turns.length()==0&&!busy){
             LinearLayout hello=box(true);hello.setGravity(Gravity.CENTER_HORIZONTAL);hello.setPadding(dp(22),dp(62),dp(22),dp(16));
@@ -378,8 +402,8 @@ public final class GeminiActivity extends PrivatePartnerActivity {
             hi.setMaxLines(2);hi.setEllipsize(TextUtils.TruncateAt.END);hi.setGravity(Gravity.CENTER);hello.addView(hi);TextView line=label(t("今天想聊点什么？"),27,ink);
             line.setPadding(0,dp(8),0,dp(24));line.setGravity(Gravity.CENTER);hello.addView(line);
             for(String key:AIChat.Question.STARTERS){
-                TextView chip=label(t(key),15,ink);pad(chip,17,12);chip.setGravity(Gravity.CENTER);chip.setMinHeight(dp(44));
-                GradientDrawable shape=round(paper,30);shape.setStroke(dp(1),border);chip.setBackground(shape);
+                TextView chip=label(t(key),15,ink);pad(chip,17,12);chip.setGravity(Gravity.CENTER);chip.setMinHeight(dp(48));
+                PartnerChrome.fill(chip,fill,accent,26,false);
                 chip.setOnClickListener(v->{input.setText(t(key));input.setSelection(input.length());input.requestFocus();
                     getSystemService(InputMethodManager.class).showSoftInput(input,0);});
                 hello.addView(chip,-2,-2);hello.addView(new View(this),1,dp(12));
@@ -423,11 +447,11 @@ public final class GeminiActivity extends PrivatePartnerActivity {
         if(searchBox!=null){searchBox.clearFocus();hideKeyboard();}
         searchBox=null;historyBar.removeAllViews();
         if(!search){
-            historyBar.addView(icon("返回对话",this::closeHistory),dp(44),dp(46));
+            historyBar.addView(icon("返回对话",this::closeHistory),dp(48),dp(48));
             TextView name=label(t("聊天历史"),22,ink);
             name.setTypeface(Typeface.DEFAULT,Typeface.BOLD);pad(name,6,0);
             historyBar.addView(name,flex());
-            historyBar.addView(icon("搜索对话",()->historyHeader(true)),dp(46),dp(46));
+            historyBar.addView(icon("搜索对话",()->historyHeader(true)),dp(48),dp(48));
         }else{
             LinearLayout field=box(false);field.setBackground(round(fill,26));pad(field,6,0);
             EditText box=new EditText(this);
@@ -445,7 +469,7 @@ public final class GeminiActivity extends PrivatePartnerActivity {
             });
             field.addView(box,flex());
             View clear=icon("清除搜索",()->box.setText(""));clear.setVisibility(View.GONE);
-            field.addView(clear,dp(44),dp(46));field.setMinimumHeight(dp(46));
+            field.addView(clear,dp(48),dp(48));field.setMinimumHeight(dp(46));
             box.addTextChangedListener(new android.text.TextWatcher(){
                 public void beforeTextChanged(CharSequence s,int start,int count,int after){}
                 public void onTextChanged(CharSequence s,int start,int before,int count){}

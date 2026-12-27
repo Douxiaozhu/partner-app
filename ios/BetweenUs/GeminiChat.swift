@@ -93,6 +93,7 @@ struct GeminiChat: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focus:Bool
     @State private var list=[GeminiThread]()
     @State private var thread=GeminiThread()
@@ -247,7 +248,7 @@ struct GeminiChat: View {
                 HStack(spacing:22) {
                     Button(L("检查 AI 连接")) {focus=false;showConnection=true}
                     if issue.retry {Button(L("重试")) {send()}}
-                }.font(.footnote.bold()).frame(minHeight:36)
+                }.font(.footnote.bold()).controlSize(.regular).buttonStyle(.bordered).frame(minHeight:44)
             }.padding(.horizontal,15).padding(.vertical,5)
                 .background(fill,in:RoundedRectangle(cornerRadius:16))
                 .padding(.horizontal,14).accessibilityElement(children:.contain)
@@ -278,7 +279,7 @@ struct GeminiChat: View {
             Spacer()
             Button {showHistory(true,search:true)} label:{ Image(systemName:"magnifyingglass").frame(width:44,height:46) }
                 .accessibilityLabel(L("搜索对话")).accessibilityIdentifier("partner.gemini.search")
-            if (!thread.turns.isEmpty || busy) && width >= 370 {
+            if (!thread.turns.isEmpty || busy) && width >= 370 && typeSize < .xxLarge {
                 Button {reset()} label:{ Image(systemName:"square.and.pencil").frame(width:44,height:46) }
                     .accessibilityLabel(L("新对话"))
             }
@@ -291,21 +292,23 @@ struct GeminiChat: View {
         ScrollView {
             VStack(alignment:.center,spacing:14) {
                 Image(systemName:"sparkle").font(.system(size:40))
-                    .symbolEffect(.bounce,value:focus)
+                    .symbolEffect(.bounce,value:!reduce && focus)
                     .foregroundStyle(LinearGradient(colors:[.blue,.indigo,.pink],startPoint:.bottomLeading,endPoint:.topTrailing))
                     .accessibilityHidden(true)
                 Text(name.map { LF("你好，{0}",$0) } ?? L("你好"))
-                    .font(.system(size:32,weight:.medium)).lineLimit(2).minimumScaleFactor(0.75)
+                    .font(.largeTitle.weight(.medium)).lineLimit(2).minimumScaleFactor(0.75)
                     .foregroundStyle(LinearGradient(colors:[.blue,.indigo,Color(red:0.82,green:0.35,blue:0.55)],startPoint:.leading,endPoint:.trailing))
-                Text(L("今天想聊点什么？")).font(.system(size:26,weight:.medium)).padding(.bottom,14)
+                Text(L("今天想聊点什么？")).font(.title.weight(.medium)).padding(.bottom,14)
                 ForEach(Array(AIChat.Question.starters.enumerated()),id:\.offset) { index,key in
                     Button {draft=L(key);focus=true} label: {
                         HStack {
                             Image(systemName:["sun.max","pencil.line","camera"][index]).foregroundStyle(accent)
                             Text(L(key)).font(.subheadline.weight(.medium)).fixedSize(horizontal:false,vertical:true)
-                        }.padding(.horizontal,17).padding(.vertical,13)
-                            .background(Capsule().stroke(.secondary.opacity(0.3)))
-                    }.buttonStyle(.plain)
+                        }.multilineTextAlignment(.leading)
+                            .padding(.horizontal,17).padding(.vertical,13)
+                            .frame(minHeight:48).background(fill,in:RoundedRectangle(cornerRadius:25))
+                            .contentShape(.rect(cornerRadius:25))
+                    }.buttonStyle(DiaryTileStyle())
                 }
             }.padding(.horizontal,22).frame(maxWidth:.infinity).multilineTextAlignment(.center)
                 .padding(.top,focus ? 12 : 62).padding(.bottom,20)
@@ -363,7 +366,7 @@ struct GeminiChat: View {
     private var composer:some View {
         VStack(spacing:8) {
             Text(L("经 Cloudflare 发给 DeepSeek。请勿发送私人内容。"))
-                .font(.caption2).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                .font(.caption).multilineTextAlignment(.center).foregroundStyle(Color.partnerDetail)
             VStack(alignment:.leading,spacing:6) {
                 if let photo, let ui=UIImage(data:photo) {
                     Image(uiImage:ui).resizable().scaledToFill().frame(width:88,height:78)
@@ -371,13 +374,14 @@ struct GeminiChat: View {
                         .overlay(alignment:.topTrailing) {
                             Button {self.photo=nil} label:{
                                 Image(systemName:"xmark.circle.fill").font(.title2).symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white,.black.opacity(0.6)).padding(5)
+                                    .foregroundStyle(.white,.black.opacity(0.6)).frame(width:44,height:44).contentShape(.rect)
                             }.accessibilityLabel(L("移除图片")).disabled(busy)
                         }.padding(.leading,6)
                 }
                 if !busy {
                     TextField(L("问问 DeepSeek"),text:$draft,axis:.vertical).focused($focus)
-                        .lineLimit(1...5).padding(.horizontal,13).padding(.top,4)
+                        .lineLimit(1...5).frame(minHeight:40).padding(.horizontal,13)
+                        .accessibilityIdentifier("partner.gemini.compose")
                 }
                 HStack {
                     if isReading {ProgressView().frame(width:44,height:44)}
@@ -393,9 +397,10 @@ struct GeminiChat: View {
                     } label:{
                         HStack(spacing:6) {
                             Image(systemName:"slider.horizontal.3")
-                            Text(tone.title).lineLimit(1)
-                        }.font(.subheadline.weight(.medium)).padding(.horizontal,10).frame(minHeight:44)
-                    }.disabled(busy).accessibilityLabel(L("回复语气"))
+                            if typeSize < .xxLarge { Text(tone.title).lineLimit(1) }
+                        }.font(.subheadline.weight(.medium)).padding(.horizontal,10)
+                            .frame(minWidth:44,minHeight:44).background(paper,in:Capsule())
+                    }.disabled(busy).accessibilityLabel(L("回复语气")).accessibilityValue(tone.title)
                     Spacer(minLength:0)
                     if draft.count>1000 {Text("\(draft.count) / 1200").font(.caption2).foregroundStyle(.secondary)}
                     Button { if busy {cancel()} else {send()} } label:{
@@ -403,6 +408,7 @@ struct GeminiChat: View {
                             .frame(width:44,height:44).background(!busy && (isReading || (trimmed.isEmpty && photo == nil)) ? Color.secondary.opacity(0.38) : accent,in:Circle())
                             .foregroundStyle(dark ? .black : .white)
                     }.accessibilityLabel(busy ? L("停止") : L("发送"))
+                        .accessibilityIdentifier("partner.gemini.send")
                         .disabled(!busy && (isReading || (trimmed.isEmpty && photo == nil)))
                 }
             }.padding(11).background(fill,in:RoundedRectangle(cornerRadius:29))

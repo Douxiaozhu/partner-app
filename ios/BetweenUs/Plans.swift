@@ -73,7 +73,7 @@ struct PlansView: View {
                 case .goals: addGoal = true
                 case .todos: addTodo = true
                 }
-            }
+            }.accessibilityIdentifier("partner.plans.add")
         } }
         .sheet(isPresented: $addPlan) { PlanEditor() }
         .sheet(isPresented: $batch) { BatchPlanEditor() }
@@ -100,11 +100,15 @@ struct PlansView: View {
         let active = visible.filter(\.state.active).sorted { $0.when < $1.when }
         let ended = visible.filter { !$0.state.active }.sorted { $0.when > $1.when }
         Section {
-            Toggle(L("按日期查看"), isOn: $dateFilter)
+            Toggle(isOn: $dateFilter) {
+                Label(L("按日期查看"), systemImage: "calendar")
+                    .labelStyle(PartnerSettingsLabel(color: .blue))
+            }
+            .accessibilityIdentifier("partner.plans.date-filter")
             if dateFilter { DatePicker(L("计划日期"), selection: $selectedDay, displayedComponents: .date).datePickerStyle(.graphical) }
-        }
-        Section {
             Button(L("批量添加约会"), systemImage: "calendar.badge.plus") { batch = true }
+                .labelStyle(PartnerSettingsLabel(color: .indigo))
+                .accessibilityIdentifier("partner.plans.batch")
         }
         Section(L("待发生")) {
             if active.isEmpty {
@@ -118,7 +122,9 @@ struct PlansView: View {
 
     private func planRow(_ item: Plan) -> some View {
         NavigationLink { PlanDetail(id: item.id) } label: {
-            EntryLink(title: item.title, subtitle: "\(item.when.diaryStamp) · \(L(item.state.rawValue))", icon: "calendar.badge.clock")
+            PartnerDatedRow(date: item.when, title: item.title,
+                            subtitle: "\(item.when.diaryStamp) · \(L(item.state.rawValue))",
+                            tint: item.state.active ? .blue : .secondary)
         }
     }
 

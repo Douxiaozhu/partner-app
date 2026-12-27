@@ -951,17 +951,19 @@ public final class AccountActivity extends PrivatePartnerActivity {
         Button b=new Button(this);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setAllCaps(false);
         b.setText(t(words));b.setTextSize(primary?17:15);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setTextColor(primary?Color.WHITE:accent);
         b.setStateListAnimator(null);b.setPadding(dp(13),dp(8),dp(13),dp(8));
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x25532B4B),round(primary?buttonColor:Color.TRANSPARENT,24),round(Color.WHITE,24)));
+        b.setSingleLine(false);
+        boolean shortcut="DeepSeek 在线聊天".equals(words)||"离线体验 AI 灵感".equals(words);
+        int face=primary?buttonColor:shortcut?card:Color.TRANSPARENT;
+        PartnerChrome.fill(b,face,primary?Color.WHITE:accent,shortcut?20:30,primary);
         if(primary){
             b.setMinimumHeight(dp(54));b.setMinHeight(dp(54));
-            b.setOnTouchListener((v,event)->{
-                int state=event.getActionMasked();
-                if(ValueAnimator.areAnimatorsEnabled()&&(state==0||state==1||state==3)){
-                    float scale=state==0?.975f:1;
-                    v.animate().scaleX(scale).scaleY(scale).setDuration(state==0?80:155).start();
-                }
-                return false;
-            });
+        }else if(shortcut){
+            b.setMinHeight(dp(56));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            b.setTextColor(ink);
+            android.graphics.drawable.Drawable icon=getDrawable(words.startsWith("DeepSeek")?R.drawable.tab_chat:R.drawable.ic_sparkle).mutate();
+            android.graphics.drawable.Drawable arrow=getDrawable(R.drawable.ic_chevron).mutate();
+            icon.setTint(accent);arrow.setTint(muted);icon.setBounds(0,0,dp(22),dp(22));arrow.setBounds(0,0,dp(14),dp(14));
+            b.setCompoundDrawablesRelative(icon,null,arrow,null);b.setCompoundDrawablePadding(dp(12));
         }
         b.setOnClickListener(v->{if(!busy)next.run();});margin(in,b,2,2);
     }

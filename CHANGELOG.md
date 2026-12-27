@@ -2,13 +2,22 @@
 
 [项目介绍](README.md) · [按版本找下载、源码和构建号](docs/versions/README.md) · [公开附件与 SHA-256](docs/versions/assets.csv)
 
-**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.26 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
+**公开预览版为 [2.7.12](https://github.com/Douxiaozhu/partner-app/releases/tag/v2.7.12-preview)。** 2.7.13 至 2.7.27 是未发布的开发记录，按时间倒序排列。2.7.9 至 2.7.11 已补齐双端客户端源码。更早的版本从初代「我们的时光」开始，按功能演进分组。
 
 早期 iPhone 和 Android 分别编号。例如，iPhone 1.12 与 Android 2.1 属于同一轮同步试验。同名 APK 可能对应不同构建，需核对包名、versionCode 和签名。
 
 [早期合辑](https://github.com/Douxiaozhu/partner-app/releases/tag/history-archive-2026-12-14) · [合辑内部文件清单](https://github.com/Douxiaozhu/partner-app/releases/download/history-archive-2026-12-14/VERSION-INDEX.md)
 
 版本说明优先采用当时随工程提供的 README 和 RELEASE。标注「源码对照」的内容来自文件或配置比较。若只留下安装包，可核对清单和相邻版本资料，无法据此还原每项改动。
+
+## 2.7.27 · 首页、共享与操作反馈
+
+[iPhone 66](ios/RELEASE-2.7.27.md) · [Android 体验版 70](android/RELEASE-2.7.27.md) · [界面验收](docs/testing/interface-2.7.27.md)
+
+- 首页将记录和计划并列，屏幕较窄或字号较大时自动分行。两端用双心图案标示相伴天数。
+- 「共享」用两张卡片区分两人聊天和 AI 聊天，将经期共享、歌单、约会碰面和 AI 灵感放在下方。原有相册入口保留。
+- iPhone 使用适配明暗外观的主题色、分组图标、日历日期标记和系统确认按钮。Android 底栏和分段按钮按标签长度分配宽度。约会表单用叉号取消、对勾保存，突出当前输入框，日期和时间选择器跟随应用语言。
+- 调整聊天按钮的触控范围和经期记录的长文字排版。账号、同步、存档、共享同意和模型调用规则不变。
 
 ## 2.7.26 · 周期分析与 DeepSeek 测试接口
 

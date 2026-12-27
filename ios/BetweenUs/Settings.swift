@@ -13,43 +13,53 @@ struct SettingsView: View {
             Section(L("账户")) {
                 NavigationLink { AccountCenterView() } label: {
                     HStack(spacing: 14) {
-                        AccountAvatarView(avatar: account.profile?.avatar, side: 52)
+                        AccountAvatarView(avatar: account.profile?.avatar, side: 60)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(account.profile?.displayName ?? L(account.session == nil ? "注册或登录" : "我的账号"))
-                                .font(.headline).foregroundStyle(.primary)
+                                .font(.title3.weight(.semibold)).foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(account.profile?.accountNumber.map { LF("伴侣 ID：{0}", $0) }
                                  ?? L(account.session == nil ? "创建你的伴侣账号" : "头像与账号资料"))
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(Color.partnerDetail)
                         }
                     }.padding(.vertical, 10)
                 }.accessibilityIdentifier("partner.us.account")
                 if account.session != nil {
                     NavigationLink { PartnerBindingView() } label: { Label(L("绑定另一半"), systemImage: "person.2") }
+                        .labelStyle(PartnerSettingsLabel(color: .blue))
                 }
             }
             Section(L("设置")) {
                 NavigationLink { AppSettingsView() } label: {
                     Label(L("应用设置"), systemImage: "gearshape")
-                }.accessibilityIdentifier("partner.us.settings")
+                }.labelStyle(PartnerSettingsLabel(color: .gray))
+                .accessibilityIdentifier("partner.us.settings")
             }
             Section(L("记录与统计")) {
                 NavigationLink { SpecialDaysView() } label: { Label(L("纪念日、生日与提醒"), systemImage: "gift") }
+                    .labelStyle(PartnerSettingsLabel(color: .pink))
                 NavigationLink { SpendingView() } label: { Label(L("约会与礼物支出"), systemImage: "receipt") }
+                    .labelStyle(PartnerSettingsLabel(color: .green))
                 NavigationLink { DateStatsView().navigationTitle(L("约会统计")) } label: { Label(L("完整约会统计"), systemImage: "chart.bar.xaxis") }
+                    .labelStyle(PartnerSettingsLabel(color: .blue))
             }
             Section(L("回顾与收藏")) {
                 NavigationLink { AnnualView() } label: { Label(L("年度恋爱报告"), systemImage: "chart.bar") }
+                    .labelStyle(PartnerSettingsLabel(color: .indigo))
                 NavigationLink { AchievementsView() } label: { Label(L("恋爱成就"), systemImage: "star") }
+                    .labelStyle(PartnerSettingsLabel(color: .orange))
                 NavigationLink { JournalsView(capsules: false) } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(L("恋爱日记"))
-                            Text(L("那年今日")).font(.caption).foregroundStyle(.secondary)
+                            Text(L("那年今日")).font(.caption).foregroundStyle(Color.partnerDetail)
                         }
                     } icon: { Image(systemName: "book.closed") }
-                }
+                }.labelStyle(PartnerSettingsLabel(color: .brown))
                 NavigationLink { JournalsView(capsules: true).environment(workspace.original) } label: { Label(L("时光胶囊"), systemImage: "clock") }
+                    .labelStyle(PartnerSettingsLabel(color: .purple))
                 NavigationLink { LoveCardView() } label: { Label(L("恋爱统计卡"), systemImage: "heart") }
+                    .labelStyle(PartnerSettingsLabel(color: .pink))
             }
         }.listStyle(.insetGrouped).navigationTitle(L("我们"))
         .task(id: account.session?.token) {
@@ -91,14 +101,17 @@ struct AppSettingsView: View {
             accountSection
             Section(L("个性化")) {
                 NavigationLink { HomeSummarySettings() } label: { Label(L("编辑首页摘要"), systemImage: "slider.horizontal.3") }
+                    .labelStyle(PartnerSettingsLabel(color: .blue))
                 NavigationLink { AppearanceSettings() } label: { Label(L("语言与颜色"), systemImage: "paintpalette") }
+                    .labelStyle(PartnerSettingsLabel(color: .purple))
                 NavigationLink { MoneyPreferences() } label: { Label(L("主币与汇率"), systemImage: "arrow.left.arrow.right") }
+                    .labelStyle(PartnerSettingsLabel(color: .green))
             }
             storageSection
             Section {
                 NavigationLink { ArchiveSettingsView() } label: {
                     Label(L("封存手帐"), systemImage: "archivebox")
-                }
+                }.labelStyle(PartnerSettingsLabel(color: .orange))
             }
             #if DEBUG
             Section(L("安装提醒")) {
@@ -350,7 +363,7 @@ private struct DiaryBackupAction: View {
     var body: some View {
         Group {
             if preparing { ProgressView(L("正在准备备份…")) }
-            else if prominent { button.buttonStyle(.glassProminent) }
+            else if prominent { button.modifier(PartnerProminent()) }
             else { button }
         }
         .confirmationDialog(L("选择备份格式"), isPresented: $chooseFormat, titleVisibility: .visible) {

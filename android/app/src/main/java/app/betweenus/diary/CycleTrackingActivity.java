@@ -88,11 +88,11 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         });
         LinearLayout bar = row();
         inset(bar,15,6);
-        bar.addView(icon(R.drawable.ic_back,"返回",this::finish),dp(44),dp(44));
+        bar.addView(icon(R.drawable.ic_back,"返回",this::finish),dp(48),dp(48));
         TextView title = text(t("经期追踪"),17,ink,true);
         title.setGravity(Gravity.CENTER);
         bar.addView(title,weight());
-        bar.addView(icon(R.drawable.ic_cycle_add,"添加经期",() -> calendar(selected)),dp(44),dp(44));
+        bar.addView(icon(R.drawable.ic_cycle_add,"添加经期",() -> calendar(selected)),dp(48),dp(48));
         root.addView(bar,-1,-2);
         screen = new ScrollView(this);
         screen.setFillViewport(true);
@@ -230,13 +230,14 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
     private ImageView icon(int resource,String label,Runnable task) {
         ImageView v = new ImageView(this);
         v.setImageResource(resource); v.setColorFilter(ink); inset(v,10,10);
-        v.setBackground(shape(soft,22)); v.setContentDescription(t(label));
+        PartnerChrome.fill(v,soft,ink,24,false); v.setContentDescription(t(label));
         v.setOnClickListener(ignored -> task.run());
         return v;
     }
     private void action(LinearLayout box,String title,Runnable task) {
         TextView v = text(title,16,blue,true);
-        v.setGravity(Gravity.CENTER_VERTICAL); v.setMinHeight(dp(46));
+        v.setGravity(Gravity.CENTER_VERTICAL); v.setMinHeight(dp(48));
+        PartnerChrome.fill(v,Color.TRANSPARENT,blue,18,false);
         v.setOnClickListener(ignored -> task.run());
         box.addView(v);
     }
@@ -257,15 +258,27 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
     private void field(LinearLayout tile,String key,String detail,int color,String subtitle,Runnable task) {
         LinearLayout line = row();
         inset(line,17,13);
-        line.setMinimumHeight(dp(50));
+        line.setMinimumHeight(dp(56));
+        boolean stack=!detail.isEmpty() && getResources().getConfiguration().fontScale>=1.25f;
+        if(stack)line.setOrientation(LinearLayout.VERTICAL);
         LinearLayout names = column();
         names.addView(text(t(key),16,ink,true));
         if (subtitle != null) { gap(names,4); names.addView(text(t(subtitle),14,muted,false)); }
-        line.addView(names,weight());
+        line.addView(names,stack?new LinearLayout.LayoutParams(-1,-2):weight());
         TextView label = text(detail.isEmpty() ? "+" : detail,detail.isEmpty()?22:16,color,true);
-        label.setMaxWidth(getResources().getDisplayMetrics().widthPixels*2/5);
-        label.setGravity(Gravity.END);
-        line.addView(label);
+        if(stack)gap(line,6);
+        else label.setMaxWidth(getResources().getDisplayMetrics().widthPixels*2/5);
+        if(detail.isEmpty()){
+            label.setGravity(Gravity.CENTER);
+            label.setBackground(shape((color&0x00ffffff)|0x19000000,16));
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            line.addView(label,dp(32),dp(32));
+        }else{
+            label.setGravity(stack?Gravity.START:Gravity.END);
+            line.addView(label);
+        }
+        if(Build.VERSION.SDK_INT>=28)line.setScreenReaderFocusable(true);
+        PartnerChrome.fill(line,Color.TRANSPARENT,color,18,false);
         line.setOnClickListener(v -> { if (ready()) task.run(); });
         tile.addView(line,-1,-2);
     }
@@ -285,6 +298,7 @@ public final class CycleTrackingActivity extends PrivatePartnerActivity {
         gap(body,24);
         TextView currentDay = text(date(selected,selected.getYear()==today.getYear()?"MMMd":"yMMMd")+(today.equals(selected)?" "+t("今天"):""),20,ink,true);
         currentDay.setGravity(Gravity.CENTER);
+        currentDay.setMinHeight(dp(48));
         currentDay.setOnClickListener(v -> move(today));
         currentDay.setContentDescription(currentDay.getText()+" · "+t("回到今天"));
         body.addView(currentDay,-1,-2);

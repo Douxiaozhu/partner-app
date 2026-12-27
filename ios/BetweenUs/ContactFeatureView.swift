@@ -307,65 +307,108 @@ extension Journal {
 }
 
 struct PartnerChatHub: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        List {
-            Section {
-                NavigationLink {
-                    ContactFeatureView(mode: .chat)
-                        .toolbarVisibility(.hidden,for:.tabBar)
-                } label: {
-                    chatHubRow(L("两人聊天"), detail: L("查看历史消息，继续和对方聊天。"),
-                               symbol: "bubble.left.and.bubble.right.fill", tint: .accentColor, featured: true)
-                }.accessibilityIdentifier("partner.chat.open")
-                NavigationLink {
-                    Group {
-                        if AIChat.Pilot.bundled != nil { GeminiChat(allowRecords:true) }
-                        else { AIChatView() }
-                    }.toolbarVisibility(.hidden,for:.tabBar)
-                } label: {
-                    chatHubRow(L("AI 聊天"), detail: L("AI 对话不会共享给伴侣。"),
-                               symbol: "sparkles", tint: .blue, featured: true)
-                }.accessibilityIdentifier("partner.ai.chat")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PartnerPair(stack: typeSize >= .xxLarge, minimumWidth: 145) {
+                    NavigationLink {
+                        ContactFeatureView(mode: .chat)
+                            .toolbarVisibility(.hidden,for:.tabBar)
+                    } label: {
+                        chatCard(L("两人聊天"), detail: L("查看历史消息，继续和对方聊天。"),
+                                 symbol: "bubble.left.and.bubble.right.fill", tint: .accentColor)
+                    }.accessibilityIdentifier("partner.chat.open")
+                    NavigationLink {
+                        Group {
+                            if AIChat.Pilot.bundled != nil { GeminiChat(allowRecords:true) }
+                            else { AIChatView() }
+                        }.toolbarVisibility(.hidden,for:.tabBar)
+                    } label: {
+                        chatCard(L("AI 聊天"), detail: L("AI 对话不会共享给伴侣。"),
+                                 symbol: "sparkles", tint: .blue)
+                    }.accessibilityIdentifier("partner.ai.chat")
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L("快捷入口")).font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 4)
+                    VStack(spacing: 0) {
+                        NavigationLink { CycleTrackingView() } label: {
+                            chatHubRow(L("经期共享"), detail: L("记录和预测经期，按需与伴侣共享。"),
+                                       symbol: "drop.fill", tint: .pink)
+                        }.accessibilityIdentifier("partner.shared.cycle")
+                        rule
+                        NavigationLink { PartnerSharedAlbum() } label: {
+                            chatHubRow(L("共享相册"), detail: L("只共享你主动添加的照片。"),
+                                       symbol: "photo.on.rectangle.angled", tint: .indigo)
+                        }.accessibilityIdentifier("partner.album.open")
+                        rule
+                        NavigationLink { PartnerSharedMusic() } label: {
+                            chatHubRow(L("共享歌单"), detail: L("把想分享的歌放在一起。"),
+                                       symbol: "music.note.list", tint: .red)
+                        }.accessibilityIdentifier("partner.music.open")
+                        rule
+                        NavigationLink { ContactFeatureView(mode: .meetup) } label: {
+                            chatHubRow(L("约会碰面"), detail: L("与另一半限时共享位置"),
+                                       symbol: "location.fill", tint: .teal)
+                        }.accessibilityIdentifier("partner.shared.meetup")
+                        rule
+                        NavigationLink { PartnerAIView() } label: {
+                            chatHubRow(L("AI 灵感"), detail: L("安排约会、寻找美食，或写一句纪念日祝福"),
+                                       symbol: "lightbulb.fill", tint: .orange)
+                        }.accessibilityIdentifier("partner.shared.ideas")
+                    }
+                    .modifier(PartnerSurface())
+                }
             }
-            Section {
-                NavigationLink { CycleTrackingView() } label: {
-                    chatHubRow(L("经期共享"), detail: L("记录和预测经期，按需与伴侣共享。"),
-                               symbol: "drop.fill", tint: .pink)
-                }.accessibilityIdentifier("partner.shared.cycle")
-                NavigationLink {
-                    PartnerSharedAlbum()
-                } label: {
-                    chatHubRow(L("共享相册"), detail: L("只共享你主动添加的照片。"),
-                               symbol: "photo.on.rectangle.angled", tint: .indigo)
-                }.accessibilityIdentifier("partner.album.open")
-                NavigationLink { PartnerSharedMusic() } label: {
-                    chatHubRow(L("共享歌单"), detail: L("把想分享的歌放在一起。"),
-                               symbol: "music.note.list", tint: .pink)
-                }.accessibilityIdentifier("partner.music.open")
-            }
+            .buttonStyle(DiaryTileStyle())
+            .frame(maxWidth: 680)
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 24)
         }
-        .listStyle(.insetGrouped)
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(L("共享"))
     }
 
-    private func chatHubRow(_ title: String, detail: String, symbol: String,
-                            tint: Color, featured: Bool = false) -> some View {
-        HStack(spacing: 13) {
-            Image(systemName: symbol)
-                .font(.system(size: featured ? 22 : 18, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: featured ? 48 : 40, height: featured ? 48 : 40)
-                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: featured ? 15 : 12))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(featured ? .title3.weight(.semibold) : .headline)
-                    .foregroundStyle(.primary)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    private var rule: some View {
+        Divider().padding(.leading, 69)
+    }
+
+    private func chatCard(_ title: String, detail: String, symbol: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: symbol).font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(.white).frame(width: 46, height: 46)
+                    .background(tint.gradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 6)
+                PartnerChevron()
+            }.padding(.bottom, 8)
+            Text(title).font(.title3.bold()).foregroundStyle(.primary)
+            Text(detail).font(.subheadline).foregroundStyle(Color.partnerDetail)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, featured ? 9 : 4)
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(17)
+        .modifier(PartnerSurface(radius: 24, tint: tint))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func chatHubRow(_ title: String, detail: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: 13) {
+            PartnerBadge(symbol: symbol, color: tint, side: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(.primary)
+                Text(detail).font(.subheadline).foregroundStyle(Color.partnerDetail)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            PartnerChevron()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
